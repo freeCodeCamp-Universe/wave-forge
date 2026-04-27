@@ -5,38 +5,231 @@
 }
 
 .app-header {
-  background: #1a1a1a;
-  padding: 1.5rem 2rem;
-  border-bottom: 1px solid #333;
+  height: var(--header-height);
+  background: var(--primary-background);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding: 0 1.5rem;
 }
 
 .app-header h1 {
-  font-size: 1.75rem;
-  font-weight: 600;
-  color: #f5f5f5;
-  margin-bottom: 0.25rem;
+  font-family: var(--font-mono);
+  font-size: 1.1rem;
+  font-weight: 400;
+  color: var(--primary-color);
+  letter-spacing: -0.02em;
 }
 
-.app-header p {
-  font-size: 0.875rem;
-  color: #888;
+.app-header h1::before {
+  content: '>';
+  color: var(--accent-green);
+  margin-right: 0.5rem;
+}
+
+.app-header nav {
+  margin-left: 2rem;
+  display: flex;
+  gap: 1rem;
+}
+
+.app-header nav a {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted-color);
+  transition: color 0.15s ease;
+}
+
+.app-header nav a:hover,
+.app-header nav a.active {
+  color: var(--accent-blue);
+  text-decoration: none;
 }
 
 .app-main {
   flex: 1;
-  padding: 2rem;
+  display: flex;
+  flex-direction: column;
 }
 
 .daw-container {
+  flex: 1;
   display: flex;
-  justify-content: center;
-  align-items: center;
-  min-height: 300px;
-  background: #1a1a1a;
-  border-radius: 8px;
-  border: 1px solid #333;
+  flex-direction: column;
 }
 
-.daw-container p {
-  color: #666;
+.daw-toolbar {
+  height: 48px;
+  background: var(--secondary-background);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding: 0 1rem;
+  gap: 0.75rem;
+}
+
+.daw-workspace {
+  flex: 1;
+  display: flex;
+}
+
+.daw-tracks-panel {
+  width: 180px;
+  background: var(--secondary-background);
+  border-right: 1px solid var(--border-color);
+  padding: 0.5rem;
+}
+
+.daw-timeline-panel {
+  flex: 1;
+  background: var(--tertiary-background);
+  padding: 0.5rem;
+  overflow: auto;
+}
+
+.daw-grid {
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  gap: 1px;
+  background: var(--border-color);
+}
+
+.daw-grid-cell {
+  background: var(--secondary-background);
+  padding: 1rem;
+  min-height: 60px;
+}
+
+.daw-grid-cell.timeline {
+  background: var(--tertiary-background);
+}
+
+.track-header {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--secondary-color);
+}
+
+.track-controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.btn {
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--tertiary-background);
+  color: var(--secondary-color);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.btn:hover {
+  background: var(--gray-75);
+}
+
+.btn.primary {
+  background: var(--accent-yellow);
+  color: var(--gray-90);
+  border-color: var(--accent-yellow);
+  font-weight: 600;
+}
+
+.btn.primary:hover {
+  background: #e6b82e;
+}
+
+.btn-icon {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.btn-icon.active {
+  background: var(--accent-purple);
+  color: var(--gray-90);
+  border-color: var(--accent-purple);
+}
+
+.transport {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+}
+
+.transport-time {
+  font-size: 0.9rem;
+  color: var(--accent-green);
+  min-width: 80px;
+}
+
+.transport-btn {
+  width: 32px;
+  height: 32px;
+}
+
+.ruler {
+  height: 24px;
+  background: var(--primary-background);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  align-items: center;
+  padding-left: 180px;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted-color);
+}
+
+.time-marker {
+  position: absolute;
+  border-left: 1px solid var(--gray-75);
+  padding-left: 4px;
+  font-size: 0.65rem;
+  color: var(--muted-color);
+}
+
+.daw-ruler {
+  height: 24px;
+  background: var(--primary-background);
+  border-bottom: 1px solid var(--border-color);
+  display: flex;
+  padding-left: 180px;
+  gap: 4rem;
+}
+
+.ruler-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted-color);
+}
+
+.track-row {
+  padding: 0.75rem;
+  border-bottom: 1px solid var(--border-color);
+}
+
+.track-row:last-child {
+  border-bottom: none;
+}
+
+.timeline-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  min-height: 200px;
+}
+
+.timeline-hint {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--muted-color);
 }
