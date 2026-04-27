@@ -18,6 +18,49 @@ export interface AudioRecordingResult {
   duration: number
 }
 
+let waveformAudioContext: AudioContext | null = null
+
+const getWaveformAudioContext = (): AudioContext => {
+  if (!waveformAudioContext) {
+    waveformAudioContext = new AudioContext()
+  }
+
+  return waveformAudioContext
+}
+
+export const extractWaveformData = async (audioBlob: Blob, pointCount = 320): Promise<number[]> => {
+  const context = getWaveformAudioContext()
+  const arrayBuffer = await audioBlob.arrayBuffer()
+  const audioBuffer = await context.decodeAudioData(arrayBuffer.slice(0))
+  const channelData = audioBuffer.getChannelData(0)
+
+  if (channelData.length === 0) {
+    return []
+  }
+
+  const samplesPerPoint = Math.max(1, Math.floor(channelData.length / pointCount))
+  const waveform: number[] = []
+
+  for (let index = 0; index < pointCount; index++) {
+    const start = index * samplesPerPoint
+    const end = Math.min(channelData.length, start + samplesPerPoint)
+
+    if (start >= channelData.length) {
+      break
+    }
+
+    let peak = 0
+
+    for (let sampleIndex = start; sampleIndex < end; sampleIndex++) {
+      peak = Math.max(peak, Math.abs(channelData[sampleIndex]))
+    }
+
+    waveform.push(peak)
+  }
+
+  return waveform
+}
+
 export const createRecordingSession = (): RecordingSession => ({
   id: crypto.randomUUID(),
   startTime: 0,
@@ -42,9 +85,11 @@ export class AudioRecorder {
   }
 
   isSupported(): boolean {
-    return typeof MediaRecorder !== 'undefined' && 
-           typeof navigator.mediaDevices !== 'undefined' &&
-           typeof navigator.mediaDevices.getUserMedia === 'function'
+    return (
+      typeof MediaRecorder !== 'undefined' &&
+      typeof navigator.mediaDevices !== 'undefined' &&
+      typeof navigator.mediaDevices.getUserMedia === 'function'
+    )
   }
 
   async start(): Promise<RecordingSession> {
@@ -95,7 +140,7 @@ export class AudioRecorder {
 
       this.mediaRecorder.onstop = () => {
         const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' })
-        
+
         this.session!.endTime = Date.now()
         this.session!.duration = (this.session!.endTime - this.session!.startTime) / 1000
         this.session!.audioBlob = audioBlob
@@ -127,7 +172,7 @@ export class AudioRecorder {
   cleanup(): void {
     this.cancel()
     if (this.stream) {
-      this.stream.getTracks().forEach(track => track.stop())
+      this.stream.getTracks().forEach((track) => track.stop())
       this.stream = null
     }
   }
@@ -144,9 +189,7 @@ export class AudioRecorder {
 
     const isRecording = this.mediaRecorder.state === 'recording'
     const isPaused = this.mediaRecorder.state === 'paused'
-    const duration = this.session 
-      ? (Date.now() - this.session.startTime) / 1000 
-      : 0
+    const duration = this.session ? (Date.now() - this.session.startTime) / 1000 : 0
 
     return {
       isRecording,

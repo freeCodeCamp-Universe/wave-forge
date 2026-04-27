@@ -191,6 +191,33 @@ const drawClip = (
   ctx.fill()
   ctx.stroke()
 
+  if (clip.waveformData && clip.waveformData.length > 0 && width > 8) {
+    const centerY = y + height / 2
+    const drawableWidth = Math.max(1, width - 12)
+    const stepX = drawableWidth / Math.max(1, clip.waveformData.length - 1)
+    const amplitudeScale = (height - 24) / 2
+
+    ctx.save()
+    ctx.beginPath()
+    ctx.roundRect(x, y, width, height, 4)
+    ctx.clip()
+
+    ctx.strokeStyle = '#f5f6f7'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+
+    clip.waveformData.forEach((amplitude, index) => {
+      const sampleX = x + 6 + index * stepX
+      const sampleHeight = Math.max(1, amplitude * amplitudeScale)
+
+      ctx.moveTo(sampleX, centerY - sampleHeight)
+      ctx.lineTo(sampleX, centerY + sampleHeight)
+    })
+
+    ctx.stroke()
+    ctx.restore()
+  }
+
   if (width > 40) {
     ctx.fillStyle = '#ffffff'
     ctx.font = '12px "Fira Mono", monospace'

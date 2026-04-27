@@ -19,6 +19,7 @@ export interface Clip {
   duration: TimePosition
   color: string
   audioBufferId?: string
+  waveformData?: number[]
 }
 
 export interface Track {
@@ -54,6 +55,7 @@ export const createClip = (
   duration: TimePosition,
   color = '#99c9ff',
   audioBufferId?: string,
+  waveformData?: number[]
 ): Clip => ({
   id,
   name,
@@ -61,6 +63,7 @@ export const createClip = (
   duration,
   color,
   audioBufferId,
+  waveformData,
 })
 
 export const createTrack = (id: TrackId, name: string): Track => ({
@@ -73,7 +76,10 @@ export const createTrack = (id: TrackId, name: string): Track => ({
   clips: [],
 })
 
-export const createTimelineState = (bpm = 120, timeSignature: [number, number] = [4, 4]): TimelineState => ({
+export const createTimelineState = (
+  bpm = 120,
+  timeSignature: [number, number] = [4, 4]
+): TimelineState => ({
   tracks: [],
   bpm,
   timeSignature,

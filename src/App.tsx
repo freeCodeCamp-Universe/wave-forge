@@ -7,6 +7,7 @@ import { secondsToTimePosition } from './features/timeline/operations'
 import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
+import { extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 
@@ -114,10 +115,16 @@ function App() {
     if (isRecording) {
       const session = await stopRecording()
       if (session?.audioBlob && session.duration > 0) {
+        const waveformData = await extractWaveformData(session.audioBlob).catch((error) => {
+          console.error('[App] waveform extraction failed', error)
+          return []
+        })
+
         // eslint-disable-next-line no-console
         console.log('[App] recording stopped', {
           duration: session.duration,
           blobSize: session.audioBlob.size,
+          waveformSamples: waveformData.length,
         })
         const audioBufferId = URL.createObjectURL(session.audioBlob)
         const recordedClip: RecordedClipPlayback = {
@@ -134,7 +141,8 @@ function App() {
           startPos,
           durationPos,
           '#ffadad',
-          audioBufferId
+          audioBufferId,
+          waveformData
         )
         setRecordedClips((current) => [...current, recordedClip])
         setTimeline((prev) => {
