@@ -1,12 +1,47 @@
 import './App.css'
+import { useState } from 'react'
+import {
+  TimelineContainer,
+  TrackList,
+  TransportBar,
+  type TimelineTrackItem,
+  type TrackListItem,
+} from './features/ui/components'
+
+const initialTracks: TrackListItem[] = [
+  { id: 'track-1', name: 'Track 1', muted: false, solo: false },
+  { id: 'track-2', name: 'Track 2', muted: true, solo: false },
+  { id: 'track-3', name: 'Track 3', muted: false, solo: true },
+]
 
 function App() {
+  const [tracks, setTracks] = useState<TrackListItem[]>(initialTracks)
+
+  const handleToggleMute = (trackId: string) => {
+    setTracks((current) =>
+      current.map((track) => (track.id === trackId ? { ...track, muted: !track.muted } : track))
+    )
+  }
+
+  const handleToggleSolo = (trackId: string) => {
+    setTracks((current) =>
+      current.map((track) => (track.id === trackId ? { ...track, solo: !track.solo } : track))
+    )
+  }
+
+  const timelineTracks: TimelineTrackItem[] = tracks.map((track) => ({
+    id: track.id,
+    clips: [],
+  }))
+
   return (
     <div className="app">
       <header className="app-header">
         <h1>WaveForge</h1>
         <nav>
-          <a href="#" className="active">Project</a>
+          <a href="#" className="active">
+            Project
+          </a>
           <a href="#">Tracks</a>
           <a href="#">Mixer</a>
           <a href="#">Settings</a>
@@ -15,21 +50,7 @@ function App() {
       <main className="app-main">
         <div className="daw-container">
           <div className="daw-toolbar">
-            <div className="transport">
-              <button className="btn btn-icon transport-btn" title="Rewind">
-                ⏮
-              </button>
-              <button className="btn btn-icon transport-btn primary" title="Play">
-                ▶
-              </button>
-              <button className="btn btn-icon transport-btn" title="Stop">
-                ⏹
-              </button>
-              <button className="btn btn-icon transport-btn" title="Record">
-                ⏺
-              </button>
-              <span className="transport-time">00:00:00</span>
-            </div>
+            <TransportBar currentTimeLabel="00:00:00" />
             <div style={{ flex: 1 }} />
             <button className="btn">+ Add Track</button>
             <button className="btn">Save Project</button>
@@ -41,34 +62,12 @@ function App() {
             <span className="ruler-label">4</span>
           </div>
           <div className="daw-workspace">
-            <div className="daw-tracks-panel">
-              <div className="track-row">
-                <div className="track-header">Track 1</div>
-                <div className="track-controls">
-                  <button className="btn btn-icon" title="Mute">M</button>
-                  <button className="btn btn-icon" title="Solo">S</button>
-                </div>
-              </div>
-              <div className="track-row">
-                <div className="track-header">Track 2</div>
-                <div className="track-controls">
-                  <button className="btn btn-icon active" title="Mute">M</button>
-                  <button className="btn btn-icon" title="Solo">S</button>
-                </div>
-              </div>
-              <div className="track-row">
-                <div className="track-header">Track 3</div>
-                <div className="track-controls">
-                  <button className="btn btn-icon" title="Mute">M</button>
-                  <button className="btn btn-icon active" title="Solo">S</button>
-                </div>
-              </div>
-            </div>
-            <div className="daw-timeline-panel">
-              <div className="timeline-empty">
-                <span className="timeline-hint">Add tracks to begin</span>
-              </div>
-            </div>
+            <TrackList
+              tracks={tracks}
+              onToggleMute={handleToggleMute}
+              onToggleSolo={handleToggleSolo}
+            />
+            <TimelineContainer tracks={timelineTracks} />
           </div>
         </div>
       </main>
