@@ -5,12 +5,23 @@ const mockTransport = {
   state: 'stopped',
   position: '0:0:0',
   seconds: 0,
-  start: vi.fn().mockImplementation(function () { this.state = 'started' }),
-  pause: vi.fn().mockImplementation(function () { this.state = 'paused' }),
-  stop: vi.fn().mockImplementation(function () { this.state = 'stopped'; this.seconds = 0 }),
+  start: vi.fn(),
+  pause: vi.fn(),
+  stop: vi.fn(),
 }
 
-const mockStart = vi.fn().mockResolvedValue(undefined).mockImplementation(function () {
+mockTransport.start = vi.fn().mockImplementation(() => {
+  mockTransport.state = 'started'
+})
+mockTransport.pause = vi.fn().mockImplementation(() => {
+  mockTransport.state = 'paused'
+})
+mockTransport.stop = vi.fn().mockImplementation(() => {
+  mockTransport.state = 'stopped'
+  mockTransport.seconds = 0
+})
+
+const mockStart = vi.fn().mockResolvedValue(undefined).mockImplementation(() => {
   mockTransport.state = 'started'
 })
 const mockGetTransport = vi.fn(() => mockTransport)

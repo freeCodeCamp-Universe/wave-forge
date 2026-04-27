@@ -5,4 +5,4 @@ export type {
   NoteEvent,
   ControlEvent,
   TransportState,
-} from './types'
+} from '../types'

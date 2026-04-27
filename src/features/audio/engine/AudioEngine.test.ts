@@ -3,15 +3,6 @@ import { AudioEngine } from './AudioEngine'
 
 describe('AudioEngine', () => {
   let engine: AudioEngine
-  let mockTransport: {
-    bpm: { value: number }
-    state: string
-    position: string
-    seconds: number
-    start: ReturnType<typeof vi.fn>
-    pause: ReturnType<typeof vi.fn>
-    stop: ReturnType<typeof vi.fn>
-  }
 
   beforeEach(() => {
     vi.clearAllMocks()
