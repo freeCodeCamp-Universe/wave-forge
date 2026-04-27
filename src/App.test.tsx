@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDefaultProject } from '../features/audio/types'
+import { createDefaultProject } from './features/audio/types'
 
 describe('audio types', () => {
   it('creates a default project', () => {
