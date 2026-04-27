@@ -1,8 +1,11 @@
 import './App.css'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
+import { createClip, createTrack } from './features/timeline/types'
+import { secondsToTimePosition } from './features/timeline/operations'
 import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
+import { useRecording } from './features/ui/hooks/useRecording'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -29,6 +32,56 @@ function App() {
   useEffect(() => {
     void initialize()
   }, [initialize])
+
+  const { isRecording, startRecording, stopRecording } = useRecording()
+  const [recordingError, setRecordingError] = useState<string | null>(null)
+  const recordStartSecondsRef = useRef(0)
+  const currentTimeRef = useRef(currentTime)
+  const bpmRef = useRef(bpm)
+
+  useEffect(() => {
+    currentTimeRef.current = currentTime
+  }, [currentTime])
+  useEffect(() => {
+    bpmRef.current = bpm
+  }, [bpm])
+
+  const handleRecord = useCallback(async () => {
+    if (isRecording) {
+      const session = await stopRecording()
+      if (session?.audioBlob && session.duration > 0) {
+        const audioBufferId = URL.createObjectURL(session.audioBlob)
+        const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
+        const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
+        const newClip = createClip(
+          crypto.randomUUID(),
+          'Recording',
+          startPos,
+          durationPos,
+          '#ffadad',
+          audioBufferId
+        )
+        setTimeline((prev) => {
+          const recTrackIdx = prev.tracks.findIndex((t) => t.id === 'recording-track')
+          if (recTrackIdx >= 0) {
+            const tracks = prev.tracks.map((t, i) =>
+              i === recTrackIdx ? { ...t, clips: [...t.clips, newClip] } : t
+            )
+            return { ...prev, tracks }
+          }
+          const newTrack = { ...createTrack('recording-track', 'Recording'), clips: [newClip] }
+          return { ...prev, tracks: [...prev.tracks, newTrack] }
+        })
+      }
+    } else {
+      setRecordingError(null)
+      recordStartSecondsRef.current = currentTimeRef.current
+      const success = await startRecording()
+      if (!success) {
+        setRecordingError('Microphone access denied. Please allow microphone access and try again.')
+      }
+    }
+  }, [isRecording, stopRecording, startRecording])
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
@@ -72,6 +125,7 @@ function App() {
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
+            isRecording={isRecording}
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
@@ -79,8 +133,16 @@ function App() {
             }}
             onPause={pause}
             onStop={stop}
+            onRecord={() => {
+              void handleRecord()
+            }}
             onBpmChange={setBpm}
           />
+          {recordingError && (
+            <div className="recording-error" role="alert">
+              {recordingError}
+            </div>
+          )}
           <div className="daw-ruler">
             <span className="ruler-label">1</span>
             <span className="ruler-label">2</span>

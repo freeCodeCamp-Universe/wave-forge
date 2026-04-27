@@ -184,6 +184,24 @@
   height: 32px;
 }
 
+.transport-btn.recording {
+  color: #ffadad;
+  border-color: #ffadad;
+}
+
+.transport-btn.recording:hover {
+  background: rgba(255, 173, 173, 0.15);
+}
+
+.recording-error {
+  padding: 0.35rem 1.5rem;
+  background: rgba(255, 173, 173, 0.08);
+  border-bottom: 1px solid rgba(255, 173, 173, 0.25);
+  color: #ffadad;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
 .transport-bpm-label {
   font-family: var(--font-mono);
   font-size: 0.7rem;

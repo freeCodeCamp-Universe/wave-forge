@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 
 export interface TransportBarProps {
   isPlaying: boolean
+  isRecording?: boolean
   bpm: number
   currentTimeLabel: string
   onPause: () => void
@@ -15,6 +16,7 @@ export interface TransportBarProps {
 
 export const TransportBar = ({
   isPlaying,
+  isRecording = false,
   bpm,
   currentTimeLabel,
   onPause,
@@ -68,8 +70,17 @@ export const TransportBar = ({
       <button className="btn btn-icon transport-btn" title="Stop" onClick={onStop}>
         <Square size={14} strokeWidth={2.25} aria-hidden="true" />
       </button>
-      <button className="btn btn-icon transport-btn" title="Record" onClick={onRecord}>
-        <Circle size={14} strokeWidth={2.25} aria-hidden="true" />
+      <button
+        className={`btn btn-icon transport-btn${isRecording ? ' recording' : ''}`}
+        title={isRecording ? 'Stop Recording' : 'Record'}
+        onClick={onRecord}
+      >
+        <Circle
+          size={14}
+          strokeWidth={2.25}
+          fill={isRecording ? 'currentColor' : 'none'}
+          aria-hidden="true"
+        />
       </button>
       <span className="transport-time">{currentTimeLabel}</span>
       <label className="transport-bpm-label" htmlFor="transport-bpm">

@@ -2,11 +2,13 @@ import { TransportBar } from './TransportBar'
 
 export interface TopBarProps {
   isPlaying: boolean
+  isRecording: boolean
   currentTime: number
   bpm: number
   onPlay: () => void
   onPause: () => void
   onStop: () => void
+  onRecord: () => void
   onBpmChange: (bpm: number) => void
   onAddTrack?: () => void
   onSaveProject?: () => void
@@ -23,11 +25,13 @@ const formatTransportTime = (seconds: number): string => {
 
 export const TopBar = ({
   isPlaying,
+  isRecording,
   currentTime,
   bpm,
   onPlay,
   onPause,
   onStop,
+  onRecord,
   onBpmChange,
   onAddTrack,
   onSaveProject,
@@ -36,11 +40,13 @@ export const TopBar = ({
     <div className="daw-toolbar">
       <TransportBar
         isPlaying={isPlaying}
+        isRecording={isRecording}
         bpm={bpm}
         currentTimeLabel={formatTransportTime(currentTime)}
         onPlay={onPlay}
         onPause={onPause}
         onStop={onStop}
+        onRecord={onRecord}
         onBpmChange={onBpmChange}
       />
       <div style={{ flex: 1 }} />
