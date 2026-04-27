@@ -33,6 +33,40 @@ const mockPolySynth = vi.fn(() => ({
   releaseAll: vi.fn(),
   dispose: vi.fn(),
 }))
+const mockGain = vi.fn((value = 1) => ({
+  value,
+  gain: { value },
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+const mockReverb = vi.fn(() => ({
+  decay: 1.5,
+  generate: vi.fn().mockResolvedValue(undefined),
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+const mockFeedbackDelay = vi.fn(() => ({
+  delayTime: { value: 0.25 },
+  feedback: { value: 0.3 },
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+const mockCrossFade = vi.fn(() => ({
+  fade: { value: 0.5 },
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  to: vi.fn().mockReturnThis(),
+}))
+const mockToneAudioNode = vi.fn(() => ({
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  to: vi.fn().mockReturnThis(),
+}))
 
 vi.mock('tone', () => {
   return {
@@ -43,15 +77,27 @@ vi.mock('tone', () => {
       Time: mockTime,
       Frequency: mockFrequency,
       PolySynth: mockPolySynth,
+      Gain: mockGain,
+      Reverb: mockReverb,
+      FeedbackDelay: mockFeedbackDelay,
+      CrossFade: mockCrossFade,
       Draw: { schedule: vi.fn() },
       Synth: vi.fn(),
+      ToneAudioNode: mockToneAudioNode,
+      get: vi.fn(),
     },
     start: mockStart,
     getTransport: mockGetTransport,
     Time: mockTime,
     Frequency: mockFrequency,
     PolySynth: mockPolySynth,
+    Gain: mockGain,
+    Reverb: mockReverb,
+    FeedbackDelay: mockFeedbackDelay,
+    CrossFade: mockCrossFade,
     Draw: { schedule: vi.fn() },
     Synth: vi.fn(),
+    ToneAudioNode: mockToneAudioNode,
+    get: vi.fn(),
   }
 })
