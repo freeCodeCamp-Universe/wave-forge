@@ -27,6 +27,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const { timeline, initialBpm = 120 } = options
 
   const engineRef = useRef<AudioEngine | null>(null)
+  const initializePromiseRef = useRef<Promise<void> | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [bpm, setBpmState] = useState(initialBpm)
@@ -34,13 +35,26 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const [isInitialized, setIsInitialized] = useState(false)
 
   const initialize = useCallback(async () => {
-    if (isInitialized) return
+    if (engineRef.current || isInitialized) return
 
-    const engine = new AudioEngine({ bpm: initialBpm })
-    await engine.initialize()
-    engineRef.current = engine
-    setBpmState(initialBpm)
-    setIsInitialized(true)
+    if (initializePromiseRef.current) {
+      await initializePromiseRef.current
+      return
+    }
+
+    initializePromiseRef.current = (async () => {
+      const engine = new AudioEngine({ bpm: initialBpm })
+      await engine.initialize()
+      engineRef.current = engine
+      setBpmState(initialBpm)
+      setIsInitialized(true)
+    })()
+
+    try {
+      await initializePromiseRef.current
+    } finally {
+      initializePromiseRef.current = null
+    }
   }, [initialBpm, isInitialized])
 
   const syncPlayhead = useCallback(() => {
@@ -76,7 +90,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       await initialize()
     }
     const engine = engineRef.current!
-    
+
     try {
       await scheduleTimeline(engine as unknown as AudioEngineLike, timeline, timeline.currentTime)
       engine.play()
@@ -111,15 +125,15 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [])
 
   const toggleLoop = useCallback(() => {
-    setLoopEnabled(prev => !prev)
+    setLoopEnabled((prev) => !prev)
   }, [])
 
   const seekTo = useCallback((_time: TimePosition) => {
     if (!engineRef.current) return
-    
+
     const transport = engineRef.current
     transport.stop()
-    
+
     setCurrentTime(0)
     setIsPlaying(false)
   }, [])
@@ -128,7 +142,9 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     return () => {
       if (engineRef.current) {
         engineRef.current.dispose()
+        engineRef.current = null
       }
+      initializePromiseRef.current = null
     }
   }, [])
 

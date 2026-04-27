@@ -176,6 +176,31 @@
   height: 32px;
 }
 
+.transport-bpm-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted-color);
+  margin-left: 0.25rem;
+}
+
+.transport-bpm-input {
+  width: 44px;
+  height: 26px;
+  padding: 0 0.35rem;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--tertiary-background);
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.transport-bpm-input:focus {
+  outline: 2px solid #198eee;
+  outline-offset: 1px;
+}
+
 .ruler {
   height: 24px;
   background: var(--primary-background);

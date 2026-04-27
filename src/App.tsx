@@ -1,9 +1,10 @@
 import './App.css'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import type { TimelineState } from './features/timeline/types'
 import {
+  TopBar,
   TimelineContainer,
   TrackList,
-  TransportBar,
   type TimelineTrackItem,
   type TrackListItem,
 } from './features/ui/components'
@@ -34,6 +35,27 @@ function App() {
     clips: [],
   }))
 
+  const timeline: TimelineState = useMemo(
+    () => ({
+      tracks: tracks.map((track) => ({
+        id: track.id,
+        name: track.name,
+        volume: 0,
+        pan: 0,
+        muted: track.muted,
+        solo: track.solo,
+        clips: [],
+      })),
+      bpm: 120,
+      timeSignature: [4, 4],
+      currentTime: { bars: 1, beats: 0, sixteenths: 0 },
+      loopEnabled: false,
+      loopStart: { bars: 1, beats: 0, sixteenths: 0 },
+      loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
+    }),
+    [tracks]
+  )
+
   return (
     <div className="app">
       <header className="app-header">
@@ -49,12 +71,7 @@ function App() {
       </header>
       <main className="app-main">
         <div className="daw-container">
-          <div className="daw-toolbar">
-            <TransportBar currentTimeLabel="00:00:00" />
-            <div style={{ flex: 1 }} />
-            <button className="btn">+ Add Track</button>
-            <button className="btn">Save Project</button>
-          </div>
+          <TopBar timeline={timeline} />
           <div className="daw-ruler">
             <span className="ruler-label">1</span>
             <span className="ruler-label">2</span>
