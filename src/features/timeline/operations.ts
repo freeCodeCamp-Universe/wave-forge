@@ -1,0 +1,168 @@
+import type { TimePosition, Clip, Track, TimelineState } from './types'
+
+export const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
+  const beatsPerBar = timeSignature[0]
+  return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
+}
+
+export const beatsToTimePosition = (beats: number, timeSignature: [number, number]): TimePosition => {
+  const beatsPerBar = timeSignature[0]
+  const fullBars = Math.floor(beats / beatsPerBar) + 1
+  const remainingBeats = Math.floor(beats % beatsPerBar)
+  const sixteenths = Math.floor((beats % 1) * 4)
+
+  return {
+    bars: fullBars,
+    beats: remainingBeats,
+    sixteenths,
+  }
+}
+
+export const timePositionToSeconds = (time: TimePosition, bpm: number): number => {
+  const beatsPerSecond = bpm / 60
+  const totalBeats = (time.bars - 1) * 4 + time.beats + time.sixteenths / 4
+  return totalBeats / beatsPerSecond
+}
+
+export const secondsToTimePosition = (seconds: number, bpm: number): TimePosition => {
+  const beatsPerSecond = bpm / 60
+  const totalBeats = seconds * beatsPerSecond
+  return beatsToTimePosition(totalBeats, [4, 4])
+}
+
+export const addTimePositions = (a: TimePosition, b: TimePosition): TimePosition => {
+  const totalSixteenths = a.sixteenths + b.sixteenths
+  const newSixteenths = totalSixteenths % 4
+  const carryBeats = Math.floor(totalSixteenths / 4)
+
+  const totalBeats = a.beats + b.beats + carryBeats
+  const newBeats = totalBeats % 4
+  const carryBars = Math.floor(totalBeats / 4)
+
+  return {
+    bars: a.bars + b.bars + carryBars,
+    beats: newBeats,
+    sixteenths: newSixteenths,
+  }
+}
+
+export const subtractTimePositions = (a: TimePosition, b: TimePosition): TimePosition => {
+  const aTotalSixteenths = (a.bars - 1) * 16 + a.beats * 4 + a.sixteenths
+  const bTotalSixteenths = (b.bars - 1) * 16 + b.beats * 4 + b.sixteenths
+  const diffSixteenths = Math.max(0, aTotalSixteenths - bTotalSixteenths)
+
+  return beatsToTimePosition(diffSixteenths / 4, [4, 4])
+}
+
+export const isTimePositionAfter = (time: TimePosition, compareTo: TimePosition): boolean => {
+  const timeTotal = timePositionToBeats(time, [4, 4])
+  const compareTotal = timePositionToBeats(compareTo, [4, 4])
+  return timeTotal > compareTotal
+}
+
+export const clipEndTime = (clip: Clip): TimePosition => {
+  return addTimePositions(clip.startTime, clip.duration)
+}
+
+export const moveClip = (clip: Clip, newStartTime: TimePosition): Clip => ({
+  ...clip,
+  startTime: newStartTime,
+})
+
+export const resizeClip = (clip: Clip, newDuration: TimePosition): Clip => ({
+  ...clip,
+  duration: newDuration,
+})
+
+export const splitClip = (clip: Clip, splitTime: TimePosition): [Clip, Clip] | null => {
+  const clipEnd = clipEndTime(clip)
+  
+  if (!isTimePositionAfter(splitTime, clip.startTime) || !isTimePositionAfter(clipEnd, splitTime)) {
+    return null
+  }
+
+  const leftDuration = subtractTimePositions(splitTime, clip.startTime)
+  const rightStartTime = splitTime
+  const rightDuration = subtractTimePositions(clipEnd, splitTime)
+
+  const leftClip: Clip = {
+    ...clip,
+    id: `${clip.id}-left`,
+    duration: leftDuration,
+  }
+
+  const rightClip: Clip = {
+    ...clip,
+    id: `${clip.id}-right`,
+    startTime: rightStartTime,
+    duration: rightDuration,
+  }
+
+  return [leftClip, rightClip]
+}
+
+export const moveClipInTrack = (track: Track, clipId: string, newStartTime: TimePosition): Track => ({
+  ...track,
+  clips: track.clips.map(clip =>
+    clip.id === clipId ? moveClip(clip, newStartTime) : clip
+  ),
+})
+
+export const resizeClipInTrack = (track: Track, clipId: string, newDuration: TimePosition): Track => ({
+  ...track,
+  clips: track.clips.map(clip =>
+    clip.id === clipId ? resizeClip(clip, newDuration) : clip
+  ),
+})
+
+export const splitClipInTrack = (track: Track, clipId: string, splitTime: TimePosition): Track | null => {
+  const clip = track.clips.find(c => c.id === clipId)
+  if (!clip) return null
+
+  const splitResult = splitClip(clip, splitTime)
+  if (!splitResult) return null
+
+  const [leftClip, rightClip] = splitResult
+
+  return {
+    ...track,
+    clips: track.clips.flatMap(c => (c.id === clipId ? [leftClip, rightClip] : [c])),
+  }
+}
+
+export const addClipToTrack = (track: Track, clip: Clip): Track => ({
+  ...track,
+  clips: [...track.clips, clip],
+})
+
+export const removeClipFromTrack = (track: Track, clipId: string): Track => ({
+  ...track,
+  clips: track.clips.filter(c => c.id !== clipId),
+})
+
+export const addTrackToTimeline = (timeline: TimelineState, track: Track): TimelineState => ({
+  ...timeline,
+  tracks: [...timeline.tracks, track],
+})
+
+export const updateTrackInTimeline = (timeline: TimelineState, trackId: string, updater: (track: Track) => Track): TimelineState => ({
+  ...timeline,
+  tracks: timeline.tracks.map(track =>
+    track.id === trackId ? updater(track) : track
+  ),
+})
+
+export const removeTrackFromTimeline = (timeline: TimelineState, trackId: string): TimelineState => ({
+  ...timeline,
+  tracks: timeline.tracks.filter(track => track.id !== trackId),
+})
+
+export const setCurrentTime = (timeline: TimelineState, time: TimePosition): TimelineState => ({
+  ...timeline,
+  currentTime: time,
+})
+
+export const setBpm = (timeline: TimelineState, bpm: number): TimelineState => ({
+  ...timeline,
+  bpm: Math.max(20, Math.min(300, bpm)),
+})

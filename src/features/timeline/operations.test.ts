@@ -1,0 +1,336 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createTimePosition,
+  createClip,
+  createTrack,
+  createTimelineState,
+} from './types'
+import {
+  timePositionToBeats,
+  beatsToTimePosition,
+  timePositionToSeconds,
+  secondsToTimePosition,
+  addTimePositions,
+  subtractTimePositions,
+  isTimePositionAfter,
+  clipEndTime,
+  moveClip,
+  resizeClip,
+  splitClip,
+  moveClipInTrack,
+  resizeClipInTrack,
+  splitClipInTrack,
+  addClipToTrack,
+  removeClipFromTrack,
+  addTrackToTimeline,
+  updateTrackInTimeline,
+  removeTrackFromTimeline,
+  setCurrentTime,
+  setBpm,
+} from './operations'
+
+describe('TimePosition', () => {
+  describe('createTimePosition', () => {
+    it('creates with default values', () => {
+      const time = createTimePosition()
+      expect(time).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
+
+    it('creates with custom values', () => {
+      const time = createTimePosition(3, 2, 1)
+      expect(time).toEqual({ bars: 3, beats: 2, sixteenths: 1 })
+    })
+  })
+
+  describe('timePositionToBeats', () => {
+    it('converts bar 1 beat 0 to 0 beats', () => {
+      expect(timePositionToBeats(createTimePosition(1, 0, 0), [4, 4])).toBe(0)
+    })
+
+    it('converts bar 1 beat 1 to 1 beats', () => {
+      expect(timePositionToBeats(createTimePosition(1, 1, 0), [4, 4])).toBe(1)
+    })
+
+    it('converts bar 2 beat 0 to 4 beats in 4/4', () => {
+      expect(timePositionToBeats(createTimePosition(2, 0, 0), [4, 4])).toBe(4)
+    })
+
+    it('handles sixteenths', () => {
+      expect(timePositionToBeats(createTimePosition(1, 0, 2), [4, 4])).toBe(0.5)
+    })
+  })
+
+  describe('beatsToTimePosition', () => {
+    it('converts 0 beats to bar 1', () => {
+      expect(beatsToTimePosition(0, [4, 4])).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
+
+    it('converts 4 beats to bar 2', () => {
+      expect(beatsToTimePosition(4, [4, 4])).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    })
+
+    it('converts 5 beats to bar 2 beat 1', () => {
+      expect(beatsToTimePosition(5, [4, 4])).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    })
+  })
+
+  describe('timePositionToSeconds', () => {
+    it('converts bar 1 beat 0 at 60 bpm to 0 seconds', () => {
+      expect(timePositionToSeconds(createTimePosition(1, 0, 0), 60)).toBe(0)
+    })
+
+    it('converts bar 1 beat 1 at 60 bpm to 1 second', () => {
+      expect(timePositionToSeconds(createTimePosition(1, 1, 0), 60)).toBe(1)
+    })
+
+    it('converts bar 2 beat 0 at 120 bpm to 2 seconds', () => {
+      expect(timePositionToSeconds(createTimePosition(2, 0, 0), 120)).toBe(2)
+    })
+  })
+
+  describe('secondsToTimePosition', () => {
+    it('converts 0 seconds at 60 bpm to bar 1', () => {
+      expect(secondsToTimePosition(0, 60)).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
+
+    it('converts 1 second at 60 bpm to bar 1 beat 1', () => {
+      expect(secondsToTimePosition(1, 60)).toEqual({ bars: 1, beats: 1, sixteenths: 0 })
+    })
+  })
+
+  describe('addTimePositions', () => {
+    it('adds two positions', () => {
+      const result = addTimePositions(createTimePosition(1, 0, 0), createTimePosition(0, 2, 0))
+      expect(result).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+    })
+
+    it('handles carry over from sixteenths', () => {
+      const result = addTimePositions(createTimePosition(1, 0, 0), createTimePosition(0, 0, 4))
+      expect(result).toEqual({ bars: 1, beats: 1, sixteenths: 0 })
+    })
+
+    it('handles carry over from beats', () => {
+      const result = addTimePositions(createTimePosition(1, 3, 0), createTimePosition(0, 2, 0))
+      expect(result).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    })
+  })
+
+  describe('subtractTimePositions', () => {
+    it('subtracts two positions', () => {
+      const result = subtractTimePositions(createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))
+      expect(result).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    })
+
+    it('returns zero for negative result', () => {
+      const result = subtractTimePositions(createTimePosition(1, 0, 0), createTimePosition(2, 0, 0))
+      expect(result.bars).toBe(1)
+      expect(result.beats).toBe(0)
+    })
+  })
+
+  describe('isTimePositionAfter', () => {
+    it('returns true when time is after compareTo', () => {
+      expect(isTimePositionAfter(createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))).toBe(true)
+    })
+
+    it('returns false when time is before compareTo', () => {
+      expect(isTimePositionAfter(createTimePosition(1, 0, 0), createTimePosition(2, 0, 0))).toBe(false)
+    })
+  })
+})
+
+describe('Clip', () => {
+  describe('createClip', () => {
+    it('creates clip with defaults', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      expect(clip.id).toBe('clip-1')
+      expect(clip.name).toBe('Test')
+      expect(clip.color).toBe('#99c9ff')
+    })
+  })
+
+  describe('clipEndTime', () => {
+    it('calculates end time correctly', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 2, 0))
+      const endTime = clipEndTime(clip)
+      expect(endTime).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+    })
+  })
+
+  describe('moveClip', () => {
+    it('moves clip to new start time', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const moved = moveClip(clip, createTimePosition(2, 0, 0))
+      expect(moved.startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+      expect(moved.id).toBe('clip-1')
+    })
+  })
+
+  describe('resizeClip', () => {
+    it('resizes clip duration', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const resized = resizeClip(clip, createTimePosition(0, 2, 0))
+      expect(resized.duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
+    })
+  })
+
+  describe('splitClip', () => {
+    it('splits clip at valid position', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const result = splitClip(clip, createTimePosition(1, 2, 0))
+      
+      expect(result).not.toBeNull()
+      const [left, right] = result!
+      
+      expect(left.id).toBe('clip-1-left')
+      expect(left.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+      
+      expect(right.id).toBe('clip-1-right')
+      expect(right.startTime).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+      expect(right.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+    })
+
+    it('returns null for split before clip start', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const result = splitClip(clip, createTimePosition(0, 2, 0))
+      expect(result).toBeNull()
+    })
+
+    it('returns null for split after clip end', () => {
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const result = splitClip(clip, createTimePosition(2, 0, 0))
+      expect(result).toBeNull()
+    })
+  })
+})
+
+describe('Track', () => {
+  describe('createTrack', () => {
+    it('creates track with defaults', () => {
+      const track = createTrack('track-1', 'Test Track')
+      expect(track.id).toBe('track-1')
+      expect(track.name).toBe('Test Track')
+      expect(track.volume).toBe(0)
+      expect(track.pan).toBe(0)
+      expect(track.muted).toBe(false)
+      expect(track.solo).toBe(false)
+      expect(track.clips).toHaveLength(0)
+    })
+  })
+
+  describe('addClipToTrack', () => {
+    it('adds clip to track', () => {
+      const track = createTrack('track-1', 'Test')
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const result = addClipToTrack(track, clip)
+      expect(result.clips).toHaveLength(1)
+    })
+  })
+
+  describe('removeClipFromTrack', () => {
+    it('removes clip from track', () => {
+      let track = createTrack('track-1', 'Test')
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      track = addClipToTrack(track, clip)
+      track = removeClipFromTrack(track, 'clip-1')
+      expect(track.clips).toHaveLength(0)
+    })
+  })
+
+  describe('moveClipInTrack', () => {
+    it('moves clip within track', () => {
+      let track = createTrack('track-1', 'Test')
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      track = addClipToTrack(track, clip)
+      track = moveClipInTrack(track, 'clip-1', createTimePosition(3, 0, 0))
+      expect(track.clips[0].startTime).toEqual({ bars: 3, beats: 0, sixteenths: 0 })
+    })
+  })
+
+  describe('resizeClipInTrack', () => {
+    it('resizes clip within track', () => {
+      let track = createTrack('track-1', 'Test')
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      track = addClipToTrack(track, clip)
+      track = resizeClipInTrack(track, 'clip-1', createTimePosition(0, 2, 0))
+      expect(track.clips[0].duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
+    })
+  })
+
+  describe('splitClipInTrack', () => {
+    it('splits clip within track', () => {
+      let track = createTrack('track-1', 'Test')
+      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      track = addClipToTrack(track, clip)
+      track = splitClipInTrack(track, 'clip-1', createTimePosition(1, 2, 0))!
+      expect(track.clips).toHaveLength(2)
+    })
+
+    it('returns null for non-existent clip', () => {
+      const track = createTrack('track-1', 'Test')
+      const result = splitClipInTrack(track, 'non-existent', createTimePosition(1, 2, 0))
+      expect(result).toBeNull()
+    })
+  })
+})
+
+describe('TimelineState', () => {
+  describe('createTimelineState', () => {
+    it('creates with defaults', () => {
+      const state = createTimelineState()
+      expect(state.tracks).toHaveLength(0)
+      expect(state.bpm).toBe(120)
+      expect(state.timeSignature).toEqual([4, 4])
+      expect(state.loopEnabled).toBe(false)
+    })
+  })
+
+  describe('addTrackToTimeline', () => {
+    it('adds track to timeline', () => {
+      const state = createTimelineState()
+      const track = createTrack('track-1', 'Test')
+      const result = addTrackToTimeline(state, track)
+      expect(result.tracks).toHaveLength(1)
+    })
+  })
+
+  describe('updateTrackInTimeline', () => {
+    it('updates track in timeline', () => {
+      let state = createTimelineState()
+      state = addTrackToTimeline(state, createTrack('track-1', 'Old Name'))
+      state = updateTrackInTimeline(state, 'track-1', track => ({ ...track, name: 'New Name' }))
+      expect(state.tracks[0].name).toBe('New Name')
+    })
+  })
+
+  describe('removeTrackFromTimeline', () => {
+    it('removes track from timeline', () => {
+      let state = createTimelineState()
+      state = addTrackToTimeline(state, createTrack('track-1', 'Test'))
+      state = removeTrackFromTimeline(state, 'track-1')
+      expect(state.tracks).toHaveLength(0)
+    })
+  })
+
+  describe('setCurrentTime', () => {
+    it('updates current time', () => {
+      const state = createTimelineState()
+      const result = setCurrentTime(state, createTimePosition(5, 2, 0))
+      expect(result.currentTime).toEqual({ bars: 5, beats: 2, sixteenths: 0 })
+    })
+  })
+
+  describe('setBpm', () => {
+    it('updates bpm', () => {
+      const state = createTimelineState()
+      const result = setBpm(state, 140)
+      expect(result.bpm).toBe(140)
+    })
+
+    it('clamps bpm to valid range', () => {
+      const state = createTimelineState()
+      expect(setBpm(state, 10).bpm).toBe(20)
+      expect(setBpm(state, 400).bpm).toBe(300)
+    })
+  })
+})

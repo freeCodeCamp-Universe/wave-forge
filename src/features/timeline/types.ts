@@ -1,11 +1,82 @@
-export type TimelineState = {
-  currentTime: number
-  isPlaying: boolean
-  zoom: number
+export interface TimePosition {
+  bars: number
+  beats: number
+  sixteenths: number
 }
 
-export const createDefaultTimelineState = (): TimelineState => ({
-  currentTime: 0,
-  isPlaying: false,
-  zoom: 1,
+export interface TimeRange {
+  start: TimePosition
+  end: TimePosition
+}
+
+export type ClipId = string
+export type TrackId = string
+
+export interface Clip {
+  id: ClipId
+  name: string
+  startTime: TimePosition
+  duration: TimePosition
+  color: string
+  audioBufferId?: string
+}
+
+export interface Track {
+  id: TrackId
+  name: string
+  volume: number
+  pan: number
+  muted: boolean
+  solo: boolean
+  clips: Clip[]
+}
+
+export interface TimelineState {
+  tracks: Track[]
+  bpm: number
+  timeSignature: [number, number]
+  currentTime: TimePosition
+  loopEnabled: boolean
+  loopStart: TimePosition
+  loopEnd: TimePosition
+}
+
+export const createTimePosition = (bars = 1, beats = 0, sixteenths = 0): TimePosition => ({
+  bars,
+  beats,
+  sixteenths,
+})
+
+export const createClip = (
+  id: ClipId,
+  name: string,
+  startTime: TimePosition,
+  duration: TimePosition,
+  color = '#99c9ff',
+): Clip => ({
+  id,
+  name,
+  startTime,
+  duration,
+  color,
+})
+
+export const createTrack = (id: TrackId, name: string): Track => ({
+  id,
+  name,
+  volume: 0,
+  pan: 0,
+  muted: false,
+  solo: false,
+  clips: [],
+})
+
+export const createTimelineState = (bpm = 120, timeSignature: [number, number] = [4, 4]): TimelineState => ({
+  tracks: [],
+  bpm,
+  timeSignature,
+  currentTime: createTimePosition(1, 0, 0),
+  loopEnabled: false,
+  loopStart: createTimePosition(1, 0, 0),
+  loopEnd: createTimePosition(5, 0, 0),
 })
