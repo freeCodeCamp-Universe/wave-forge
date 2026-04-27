@@ -53,12 +53,14 @@ export const createClip = (
   startTime: TimePosition,
   duration: TimePosition,
   color = '#99c9ff',
+  audioBufferId?: string,
 ): Clip => ({
   id,
   name,
   startTime,
   duration,
   color,
+  audioBufferId,
 })
 
 export const createTrack = (id: TrackId, name: string): Track => ({
