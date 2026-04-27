@@ -12,6 +12,7 @@ export interface TopBarProps {
   onBpmChange: (bpm: number) => void
   onAddTrack?: () => void
   onSaveProject?: () => void
+  onLoadProject?: () => void
 }
 
 const formatTransportTime = (seconds: number): string => {
@@ -35,6 +36,7 @@ export const TopBar = ({
   onBpmChange,
   onAddTrack,
   onSaveProject,
+  onLoadProject,
 }: TopBarProps) => {
   return (
     <div className="daw-toolbar">
@@ -52,6 +54,9 @@ export const TopBar = ({
       <div style={{ flex: 1 }} />
       <button className="btn" onClick={onAddTrack}>
         + Add Track
+      </button>
+      <button className="btn" onClick={onLoadProject}>
+        Load Project
       </button>
       <button className="btn" onClick={onSaveProject}>
         Save Project

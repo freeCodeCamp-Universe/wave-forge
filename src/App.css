@@ -202,6 +202,50 @@
   font-size: 0.75rem;
 }
 
+/* Unified status bar — replaces .recording-error for new messages */
+.status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.3rem 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  border-bottom: 1px solid transparent;
+}
+
+.status-bar--error {
+  background: rgba(255, 173, 173, 0.08);
+  border-color: rgba(255, 173, 173, 0.25);
+  color: #ffadad;
+}
+
+.status-bar--info {
+  background: rgba(153, 201, 255, 0.08);
+  border-color: rgba(153, 201, 255, 0.2);
+  color: #99c9ff;
+}
+
+.status-bar--success {
+  background: rgba(172, 209, 87, 0.08);
+  border-color: rgba(172, 209, 87, 0.2);
+  color: #acd157;
+}
+
+.status-bar__dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 0.25rem;
+  font-size: 0.7rem;
+  opacity: 0.7;
+  line-height: 1;
+}
+
+.status-bar__dismiss:hover {
+  opacity: 1;
+}
+
 .transport-bpm-label {
   font-family: var(--font-mono);
   font-size: 0.7rem;

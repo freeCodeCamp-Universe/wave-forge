@@ -6,6 +6,7 @@ import { secondsToTimePosition } from './features/timeline/operations'
 import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
+import { useStorage } from './features/ui/hooks/useStorage'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -45,6 +46,36 @@ function App() {
   useEffect(() => {
     bpmRef.current = bpm
   }, [bpm])
+
+  // Stable project ID — generated once per browser session, persists in ref
+  const projectIdRef = useRef(crypto.randomUUID())
+  const {
+    status: storageStatus,
+    error: storageError,
+    lastSaved,
+    clearError: clearStorageError,
+    saveProject,
+    loadProjectFromFile,
+  } = useStorage()
+
+  const handleSave = useCallback(() => {
+    void saveProject(projectIdRef.current, 'My Project', timeline)
+  }, [saveProject, timeline])
+
+  const handleLoad = useCallback(async () => {
+    const loaded = await loadProjectFromFile()
+    if (!loaded) return
+    const hasContent = timeline.tracks.length > 0
+    if (hasContent) {
+      const confirmed = window.confirm(
+        'Loading a project will replace the current project. Any unsaved changes will be lost. Continue?'
+      )
+      if (!confirmed) return
+    }
+    // New project ID so subsequent saves don't collide with the old one
+    projectIdRef.current = crypto.randomUUID()
+    setTimeline(loaded)
+  }, [loadProjectFromFile, timeline.tracks.length])
 
   const handleRecord = useCallback(async () => {
     if (isRecording) {
@@ -137,10 +168,43 @@ function App() {
               void handleRecord()
             }}
             onBpmChange={setBpm}
+            onSaveProject={handleSave}
+            onLoadProject={() => {
+              void handleLoad()
+            }}
           />
           {recordingError && (
-            <div className="recording-error" role="alert">
+            <div className="status-bar status-bar--error" role="alert">
               {recordingError}
+              <button
+                className="status-bar__dismiss"
+                onClick={() => setRecordingError(null)}
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {storageError && (
+            <div className="status-bar status-bar--error" role="alert">
+              {storageError}
+              <button
+                className="status-bar__dismiss"
+                onClick={clearStorageError}
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {storageStatus === 'saving' && (
+            <div className="status-bar status-bar--info" role="status">
+              Saving project…
+            </div>
+          )}
+          {storageStatus === 'idle' && lastSaved !== null && (
+            <div className="status-bar status-bar--success" role="status">
+              Project saved — {new Date(lastSaved).toLocaleTimeString()}
             </div>
           )}
           <div className="daw-ruler">
