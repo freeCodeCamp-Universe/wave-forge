@@ -5,13 +5,19 @@ export interface TimelineContainerProps {
   timeline: TimelineState
   onTimelineChange?: (timeline: TimelineState) => void
   emptyHint?: string
+  /** Live playhead position in seconds from the audio transport */
+  playheadSeconds?: number
 }
 
 export const TimelineContainer = ({
   timeline,
   onTimelineChange,
   emptyHint = 'Add tracks to begin',
+  playheadSeconds,
 }: TimelineContainerProps) => {
+  const playheadBeat =
+    playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
+
   if (timeline.tracks.length === 0) {
     return (
       <div className="daw-timeline-panel">
@@ -24,7 +30,11 @@ export const TimelineContainer = ({
 
   return (
     <div className="daw-timeline-panel daw-timeline-panel--canvas">
-      <Timeline timeline={timeline} onTimelineChange={onTimelineChange} />
+      <Timeline
+        timeline={timeline}
+        playheadBeat={playheadBeat}
+        onTimelineChange={onTimelineChange}
+      />
     </div>
   )
 }

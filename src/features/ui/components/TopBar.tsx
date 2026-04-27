@@ -1,10 +1,13 @@
-import { useEffect } from 'react'
-import type { TimelineState } from '../../timeline/types'
-import { useTransport } from '../hooks/useTransport'
 import { TransportBar } from './TransportBar'
 
 export interface TopBarProps {
-  timeline: TimelineState
+  isPlaying: boolean
+  currentTime: number
+  bpm: number
+  onPlay: () => void
+  onPause: () => void
+  onStop: () => void
+  onBpmChange: (bpm: number) => void
   onAddTrack?: () => void
   onSaveProject?: () => void
 }
@@ -18,28 +21,27 @@ const formatTransportTime = (seconds: number): string => {
     .padStart(2, '0')}`
 }
 
-export const TopBar = ({ timeline, onAddTrack, onSaveProject }: TopBarProps) => {
-  const { initialize, isPlaying, currentTime, bpm, play, pause, stop, setBpm } = useTransport({
-    timeline,
-    initialBpm: timeline.bpm,
-  })
-
-  useEffect(() => {
-    void initialize()
-  }, [initialize])
-
+export const TopBar = ({
+  isPlaying,
+  currentTime,
+  bpm,
+  onPlay,
+  onPause,
+  onStop,
+  onBpmChange,
+  onAddTrack,
+  onSaveProject,
+}: TopBarProps) => {
   return (
     <div className="daw-toolbar">
       <TransportBar
         isPlaying={isPlaying}
         bpm={bpm}
         currentTimeLabel={formatTransportTime(currentTime)}
-        onPlay={() => {
-          void play()
-        }}
-        onPause={pause}
-        onStop={stop}
-        onBpmChange={setBpm}
+        onPlay={onPlay}
+        onPause={onPause}
+        onStop={onStop}
+        onBpmChange={onBpmChange}
       />
       <div style={{ flex: 1 }} />
       <button className="btn" onClick={onAddTrack}>

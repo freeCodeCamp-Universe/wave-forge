@@ -1,3 +1,5 @@
+import { memo } from 'react'
+
 export interface TrackListItem {
   id: string
   name: string
@@ -11,7 +13,7 @@ export interface TrackListProps {
   onToggleSolo?: (trackId: string) => void
 }
 
-export const TrackList = ({ tracks, onToggleMute, onToggleSolo }: TrackListProps) => {
+export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo }: TrackListProps) => {
   return (
     <div className="daw-tracks-panel">
       {tracks.map((track) => (
@@ -37,4 +39,4 @@ export const TrackList = ({ tracks, onToggleMute, onToggleSolo }: TrackListProps
       ))}
     </div>
   )
-}
+})

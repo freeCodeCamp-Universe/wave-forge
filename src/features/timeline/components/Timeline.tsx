@@ -7,11 +7,14 @@ const DEFAULT_BEATS_PER_BAR = 4
 
 interface TimelineProps {
   timeline: TimelineState
+  playheadBeat?: number
   onTimelineChange?: (timeline: TimelineState) => void
 }
 
-export const Timeline = ({ timeline, onTimelineChange }: TimelineProps) => {
-  const { viewport, handleWheel, setZoom } = useTimelineScroll(getDefaultViewport(DEFAULT_BEATS_PER_BAR))
+export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineProps) => {
+  const { viewport, handleWheel, setZoom } = useTimelineScroll(
+    getDefaultViewport(DEFAULT_BEATS_PER_BAR)
+  )
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedTrackId] = useState<string | null>(null)
   const [draggingClipId, setDraggingClipId] = useState<string | null>(null)
@@ -28,48 +31,52 @@ export const Timeline = ({ timeline, onTimelineChange }: TimelineProps) => {
     setSelectedClipId(clipId)
   }, [])
 
-  const handleClipMove = useCallback((clipId: string, newStartTime: TimePosition, trackIndex: number) => {
-    if (!onTimelineChange) return
+  const handleClipMove = useCallback(
+    (clipId: string, newStartTime: TimePosition, trackIndex: number) => {
+      if (!onTimelineChange) return
 
-    const sourceTrackIndex = timeline.tracks.findIndex(t => 
-      t.clips.some(c => c.id === clipId)
-    )
-    if (sourceTrackIndex === -1) return
-
-    let newTimeline = { ...timeline, tracks: [...timeline.tracks] }
-    const clip = newTimeline.tracks[sourceTrackIndex].clips.find(c => c.id === clipId)
-    if (!clip) return
-
-    if (sourceTrackIndex === trackIndex) {
-      newTimeline.tracks[sourceTrackIndex] = moveClipInTrack(
-        newTimeline.tracks[sourceTrackIndex],
-        clipId,
-        newStartTime,
+      const sourceTrackIndex = timeline.tracks.findIndex((t) =>
+        t.clips.some((c) => c.id === clipId)
       )
-    }
+      if (sourceTrackIndex === -1) return
 
-    onTimelineChange(newTimeline)
-    setDraggingClipId(clipId)
-  }, [timeline, onTimelineChange])
+      let newTimeline = { ...timeline, tracks: [...timeline.tracks] }
+      const clip = newTimeline.tracks[sourceTrackIndex].clips.find((c) => c.id === clipId)
+      if (!clip) return
 
-  const handleClipResize = useCallback((clipId: string, newDuration: TimePosition) => {
-    if (!onTimelineChange) return
+      if (sourceTrackIndex === trackIndex) {
+        newTimeline.tracks[sourceTrackIndex] = moveClipInTrack(
+          newTimeline.tracks[sourceTrackIndex],
+          clipId,
+          newStartTime
+        )
+      }
 
-    const trackIndex = timeline.tracks.findIndex(t => 
-      t.clips.some(c => c.id === clipId)
-    )
-    if (trackIndex === -1) return
+      onTimelineChange(newTimeline)
+      setDraggingClipId(clipId)
+    },
+    [timeline, onTimelineChange]
+  )
 
-    const newTimeline = {
-      ...timeline,
-      tracks: timeline.tracks.map((track, i) => 
-        i === trackIndex ? resizeClipInTrack(track, clipId, newDuration) : track
-      ),
-    }
+  const handleClipResize = useCallback(
+    (clipId: string, newDuration: TimePosition) => {
+      if (!onTimelineChange) return
 
-    onTimelineChange(newTimeline)
-    setDraggingClipId(clipId)
-  }, [timeline, onTimelineChange])
+      const trackIndex = timeline.tracks.findIndex((t) => t.clips.some((c) => c.id === clipId))
+      if (trackIndex === -1) return
+
+      const newTimeline = {
+        ...timeline,
+        tracks: timeline.tracks.map((track, i) =>
+          i === trackIndex ? resizeClipInTrack(track, clipId, newDuration) : track
+        ),
+      }
+
+      onTimelineChange(newTimeline)
+      setDraggingClipId(clipId)
+    },
+    [timeline, onTimelineChange]
+  )
 
   return (
     <div
@@ -93,19 +100,13 @@ export const Timeline = ({ timeline, onTimelineChange }: TimelineProps) => {
         }}
       >
         <span style={{ color: '#858591', fontSize: '12px' }}>Zoom:</span>
-        <button
-          onClick={handleZoomOut}
-          style={buttonStyle}
-        >
+        <button onClick={handleZoomOut} style={buttonStyle}>
           −
         </button>
         <span style={{ color: '#dfdfe2', fontSize: '11px', minWidth: '50px', textAlign: 'center' }}>
           {Math.round(viewport.zoom * 100)}%
         </span>
-        <button
-          onClick={handleZoomIn}
-          style={buttonStyle}
-        >
+        <button onClick={handleZoomIn} style={buttonStyle}>
           +
         </button>
         <span style={{ color: '#858591', fontSize: '12px', marginLeft: '16px' }}>
@@ -122,6 +123,7 @@ export const Timeline = ({ timeline, onTimelineChange }: TimelineProps) => {
           selectedClipId={selectedClipId}
           selectedTrackId={selectedTrackId}
           draggingClipId={draggingClipId}
+          playheadBeat={playheadBeat}
           onWheel={handleWheel}
           onClipSelect={handleClipSelect}
           onClipMove={handleClipMove}

@@ -1,7 +1,8 @@
 import './App.css'
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
+import { useTransport } from './features/ui/hooks/useTransport'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -20,6 +21,15 @@ const initialTimeline: TimelineState = {
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
 
+  const { initialize, isPlaying, currentTime, bpm, play, pause, stop, setBpm } = useTransport({
+    timeline,
+    initialBpm: timeline.bpm,
+  })
+
+  useEffect(() => {
+    void initialize()
+  }, [initialize])
+
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
     name: track.name,
@@ -27,23 +37,23 @@ function App() {
     solo: track.solo,
   }))
 
-  const handleToggleMute = (trackId: string) => {
+  const handleToggleMute = useCallback((trackId: string) => {
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
         track.id === trackId ? { ...track, muted: !track.muted } : track
       ),
     }))
-  }
+  }, [])
 
-  const handleToggleSolo = (trackId: string) => {
+  const handleToggleSolo = useCallback((trackId: string) => {
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
         track.id === trackId ? { ...track, solo: !track.solo } : track
       ),
     }))
-  }
+  }, [])
 
   return (
     <div className="app">
@@ -60,7 +70,17 @@ function App() {
       </header>
       <main className="app-main">
         <div className="daw-container">
-          <TopBar timeline={timeline} />
+          <TopBar
+            isPlaying={isPlaying}
+            currentTime={currentTime}
+            bpm={bpm}
+            onPlay={() => {
+              void play()
+            }}
+            onPause={pause}
+            onStop={stop}
+            onBpmChange={setBpm}
+          />
           <div className="daw-ruler">
             <span className="ruler-label">1</span>
             <span className="ruler-label">2</span>
@@ -73,7 +93,11 @@ function App() {
               onToggleMute={handleToggleMute}
               onToggleSolo={handleToggleSolo}
             />
-            <TimelineContainer timeline={timeline} onTimelineChange={setTimeline} />
+            <TimelineContainer
+              timeline={timeline}
+              onTimelineChange={setTimeline}
+              playheadSeconds={currentTime}
+            />
           </div>
         </div>
       </main>
