@@ -7,6 +7,7 @@ import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './feat
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { useStorage } from './features/ui/hooks/useStorage'
+import { useExport } from './features/ui/hooks/useExport'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -76,6 +77,36 @@ function App() {
     projectIdRef.current = crypto.randomUUID()
     setTimeline(loaded)
   }, [loadProjectFromFile, timeline.tracks.length])
+
+  const {
+    status: exportStatus,
+    phase: exportPhase,
+    progress: exportProgress,
+    error: exportError,
+    clearError: clearExportError,
+    exportWAV,
+  } = useExport()
+
+  const handleExport = useCallback(async () => {
+    // Collect blob:// audio buffers referenced by clips in the timeline
+    const blobMap = new Map<string, Blob>()
+    const audioBufferIds = new Set<string>()
+    for (const track of timeline.tracks) {
+      for (const clip of track.clips) {
+        if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
+      }
+    }
+    for (const id of audioBufferIds) {
+      try {
+        const response = await fetch(id)
+        const blob = await response.blob()
+        blobMap.set(id, blob)
+      } catch {
+        // Skip buffers that can't be fetched (e.g. expired object URLs)
+      }
+    }
+    await exportWAV(timeline, blobMap, 'waveforge-export.wav')
+  }, [exportWAV, timeline])
 
   const handleRecord = useCallback(async () => {
     if (isRecording) {
@@ -157,6 +188,7 @@ function App() {
           <TopBar
             isPlaying={isPlaying}
             isRecording={isRecording}
+            isExporting={exportStatus === 'exporting'}
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
@@ -171,6 +203,9 @@ function App() {
             onSaveProject={handleSave}
             onLoadProject={() => {
               void handleLoad()
+            }}
+            onExportWAV={() => {
+              void handleExport()
             }}
           />
           {recordingError && (
@@ -205,6 +240,29 @@ function App() {
           {storageStatus === 'idle' && lastSaved !== null && (
             <div className="status-bar status-bar--success" role="status">
               Project saved — {new Date(lastSaved).toLocaleTimeString()}
+            </div>
+          )}
+          {exportError && (
+            <div className="status-bar status-bar--error" role="alert">
+              {exportError}
+              <button
+                className="status-bar__dismiss"
+                onClick={clearExportError}
+                aria-label="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          )}
+          {exportStatus === 'exporting' && (
+            <div className="status-bar status-bar--info" role="status">
+              <span>
+                {exportPhase === 'loading' && 'Loading audio…'}
+                {exportPhase === 'rendering' && 'Rendering…'}
+                {exportPhase === 'encoding' && 'Encoding WAV…'}
+                {exportPhase === 'complete' && 'Done'}
+              </span>
+              <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
             </div>
           )}
           <div className="daw-ruler">

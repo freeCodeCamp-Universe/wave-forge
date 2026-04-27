@@ -246,6 +246,12 @@
   opacity: 1;
 }
 
+.status-bar__progress {
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  opacity: 0.8;
+}
+
 .transport-bpm-label {
   font-family: var(--font-mono);
   font-size: 0.7rem;

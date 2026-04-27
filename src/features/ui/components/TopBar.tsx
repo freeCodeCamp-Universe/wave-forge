@@ -3,6 +3,7 @@ import { TransportBar } from './TransportBar'
 export interface TopBarProps {
   isPlaying: boolean
   isRecording: boolean
+  isExporting: boolean
   currentTime: number
   bpm: number
   onPlay: () => void
@@ -13,6 +14,7 @@ export interface TopBarProps {
   onAddTrack?: () => void
   onSaveProject?: () => void
   onLoadProject?: () => void
+  onExportWAV?: () => void
 }
 
 const formatTransportTime = (seconds: number): string => {
@@ -27,6 +29,7 @@ const formatTransportTime = (seconds: number): string => {
 export const TopBar = ({
   isPlaying,
   isRecording,
+  isExporting,
   currentTime,
   bpm,
   onPlay,
@@ -37,6 +40,7 @@ export const TopBar = ({
   onAddTrack,
   onSaveProject,
   onLoadProject,
+  onExportWAV,
 }: TopBarProps) => {
   return (
     <div className="daw-toolbar">
@@ -60,6 +64,9 @@ export const TopBar = ({
       </button>
       <button className="btn" onClick={onSaveProject}>
         Save Project
+      </button>
+      <button className="btn" onClick={onExportWAV} disabled={isExporting} aria-busy={isExporting}>
+        {isExporting ? 'Exporting…' : 'Export WAV'}
       </button>
     </div>
   )
