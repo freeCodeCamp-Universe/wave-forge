@@ -1,60 +1,49 @@
 import './App.css'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
-import {
-  TopBar,
-  TimelineContainer,
-  TrackList,
-  type TimelineTrackItem,
-  type TrackListItem,
-} from './features/ui/components'
+import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
 
-const initialTracks: TrackListItem[] = [
-  { id: 'track-1', name: 'Track 1', muted: false, solo: false },
-  { id: 'track-2', name: 'Track 2', muted: true, solo: false },
-  { id: 'track-3', name: 'Track 3', muted: false, solo: true },
-]
+const initialTimeline: TimelineState = {
+  tracks: [
+    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, clips: [] },
+    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: true, solo: false, clips: [] },
+    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: true, clips: [] },
+  ],
+  bpm: 120,
+  timeSignature: [4, 4],
+  currentTime: { bars: 1, beats: 0, sixteenths: 0 },
+  loopEnabled: false,
+  loopStart: { bars: 1, beats: 0, sixteenths: 0 },
+  loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
+}
 
 function App() {
-  const [tracks, setTracks] = useState<TrackListItem[]>(initialTracks)
+  const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
+
+  const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
+    id: track.id,
+    name: track.name,
+    muted: track.muted,
+    solo: track.solo,
+  }))
 
   const handleToggleMute = (trackId: string) => {
-    setTracks((current) =>
-      current.map((track) => (track.id === trackId ? { ...track, muted: !track.muted } : track))
-    )
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, muted: !track.muted } : track
+      ),
+    }))
   }
 
   const handleToggleSolo = (trackId: string) => {
-    setTracks((current) =>
-      current.map((track) => (track.id === trackId ? { ...track, solo: !track.solo } : track))
-    )
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, solo: !track.solo } : track
+      ),
+    }))
   }
-
-  const timelineTracks: TimelineTrackItem[] = tracks.map((track) => ({
-    id: track.id,
-    clips: [],
-  }))
-
-  const timeline: TimelineState = useMemo(
-    () => ({
-      tracks: tracks.map((track) => ({
-        id: track.id,
-        name: track.name,
-        volume: 0,
-        pan: 0,
-        muted: track.muted,
-        solo: track.solo,
-        clips: [],
-      })),
-      bpm: 120,
-      timeSignature: [4, 4],
-      currentTime: { bars: 1, beats: 0, sixteenths: 0 },
-      loopEnabled: false,
-      loopStart: { bars: 1, beats: 0, sixteenths: 0 },
-      loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
-    }),
-    [tracks]
-  )
 
   return (
     <div className="app">
@@ -80,11 +69,11 @@ function App() {
           </div>
           <div className="daw-workspace">
             <TrackList
-              tracks={tracks}
+              tracks={trackListItems}
               onToggleMute={handleToggleMute}
               onToggleSolo={handleToggleSolo}
             />
-            <TimelineContainer tracks={timelineTracks} />
+            <TimelineContainer timeline={timeline} onTimelineChange={setTimeline} />
           </div>
         </div>
       </main>

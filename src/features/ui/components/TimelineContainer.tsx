@@ -1,34 +1,30 @@
-export interface TimelineClipItem {
-  id: string
-  name: string
-  color: string
-}
-
-export interface TimelineTrackItem {
-  id: string
-  clips: TimelineClipItem[]
-}
+import type { TimelineState } from '../../timeline/types'
+import { Timeline } from '../../timeline/components'
 
 export interface TimelineContainerProps {
-  tracks: TimelineTrackItem[]
+  timeline: TimelineState
+  onTimelineChange?: (timeline: TimelineState) => void
   emptyHint?: string
 }
 
 export const TimelineContainer = ({
-  tracks,
+  timeline,
+  onTimelineChange,
   emptyHint = 'Add tracks to begin',
 }: TimelineContainerProps) => {
-  const hasClips = tracks.some((track) => track.clips.length > 0)
-
-  return (
-    <div className="daw-timeline-panel">
-      {!hasClips && (
+  if (timeline.tracks.length === 0) {
+    return (
+      <div className="daw-timeline-panel">
         <div className="timeline-empty">
           <span className="timeline-hint">{emptyHint}</span>
         </div>
-      )}
+      </div>
+    )
+  }
 
-      {hasClips && <div />}
+  return (
+    <div className="daw-timeline-panel daw-timeline-panel--canvas">
+      <Timeline timeline={timeline} onTimelineChange={onTimelineChange} />
     </div>
   )
 }

@@ -71,6 +71,8 @@
 .daw-workspace {
   flex: 1;
   display: flex;
+  /* Required so flex children with height:100% resolve to a pixel value */
+  min-height: 0;
 }
 
 .daw-tracks-panel {
@@ -85,6 +87,12 @@
   background: var(--tertiary-background);
   padding: 0.5rem;
   overflow: auto;
+}
+
+/* Canvas mode: the Timeline component fills the panel edge-to-edge */
+.daw-timeline-panel--canvas {
+  padding: 0;
+  overflow: hidden;
 }
 
 .daw-grid {
