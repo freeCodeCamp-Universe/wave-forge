@@ -1,17 +1,20 @@
 import { useState, useCallback } from 'react'
 import { TimelineCanvas, useTimelineScroll, getDefaultViewport } from './TimelineCanvas'
-import type { TimelineState } from '../types'
+import type { TimelineState, TimePosition } from '../types'
+import { moveClipInTrack, resizeClipInTrack } from '../operations'
 
 const DEFAULT_BEATS_PER_BAR = 4
 
 interface TimelineProps {
   timeline: TimelineState
+  onTimelineChange?: (timeline: TimelineState) => void
 }
 
-export const Timeline = ({ timeline }: TimelineProps) => {
+export const Timeline = ({ timeline, onTimelineChange }: TimelineProps) => {
   const { viewport, handleWheel, setZoom } = useTimelineScroll(getDefaultViewport(DEFAULT_BEATS_PER_BAR))
-  const [selectedClipId] = useState<string | null>(null)
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedTrackId] = useState<string | null>(null)
+  const [draggingClipId, setDraggingClipId] = useState<string | null>(null)
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -20,6 +23,53 @@ export const Timeline = ({ timeline }: TimelineProps) => {
   const handleZoomOut = useCallback(() => {
     setZoom(viewport.zoom / 1.25)
   }, [viewport.zoom, setZoom])
+
+  const handleClipSelect = useCallback((clipId: string | null) => {
+    setSelectedClipId(clipId)
+  }, [])
+
+  const handleClipMove = useCallback((clipId: string, newStartTime: TimePosition, trackIndex: number) => {
+    if (!onTimelineChange) return
+
+    const sourceTrackIndex = timeline.tracks.findIndex(t => 
+      t.clips.some(c => c.id === clipId)
+    )
+    if (sourceTrackIndex === -1) return
+
+    let newTimeline = { ...timeline, tracks: [...timeline.tracks] }
+    const clip = newTimeline.tracks[sourceTrackIndex].clips.find(c => c.id === clipId)
+    if (!clip) return
+
+    if (sourceTrackIndex === trackIndex) {
+      newTimeline.tracks[sourceTrackIndex] = moveClipInTrack(
+        newTimeline.tracks[sourceTrackIndex],
+        clipId,
+        newStartTime,
+      )
+    }
+
+    onTimelineChange(newTimeline)
+    setDraggingClipId(clipId)
+  }, [timeline, onTimelineChange])
+
+  const handleClipResize = useCallback((clipId: string, newDuration: TimePosition) => {
+    if (!onTimelineChange) return
+
+    const trackIndex = timeline.tracks.findIndex(t => 
+      t.clips.some(c => c.id === clipId)
+    )
+    if (trackIndex === -1) return
+
+    const newTimeline = {
+      ...timeline,
+      tracks: timeline.tracks.map((track, i) => 
+        i === trackIndex ? resizeClipInTrack(track, clipId, newDuration) : track
+      ),
+    }
+
+    onTimelineChange(newTimeline)
+    setDraggingClipId(clipId)
+  }, [timeline, onTimelineChange])
 
   return (
     <div
@@ -71,7 +121,12 @@ export const Timeline = ({ timeline }: TimelineProps) => {
           viewport={viewport}
           selectedClipId={selectedClipId}
           selectedTrackId={selectedTrackId}
+          draggingClipId={draggingClipId}
           onWheel={handleWheel}
+          onClipSelect={handleClipSelect}
+          onClipMove={handleClipMove}
+          onClipResize={handleClipResize}
+          onSnapEnabled={true}
         />
       </div>
     </div>
