@@ -27,25 +27,6 @@
   margin-right: 0.5rem;
 }
 
-.app-header nav {
-  margin-left: 2rem;
-  display: flex;
-  gap: 1rem;
-}
-
-.app-header nav a {
-  font-family: var(--font-mono);
-  font-size: 0.85rem;
-  color: var(--muted-color);
-  transition: color 0.15s ease;
-}
-
-.app-header nav a:hover,
-.app-header nav a.active {
-  color: var(--accent-blue);
-  text-decoration: none;
-}
-
 .app-main {
   flex: 1;
   display: flex;

@@ -212,14 +212,6 @@ function App() {
     <div className="app">
       <header className="app-header">
         <h1>WaveForge</h1>
-        <nav>
-          <a href="#" className="active">
-            Project
-          </a>
-          <a href="#">Tracks</a>
-          <a href="#">Mixer</a>
-          <a href="#">Settings</a>
-        </nav>
       </header>
       <main className="app-main">
         <div className="daw-container">
