@@ -55,13 +55,15 @@ export interface ScheduleResult {
   duration: number
 }
 
+export interface AudioEngineLike {
+  scheduleEvent: (event: { time: number; type: 'note' | 'control'; payload: Record<string, unknown> }) => string
+  cancelScheduledEvents: () => void
+  setBpm: (bpm: number) => void
+  getBpm: () => number
+}
+
 export const scheduleTimeline = async (
-  engine: {
-    scheduleEvent: (event: { time: number; type: 'note' | 'control'; payload: object }) => string
-    cancelScheduledEvents: () => void
-    setBpm: (bpm: number) => void
-    getBpm: () => number
-  },
+  engine: AudioEngineLike,
   timeline: TimelineState,
   startPosition: TimePosition,
   onClipSchedule?: (clipId: string, time: number) => void,
