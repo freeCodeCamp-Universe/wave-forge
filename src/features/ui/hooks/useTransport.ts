@@ -1,5 +1,6 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { AudioEngine } from '../../audio/engine'
+import type { RecordedClipPlayback } from '../../audio/engine/AudioEngine'
 import { scheduleTimeline, type AudioEngineLike } from '../../audio/scheduler'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 
@@ -10,6 +11,7 @@ interface UseTransportReturn {
   loopEnabled: boolean
   isInitialized: boolean
   initialize: () => Promise<void>
+  ensureAudioReady: (source: 'play' | 'record') => Promise<void>
   play: () => void
   pause: () => void
   stop: () => void
@@ -20,11 +22,12 @@ interface UseTransportReturn {
 
 interface UseTransportOptions {
   timeline: TimelineState
+  recordedClips?: RecordedClipPlayback[]
   initialBpm?: number
 }
 
 export const useTransport = (options: UseTransportOptions): UseTransportReturn => {
-  const { timeline, initialBpm = 120 } = options
+  const { timeline, recordedClips = [], initialBpm = 120 } = options
 
   const engineRef = useRef<AudioEngine | null>(null)
   const initializePromiseRef = useRef<Promise<void> | null>(null)
@@ -57,6 +60,17 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     }
   }, [initialBpm, isInitialized])
 
+  const ensureAudioReady = useCallback(
+    async (source: 'play' | 'record') => {
+      if (!engineRef.current) {
+        await initialize()
+      }
+
+      await engineRef.current!.startAudioContext(source)
+    },
+    [initialize]
+  )
+
   const syncPlayhead = useCallback(() => {
     if (!engineRef.current) return
     const state = engineRef.current.getTransportState()
@@ -86,19 +100,31 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [isPlaying, syncPlayhead])
 
   const play = useCallback(async () => {
-    if (!engineRef.current) {
-      await initialize()
-    }
+    await ensureAudioReady('play')
     const engine = engineRef.current!
 
     try {
-      await scheduleTimeline(engine as unknown as AudioEngineLike, timeline, timeline.currentTime)
+      if (recordedClips.length > 0) {
+        await engine.prepareRecordedClips(recordedClips)
+        // eslint-disable-next-line no-console
+        console.log('[useTransport] playback start with recorded clips', {
+          clipCount: recordedClips.length,
+        })
+      } else {
+        await scheduleTimeline(engine as unknown as AudioEngineLike, timeline, timeline.currentTime)
+        engine.scheduleTestTone()
+        // eslint-disable-next-line no-console
+        console.log('[useTransport] playback start with test tone', {
+          transportState: engine.getTransportState(),
+        })
+      }
+
       engine.play()
       setIsPlaying(true)
     } catch (error) {
       console.error('Failed to start playback:', error)
     }
-  }, [timeline, initialize])
+  }, [ensureAudioReady, recordedClips, timeline])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return
@@ -155,6 +181,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     loopEnabled,
     isInitialized,
     initialize,
+    ensureAudioReady,
     play,
     pause,
     stop,

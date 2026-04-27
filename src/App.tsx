@@ -1,5 +1,6 @@
 import './App.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { RecordedClipPlayback } from './features/audio/engine/AudioEngine'
 import type { TimelineState } from './features/timeline/types'
 import { createClip, createTrack } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
@@ -25,15 +26,16 @@ const initialTimeline: TimelineState = {
 
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
+  const [recordedClips, setRecordedClips] = useState<RecordedClipPlayback[]>([])
+  const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
 
-  const { initialize, isPlaying, currentTime, bpm, play, pause, stop, setBpm } = useTransport({
-    timeline,
-    initialBpm: timeline.bpm,
-  })
-
-  useEffect(() => {
-    void initialize()
-  }, [initialize])
+  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady } = useTransport(
+    {
+      timeline,
+      recordedClips,
+      initialBpm: timeline.bpm,
+    }
+  )
 
   const { isRecording, startRecording, stopRecording } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
@@ -112,7 +114,18 @@ function App() {
     if (isRecording) {
       const session = await stopRecording()
       if (session?.audioBlob && session.duration > 0) {
+        // eslint-disable-next-line no-console
+        console.log('[App] recording stopped', {
+          duration: session.duration,
+          blobSize: session.audioBlob.size,
+        })
         const audioBufferId = URL.createObjectURL(session.audioBlob)
+        const recordedClip: RecordedClipPlayback = {
+          id: session.id,
+          url: audioBufferId,
+          startTime: recordStartSecondsRef.current,
+          duration: session.duration,
+        }
         const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
         const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
         const newClip = createClip(
@@ -123,6 +136,7 @@ function App() {
           '#ffadad',
           audioBufferId
         )
+        setRecordedClips((current) => [...current, recordedClip])
         setTimeline((prev) => {
           const recTrackIdx = prev.tracks.findIndex((t) => t.id === 'recording-track')
           if (recTrackIdx >= 0) {
@@ -137,13 +151,37 @@ function App() {
       }
     } else {
       setRecordingError(null)
+      await ensureAudioReady('record')
       recordStartSecondsRef.current = currentTimeRef.current
+      // eslint-disable-next-line no-console
+      console.log('[App] recording started', {
+        startTime: recordStartSecondsRef.current,
+      })
       const success = await startRecording()
       if (!success) {
         setRecordingError('Microphone access denied. Please allow microphone access and try again.')
       }
     }
-  }, [isRecording, stopRecording, startRecording])
+  }, [ensureAudioReady, isRecording, startRecording, stopRecording])
+
+  const handlePlay = useCallback(async () => {
+    if (recordedClips.length === 0) {
+      setPlaybackMessage('No audio is loaded. Playing test tone.')
+    } else {
+      setPlaybackMessage(null)
+    }
+
+    // eslint-disable-next-line no-console
+    console.log('[App] playback start requested', {
+      recordedClipCount: recordedClips.length,
+    })
+    await play()
+  }, [play, recordedClips.length])
+
+  const handleStop = useCallback(() => {
+    setPlaybackMessage(null)
+    stop()
+  }, [stop])
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
@@ -192,10 +230,10 @@ function App() {
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
-              void play()
+              void handlePlay()
             }}
             onPause={pause}
-            onStop={stop}
+            onStop={handleStop}
             onRecord={() => {
               void handleRecord()
             }}
@@ -218,6 +256,11 @@ function App() {
               >
                 ✕
               </button>
+            </div>
+          )}
+          {playbackMessage && (
+            <div className="status-bar status-bar--info" role="status">
+              {playbackMessage}
             </div>
           )}
           {storageError && (

@@ -8,6 +8,15 @@ const mockTransport = {
   start: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
+  scheduleOnce: vi.fn((callback: (time: number) => void) => {
+    callback(0)
+    return 1
+  }),
+  cancel: vi.fn(),
+}
+
+const mockContext = {
+  rawContext: { state: 'suspended' },
 }
 
 mockTransport.start = vi.fn().mockImplementation(() => {
@@ -21,10 +30,14 @@ mockTransport.stop = vi.fn().mockImplementation(() => {
   mockTransport.seconds = 0
 })
 
-const mockStart = vi.fn().mockResolvedValue(undefined).mockImplementation(() => {
-  mockTransport.state = 'started'
-})
+const mockStart = vi
+  .fn()
+  .mockResolvedValue(undefined)
+  .mockImplementation(() => {
+    mockContext.rawContext.state = 'running'
+  })
 const mockGetTransport = vi.fn(() => mockTransport)
+const mockGetContext = vi.fn(() => mockContext)
 const mockTime = vi.fn(() => ({ toSeconds: () => 0 }))
 const mockFrequency = vi.fn(() => ({ toNote: () => 'C4' }))
 const mockPolySynth = vi.fn(() => ({
@@ -67,6 +80,16 @@ const mockToneAudioNode = vi.fn(() => ({
   disconnect: vi.fn(),
   to: vi.fn().mockReturnThis(),
 }))
+const mockPlayer = vi.fn((options?: { url?: string }) => ({
+  url: options?.url,
+  toDestination: vi.fn().mockReturnThis(),
+  load: vi.fn().mockResolvedValue(undefined),
+  sync: vi.fn().mockReturnThis(),
+  unsync: vi.fn().mockReturnThis(),
+  start: vi.fn().mockReturnThis(),
+  stop: vi.fn().mockReturnThis(),
+  dispose: vi.fn(),
+}))
 
 vi.mock('tone', () => {
   return {
@@ -74,9 +97,11 @@ vi.mock('tone', () => {
     default: {
       start: mockStart,
       getTransport: mockGetTransport,
+      getContext: mockGetContext,
       Time: mockTime,
       Frequency: mockFrequency,
       PolySynth: mockPolySynth,
+      Player: mockPlayer,
       Gain: mockGain,
       Reverb: mockReverb,
       FeedbackDelay: mockFeedbackDelay,
@@ -88,9 +113,11 @@ vi.mock('tone', () => {
     },
     start: mockStart,
     getTransport: mockGetTransport,
+    getContext: mockGetContext,
     Time: mockTime,
     Frequency: mockFrequency,
     PolySynth: mockPolySynth,
+    Player: mockPlayer,
     Gain: mockGain,
     Reverb: mockReverb,
     FeedbackDelay: mockFeedbackDelay,
