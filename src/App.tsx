@@ -1,8 +1,7 @@
 import './App.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { RecordedClipPlayback } from './features/audio/engine/AudioEngine'
 import type { TimelineState } from './features/timeline/types'
-import { createClip, createTrack } from './features/timeline/types'
+import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
 import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
@@ -13,9 +12,9 @@ import { useExport } from './features/ui/hooks/useExport'
 
 const initialTimeline: TimelineState = {
   tracks: [
-    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, clips: [] },
-    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: true, solo: false, clips: [] },
-    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: true, clips: [] },
+    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
+    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: true, solo: false, isArmed: false, clips: [] },
+    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: true, isArmed: false, clips: [] },
   ],
   bpm: 120,
   timeSignature: [4, 4],
@@ -27,13 +26,11 @@ const initialTimeline: TimelineState = {
 
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
-  const [recordedClips, setRecordedClips] = useState<RecordedClipPlayback[]>([])
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
 
   const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady } = useTransport(
     {
       timeline,
-      recordedClips,
       initialBpm: timeline.bpm,
     }
   )
@@ -127,12 +124,6 @@ function App() {
           waveformSamples: waveformData.length,
         })
         const audioBufferId = URL.createObjectURL(session.audioBlob)
-        const recordedClip: RecordedClipPlayback = {
-          id: session.id,
-          url: audioBufferId,
-          startTime: recordStartSecondsRef.current,
-          duration: session.duration,
-        }
         const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
         const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
         const newClip = createClip(
@@ -144,47 +135,57 @@ function App() {
           audioBufferId,
           waveformData
         )
-        setRecordedClips((current) => [...current, recordedClip])
         setTimeline((prev) => {
-          const recTrackIdx = prev.tracks.findIndex((t) => t.id === 'recording-track')
-          if (recTrackIdx >= 0) {
+          const armedTrack = prev.tracks.find((t) => t.isArmed)
+          if (!armedTrack) {
+            // Auto-arm first track if none armed
             const tracks = prev.tracks.map((t, i) =>
-              i === recTrackIdx ? { ...t, clips: [...t.clips, newClip] } : t
+              i === 0 ? { ...t, clips: [...t.clips, newClip], isArmed: true } : t
             )
             return { ...prev, tracks }
           }
-          const newTrack = { ...createTrack('recording-track', 'Recording'), clips: [newClip] }
-          return { ...prev, tracks: [...prev.tracks, newTrack] }
+          const tracks = prev.tracks.map((t) =>
+            t.isArmed ? { ...t, clips: [...t.clips, newClip] } : t
+          )
+          return { ...prev, tracks }
         })
       }
     } else {
+      const armedTrack = timeline.tracks.find((t) => t.isArmed)
+      if (!armedTrack) {
+        setRecordingError('Please arm a track first (click the R button).')
+        return
+      }
       setRecordingError(null)
       await ensureAudioReady('record')
       recordStartSecondsRef.current = currentTimeRef.current
       // eslint-disable-next-line no-console
       console.log('[App] recording started', {
         startTime: recordStartSecondsRef.current,
+        armedTrack: armedTrack.name,
       })
       const success = await startRecording()
       if (!success) {
         setRecordingError('Microphone access denied. Please allow microphone access and try again.')
       }
     }
-  }, [ensureAudioReady, isRecording, startRecording, stopRecording])
+  }, [ensureAudioReady, isRecording, startRecording, stopRecording, timeline.tracks])
 
   const handlePlay = useCallback(async () => {
-    if (recordedClips.length === 0) {
-      setPlaybackMessage('No audio is loaded. Playing test tone.')
+    const hasAudio = timeline.tracks.some(t => t.clips.some(c => c.audioBufferId))
+    if (!hasAudio) {
+      setPlaybackMessage('No audio is loaded. Add a recording to start playback.')
     } else {
       setPlaybackMessage(null)
     }
 
     // eslint-disable-next-line no-console
     console.log('[App] playback start requested', {
-      recordedClipCount: recordedClips.length,
+      trackCount: timeline.tracks.length,
+      totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
     await play()
-  }, [play, recordedClips.length])
+  }, [play, timeline.tracks])
 
   const handleStop = useCallback(() => {
     setPlaybackMessage(null)
@@ -196,6 +197,7 @@ function App() {
     name: track.name,
     muted: track.muted,
     solo: track.solo,
+    isArmed: track.isArmed,
   }))
 
   const handleToggleMute = useCallback((trackId: string) => {
@@ -213,6 +215,16 @@ function App() {
       tracks: current.tracks.map((track) =>
         track.id === trackId ? { ...track, solo: !track.solo } : track
       ),
+    }))
+  }, [])
+
+  const handleToggleArm = useCallback((trackId: string) => {
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) => ({
+        ...track,
+        isArmed: track.id === trackId ? !track.isArmed : false,
+      })),
     }))
   }, [])
 
@@ -319,6 +331,7 @@ function App() {
               tracks={trackListItems}
               onToggleMute={handleToggleMute}
               onToggleSolo={handleToggleSolo}
+              onToggleArm={handleToggleArm}
             />
             <TimelineContainer
               timeline={timeline}

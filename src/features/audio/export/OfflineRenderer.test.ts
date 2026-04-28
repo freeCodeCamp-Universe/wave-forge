@@ -125,6 +125,7 @@ describe('OfflineRenderer', () => {
         pan: 0,
         muted: false,
         solo: false,
+        isArmed: false,
         clips: [
           {
             id: 'clip-a',
@@ -185,6 +186,7 @@ describe('OfflineRenderer', () => {
         pan: 0,
         muted: false,
         solo: false,
+        isArmed: false,
         clips: [
           {
             id: 'clip-a',
@@ -223,6 +225,7 @@ describe('OfflineRenderer', () => {
         pan: 0,
         muted: true,
         solo: false,
+        isArmed: false,
         clips: [
           {
             id: 'clip-muted',

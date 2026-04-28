@@ -29,6 +29,7 @@ export interface Track {
   pan: number
   muted: boolean
   solo: boolean
+  isArmed: boolean
   clips: Clip[]
 }
 
@@ -73,6 +74,7 @@ export const createTrack = (id: TrackId, name: string): Track => ({
   pan: 0,
   muted: false,
   solo: false,
+  isArmed: false,
   clips: [],
 })
 

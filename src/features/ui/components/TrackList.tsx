@@ -5,21 +5,30 @@ export interface TrackListItem {
   name: string
   muted: boolean
   solo: boolean
+  isArmed: boolean
 }
 
 export interface TrackListProps {
   tracks: TrackListItem[]
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
+  onToggleArm?: (trackId: string) => void
 }
 
-export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo }: TrackListProps) => {
+export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm }: TrackListProps) => {
   return (
     <div className="daw-tracks-panel">
       {tracks.map((track) => (
-        <div className="track-row" key={track.id}>
+        <div className={`track-row${track.isArmed ? ' track-row--armed' : ''}`} key={track.id}>
           <div className="track-header">{track.name}</div>
           <div className="track-controls">
+            <button
+              className={`btn btn-icon${track.isArmed ? ' btn-arm--active' : ''}`}
+              title="Arm for Recording"
+              onClick={() => onToggleArm?.(track.id)}
+            >
+              R
+            </button>
             <button
               className={`btn btn-icon${track.muted ? ' active' : ''}`}
               title="Mute"

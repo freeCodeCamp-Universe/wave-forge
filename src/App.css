@@ -302,6 +302,17 @@
   border-bottom: none;
 }
 
+.track-row--armed {
+  background: rgba(255, 173, 173, 0.08);
+  border-left: 2px solid #ffadad;
+}
+
+.btn-arm--active {
+  background: #ffadad;
+  color: var(--gray-90);
+  border-color: #ffadad;
+}
+
 .timeline-empty {
   display: flex;
   align-items: center;
