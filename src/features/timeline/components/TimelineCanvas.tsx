@@ -412,6 +412,7 @@ interface TimelineCanvasProps {
   onClipMove: (clipId: string, newStartTime: TimePosition, trackIndex: number) => void
   onClipResize: (clipId: string, newDuration: TimePosition) => void
   onSeek?: (beat: number) => void
+  onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
 }
 

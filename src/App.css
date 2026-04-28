@@ -313,6 +313,22 @@
   border-color: #ffadad;
 }
 
+.track-volume-slider {
+  width: 60px;
+  height: 4px;
+  margin: 0 4px;
+  cursor: pointer;
+  accent-color: #acd157;
+}
+
+.track-volume-slider::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #acd157;
+  cursor: pointer;
+}
+
 .timeline-empty {
   display: flex;
   align-items: center;

@@ -210,7 +210,7 @@ describe('Track', () => {
       const track = createTrack('track-1', 'Test Track')
       expect(track.id).toBe('track-1')
       expect(track.name).toBe('Test Track')
-      expect(track.volume).toBe(0)
+      expect(track.volume).toBe(1)
       expect(track.pan).toBe(0)
       expect(track.muted).toBe(false)
       expect(track.solo).toBe(false)

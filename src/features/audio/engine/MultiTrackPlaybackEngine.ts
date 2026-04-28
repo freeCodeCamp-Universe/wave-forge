@@ -18,7 +18,7 @@ export class MultiTrackPlaybackEngine {
     this.disposeTrackChains()
 
     for (const track of tracks) {
-      const gain = new Tone.Gain(this.dbToGain(track.volume))
+      const gain = new Tone.Gain(track.volume)
       const panner = new Tone.Panner(track.pan)
 
       panner.connect(gain)
@@ -36,9 +36,19 @@ export class MultiTrackPlaybackEngine {
     const chain = this.trackChains.get(track.id)
     if (!chain) return
 
-    chain.gain.gain.value = this.dbToGain(track.volume)
+    // volume is stored as 0-1 linear, convert to dB for display but use linear for Gain node
+    chain.gain.gain.rampTo(track.volume, 0.05)
     chain.panner.pan.value = track.pan
     chain.track = track
+  }
+
+  updateTrackVolume(trackId: string, volume: number): void {
+    const chain = this.trackChains.get(trackId)
+    if (!chain) return
+    chain.gain.gain.rampTo(volume, 0.05)
+    if (chain.track) {
+      chain.track.volume = volume
+    }
   }
 
   async scheduleClips(timeline: TimelineState): Promise<void> {
@@ -179,10 +189,6 @@ export class MultiTrackPlaybackEngine {
     return timeline.tracks
       .filter(t => hasSolo ? t.solo : !t.muted)
       .map(t => t.name)
-  }
-
-  private dbToGain(db: number): number {
-    return Math.pow(10, db / 20)
   }
 
   private disposePlayers(): void {

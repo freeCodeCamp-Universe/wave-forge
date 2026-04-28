@@ -13,9 +13,9 @@ import { useExport } from './features/ui/hooks/useExport'
 
 const initialTimeline: TimelineState = {
   tracks: [
-    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: true, clips: [] },
-    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
-    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
+    { id: 'track-1', name: 'Track 1', volume: 1, pan: 0, muted: false, solo: false, isArmed: true, clips: [] },
+    { id: 'track-2', name: 'Track 2', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
+    { id: 'track-3', name: 'Track 3', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
   ],
   bpm: 120,
   timeSignature: [4, 4],
@@ -29,7 +29,7 @@ function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
 
-  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady } = useTransport(
+  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume } = useTransport(
     {
       timeline,
       initialBpm: timeline.bpm,
@@ -209,6 +209,7 @@ function App() {
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
     name: track.name,
+    volume: track.volume,
     muted: track.muted,
     solo: track.solo,
     isArmed: track.isArmed,
@@ -241,6 +242,16 @@ function App() {
       })),
     }))
   }, [])
+
+  const handleVolumeChange = useCallback((trackId: string, volume: number) => {
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, volume } : track
+      ),
+    }))
+    updateTrackVolume(trackId, volume)
+  }, [updateTrackVolume])
 
   return (
     <div className="app">
@@ -346,12 +357,14 @@ function App() {
               onToggleMute={handleToggleMute}
               onToggleSolo={handleToggleSolo}
               onToggleArm={handleToggleArm}
+              onVolumeChange={handleVolumeChange}
             />
             <TimelineContainer
               timeline={timeline}
               onTimelineChange={setTimeline}
               playheadSeconds={currentTime}
               onSeek={handleSeek}
+              onVolumeChange={handleVolumeChange}
             />
           </div>
         </div>

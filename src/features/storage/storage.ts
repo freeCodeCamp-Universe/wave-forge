@@ -13,11 +13,13 @@ import {
 } from './types'
 
 export class StorageError extends Error {
+  cause?: unknown
+
   constructor(message: string, cause?: unknown) {
     super(message)
     this.name = 'StorageError'
     if (cause !== undefined) {
-      (this as any).cause = cause
+      this.cause = cause
     }
   }
 }
@@ -123,7 +125,14 @@ export class StorageService {
 
       const audioStore = transaction.objectStore(STORES.AUDIO_BUFFERS)
       const audioIndex = audioStore.index('projectId')
-      const audioRequest = audioStore.delete(audioIndex)
+      const audioRequest = audioIndex.getAllKeys(projectId)
+
+      audioRequest.onsuccess = () => {
+        const keys = audioRequest.result as IDBValidKey[]
+        for (const key of keys) {
+          audioStore.delete(key)
+        }
+      }
 
       audioRequest.onerror = () => {
         reject(new StorageError('Failed to delete audio buffers', audioRequest.error))

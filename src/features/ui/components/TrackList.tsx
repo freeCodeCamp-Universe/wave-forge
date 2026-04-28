@@ -3,6 +3,7 @@ import { memo } from 'react'
 export interface TrackListItem {
   id: string
   name: string
+  volume: number
   muted: boolean
   solo: boolean
   isArmed: boolean
@@ -13,9 +14,15 @@ export interface TrackListProps {
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleArm?: (trackId: string) => void
+  onVolumeChange?: (trackId: string, volume: number) => void
 }
 
-export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm }: TrackListProps) => {
+export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange }: TrackListProps) => {
+  const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const volume = parseFloat(e.target.value)
+    onVolumeChange?.(trackId, volume)
+  }
+
   return (
     <div className="daw-tracks-panel">
       {tracks.map((track) => (
@@ -43,6 +50,16 @@ export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm
             >
               S
             </button>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={track.volume}
+              title={`Volume: ${Math.round(track.volume * 100)}%`}
+              onChange={handleVolumeChange(track.id)}
+              className="track-volume-slider"
+            />
           </div>
         </div>
       ))}

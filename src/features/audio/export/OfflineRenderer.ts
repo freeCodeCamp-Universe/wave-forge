@@ -1,5 +1,5 @@
 import type { TimelineState } from '../../timeline/types'
-import type { RenderConfig, RenderProgress, RenderResult, RenderPhase, RenderError } from './types'
+import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './types'
 import { audioBufferLoader } from './AudioBufferLoader'
 import { encodeWAV } from './wav-encoder'
 
@@ -84,10 +84,6 @@ export class OfflineRenderer {
     trackBuffers: Map<string, AudioBuffer>,
     config: RenderConfig
   ): Promise<void> {
-    const beatsPerSecond = timeline.bpm / 60
-    const sixteenthsPerBeat = 4
-    const sixteenthsPerSecond = beatsPerSecond * sixteenthsPerBeat
-
     for (let trackIndex = 0; trackIndex < timeline.tracks.length; trackIndex++) {
       const track = timeline.tracks[trackIndex]
 

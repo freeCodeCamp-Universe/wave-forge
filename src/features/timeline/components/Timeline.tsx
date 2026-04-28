@@ -10,9 +10,10 @@ interface TimelineProps {
   playheadBeat?: number
   onTimelineChange?: (timeline: TimelineState) => void
   onSeek?: (beat: number) => void
+  onVolumeChange?: (trackId: string, volume: number) => void
 }
 
-export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek }: TimelineProps) => {
+export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onVolumeChange }: TimelineProps) => {
   const { viewport, handleWheel, setZoom } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
@@ -135,6 +136,7 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek }: T
           onClipMove={handleClipMove}
           onClipResize={handleClipResize}
           onSeek={handleSeek}
+          onVolumeChange={onVolumeChange}
           onSnapEnabled={true}
         />
       </div>

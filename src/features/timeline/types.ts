@@ -70,7 +70,7 @@ export const createClip = (
 export const createTrack = (id: TrackId, name: string): Track => ({
   id,
   name,
-  volume: 0,
+  volume: 1,
   pan: 0,
   muted: false,
   solo: false,
