@@ -17,7 +17,8 @@ interface UseTransportReturn {
   setBpm: (bpm: number) => void
   toggleLoop: () => void
   seekTo: (time: TimePosition) => void
-  updateTrackVolume: (trackId: string, volume: number) => void
+  updateTrackVolume: (trackId: string, volume: number) => void;
+  updateTrackPan: (trackId: string, pan: number) => void;
 }
 
 interface UseTransportOptions {
@@ -157,6 +158,11 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     engineRef.current?.updateTrackVolume(trackId, volume)
   }, [])
 
+  const updateTrackPan = useCallback((trackId: string, pan: number) => {
+    if (!engineRef.current) return
+    engineRef.current?.updateTrackPan(trackId, pan)
+  }, [])
+
   return {
     isPlaying,
     currentTime,
@@ -172,6 +178,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     toggleLoop,
     seekTo,
     updateTrackVolume,
+    updateTrackPan,
   }
 }
 

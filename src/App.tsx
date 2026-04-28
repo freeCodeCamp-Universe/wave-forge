@@ -29,7 +29,7 @@ function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
 
-  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume } = useTransport(
+  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume, updateTrackPan } = useTransport(
     {
       timeline,
       initialBpm: timeline.bpm,
@@ -210,6 +210,7 @@ function App() {
     id: track.id,
     name: track.name,
     volume: track.volume,
+    pan: track.pan,
     muted: track.muted,
     solo: track.solo,
     isArmed: track.isArmed,
@@ -252,6 +253,16 @@ function App() {
     }))
     updateTrackVolume(trackId, volume)
   }, [updateTrackVolume])
+
+  const handlePanChange = useCallback((trackId: string, pan: number) => {
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, pan } : track
+      ),
+    }))
+    updateTrackPan(trackId, pan)
+  }, [updateTrackPan])
 
   return (
     <div className="app">
@@ -358,6 +369,7 @@ function App() {
               onToggleSolo={handleToggleSolo}
               onToggleArm={handleToggleArm}
               onVolumeChange={handleVolumeChange}
+              onPanChange={handlePanChange}
             />
             <TimelineContainer
               timeline={timeline}

@@ -21,8 +21,8 @@ export class MultiTrackPlaybackEngine {
       const gain = new Tone.Gain(track.volume)
       const panner = new Tone.Panner(track.pan)
 
-      panner.connect(gain)
-      gain.toDestination()
+      gain.connect(panner)
+      panner.toDestination()
 
       this.trackChains.set(track.id, {
         gain,
@@ -36,9 +36,8 @@ export class MultiTrackPlaybackEngine {
     const chain = this.trackChains.get(track.id)
     if (!chain) return
 
-    // volume is stored as 0-1 linear, convert to dB for display but use linear for Gain node
     chain.gain.gain.rampTo(track.volume, 0.05)
-    chain.panner.pan.value = track.pan
+    chain.panner.pan.rampTo(track.pan, 0.05)
     chain.track = track
   }
 
@@ -48,6 +47,15 @@ export class MultiTrackPlaybackEngine {
     chain.gain.gain.rampTo(volume, 0.05)
     if (chain.track) {
       chain.track.volume = volume
+    }
+  }
+
+  updateTrackPan(trackId: string, pan: number): void {
+    const chain = this.trackChains.get(trackId)
+    if (!chain) return
+    chain.panner.pan.rampTo(pan, 0.05)
+    if (chain.track) {
+      chain.track.pan = pan
     }
   }
 
@@ -134,7 +142,7 @@ export class MultiTrackPlaybackEngine {
 
         loadPromises.push(loadPromise)
 
-        player.connect(chain.panner)
+        player.connect(chain.gain)
         player.sync().start(startTime, 0, duration)
 
         this.players.set(clip.id, player)

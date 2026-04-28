@@ -57,10 +57,109 @@
 }
 
 .daw-tracks-panel {
-  width: 180px;
+  width: 160px;
   background: var(--secondary-background);
   border-right: 1px solid var(--border-color);
   padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+/* Track Strip - DAW Style */
+.track-strip {
+  background: var(--tertiary-background);
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  padding: 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  transition: all 0.15s ease;
+}
+
+.track-strip:hover {
+  background: var(--gray-75);
+}
+
+.track-strip--armed {
+  border-color: #ffadad;
+  box-shadow: 0 0 0 1px rgba(255, 173, 173, 0.3);
+}
+
+.track-strip__name {
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--primary-color);
+  padding-bottom: 0.3rem;
+  border-bottom: 1px solid var(--border-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.track-strip__buttons {
+  display: flex;
+  gap: 0.25rem;
+  justify-content: center;
+}
+
+.track-btn {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  width: 32px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--secondary-background);
+  color: var(--secondary-color);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.track-btn:hover {
+  background: var(--gray-70);
+  color: var(--primary-color);
+}
+
+.track-btn--active {
+  color: var(--gray-90);
+  border-color: transparent;
+}
+
+.track-btn--arm.track-btn--active {
+  background: #ff6b6b;
+  border-color: #ff6b6b;
+}
+
+.track-btn--mute.track-btn--active {
+  background: #ffa94d;
+  border-color: #ffa94d;
+}
+
+.track-btn--solo.track-btn--active {
+  background: #69db7c;
+  border-color: #69db7c;
+}
+
+.track-strip__control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.track-strip__label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--secondary-color);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
 }
 
 .daw-timeline-panel {
@@ -314,11 +413,37 @@
 }
 
 .track-volume-slider {
-  width: 60px;
-  height: 4px;
-  margin: 0 4px;
+  width: 100%;
+  height: 6px;
   cursor: pointer;
   accent-color: #acd157;
+  margin: 0;
+}
+
+.track-volume-slider::-webkit-slider-thumb {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #acd157;
+  cursor: pointer;
+  border: 2px solid var(--secondary-background);
+}
+
+.track-pan-slider {
+  width: 100%;
+  height: 4px;
+  cursor: pointer;
+  accent-color: #6e8c3;
+  margin: 0;
+}
+
+.track-pan-slider::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6e8c3;
+  cursor: pointer;
+  border: 2px solid var(--secondary-background);
 }
 
 .track-volume-slider::-webkit-slider-thumb {
@@ -326,6 +451,22 @@
   height: 12px;
   border-radius: 50%;
   background: #acd157;
+  cursor: pointer;
+}
+
+.track-pan-slider {
+  width: 50px;
+  height: 4px;
+  margin: 0 4px;
+  cursor: pointer;
+  accent-color: #6e8c3;
+}
+
+.track-pan-slider::-webkit-slider-thumb {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #6e8c3;
   cursor: pointer;
 }
 
