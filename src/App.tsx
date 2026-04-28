@@ -13,9 +13,9 @@ import { useExport } from './features/ui/hooks/useExport'
 
 const initialTimeline: TimelineState = {
   tracks: [
-    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
-    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: true, solo: false, isArmed: false, clips: [] },
-    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: true, isArmed: false, clips: [] },
+    { id: 'track-1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: true, clips: [] },
+    { id: 'track-2', name: 'Track 2', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
+    { id: 'track-3', name: 'Track 3', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
   ],
   bpm: 120,
   timeSignature: [4, 4],
