@@ -93,7 +93,14 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks)
-    engine.scheduleClips(timeline)
+    
+    // eslint-disable-next-line no-console
+    console.log('[useTransport] scheduling clips...', {
+      trackCount: timeline.tracks.length,
+      clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
+    })
+    
+    await engine.scheduleClips(timeline)
     engine.play()
     setIsPlaying(true)
 
@@ -101,6 +108,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     console.log('[useTransport] playback started', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
+      transportState: Tone.getTransport().state,
     })
   }, [ensureAudioReady, timeline])
 

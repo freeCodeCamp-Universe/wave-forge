@@ -41,48 +41,99 @@ export class MultiTrackPlaybackEngine {
     chain.track = track
   }
 
-  scheduleClips(timeline: TimelineState): void {
+  async scheduleClips(timeline: TimelineState): Promise<void> {
     this.disposePlayers()
 
     const hasSolo = timeline.tracks.some(t => t.solo)
     let scheduledCount = 0
+    const loadPromises: Promise<void>[] = []
 
+    // eslint-disable-next-line no-console
+    console.log('[MultiTrackPlaybackEngine] scheduleClips called', {
+      trackCount: timeline.tracks.length,
+      hasSolo,
+      soloTracks: timeline.tracks.filter(t => t.solo).map(t => t.name),
+      nonMutedTracks: timeline.tracks.filter(t => !t.muted).map(t => t.name),
+    })
+
+    // First pass: create players and start loading audio
     for (const track of timeline.tracks) {
       const chain = this.trackChains.get(track.id)
-      if (!chain) continue
+      if (!chain) {
+        // eslint-disable-next-line no-console
+        console.log('[MultiTrackPlaybackEngine] no chain for track', track.id)
+        continue
+      }
 
       const shouldPlay = hasSolo ? track.solo : !track.muted
-      if (!shouldPlay) continue
+      if (!shouldPlay) {
+        // eslint-disable-next-line no-console
+        console.log('[MultiTrackPlaybackEngine] skipping track', {
+          trackId: track.id,
+          name: track.name,
+          solo: track.solo,
+          muted: track.muted,
+        })
+        continue
+      }
+
+      // eslint-disable-next-line no-console
+      console.log('[MultiTrackPlaybackEngine] processing track', {
+        trackId: track.id,
+        name: track.name,
+        clipCount: track.clips.length,
+      })
 
       for (const clip of track.clips) {
-        if (!clip.audioBufferId) continue
+        if (!clip.audioBufferId) {
+          // eslint-disable-next-line no-console
+          console.log('[MultiTrackPlaybackEngine] clip has no audioBufferId', clip.id)
+          continue
+        }
 
         const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
         const durationBeats = timePositionToBeats(clip.duration, timeline.timeSignature)
         const startTime = beatsToSeconds(startBeat, timeline.bpm)
         const duration = beatsToSeconds(durationBeats, timeline.bpm)
 
-        const player = new Tone.Player({
-          url: clip.audioBufferId,
-          onload: () => {
+        // eslint-disable-next-line no-console
+        console.log('[MultiTrackPlaybackEngine] creating player for clip', {
+          clipId: clip.id,
+          startTime,
+          duration,
+          audioBufferId: clip.audioBufferId,
+        })
+
+        const player = new Tone.Player()
+        const loadPromise = new Promise<void>((resolve) => {
+          player.load(clip.audioBufferId!).then(() => {
             // eslint-disable-next-line no-console
             console.log('[MultiTrackPlaybackEngine] clip loaded', {
               clipId: clip.id,
               trackId: track.id,
             })
-          },
+            resolve()
+          }).catch((err) => {
+            console.error('[MultiTrackPlaybackEngine] failed to load clip', {
+              clipId: clip.id,
+              error: err,
+            })
+            resolve() // Resolve anyway to not block other clips
+          })
         })
 
-        player.connect(chain.panner)
+        loadPromises.push(loadPromise)
 
-        Tone.getTransport().scheduleOnce((time) => {
-          player.start(time, 0, duration)
-        }, startTime)
+        player.connect(chain.panner)
+        player.sync().start(startTime, 0, duration)
 
         this.players.set(clip.id, player)
         scheduledCount++
       }
     }
+
+    // Wait for all audio to load before returning
+    await Promise.all(loadPromises)
 
     // eslint-disable-next-line no-console
     console.log('[MultiTrackPlaybackEngine] clips scheduled', {
