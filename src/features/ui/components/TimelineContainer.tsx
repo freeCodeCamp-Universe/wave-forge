@@ -7,6 +7,7 @@ export interface TimelineContainerProps {
   emptyHint?: string
   /** Live playhead position in seconds from the audio transport */
   playheadSeconds?: number
+  onSeek?: (beat: number) => void
 }
 
 export const TimelineContainer = ({
@@ -14,6 +15,7 @@ export const TimelineContainer = ({
   onTimelineChange,
   emptyHint = 'Add tracks to begin',
   playheadSeconds,
+  onSeek,
 }: TimelineContainerProps) => {
   const playheadBeat =
     playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
@@ -34,6 +36,7 @@ export const TimelineContainer = ({
         timeline={timeline}
         playheadBeat={playheadBeat}
         onTimelineChange={onTimelineChange}
+        onSeek={onSeek}
       />
     </div>
   )

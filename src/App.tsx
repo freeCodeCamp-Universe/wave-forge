@@ -1,5 +1,6 @@
 import './App.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import * as Tone from 'tone'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
@@ -192,6 +193,19 @@ function App() {
     stop()
   }, [stop])
 
+  const handleSeek = useCallback((beat: number) => {
+    const seconds = (beat / timeline.bpm) * 60
+    // eslint-disable-next-line no-console
+    console.log('[App] seeking to beat', { beat, seconds })
+    setTimeline(prev => ({
+      ...prev,
+      currentTime: secondsToTimePosition(seconds, timeline.bpm),
+    }))
+    if (isPlaying) {
+      Tone.getTransport().seconds = seconds
+    }
+  }, [timeline.bpm, isPlaying, setTimeline])
+
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
     name: track.name,
@@ -337,6 +351,7 @@ function App() {
               timeline={timeline}
               onTimelineChange={setTimeline}
               playheadSeconds={currentTime}
+              onSeek={handleSeek}
             />
           </div>
         </div>

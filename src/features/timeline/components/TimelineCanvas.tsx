@@ -130,6 +130,7 @@ interface RenderData {
   selectedTrackId: string | null
   playheadBeat: number
   dragState: DragState | null
+  scrubBeats: number | null
 }
 
 const drawRuler = (
@@ -341,7 +342,7 @@ const drawPlayhead = (
 }
 
 const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void => {
-  const { timeline, viewport, dragState, playheadBeat } = data
+  const { timeline, viewport, dragState, playheadBeat, scrubBeats } = data
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBeat = viewport.scrollX / pixelsPerBeat
 
@@ -352,6 +353,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
   drawTracks(ctx, timeline.tracks, viewport, startBeat, data.selectedClipId, dragState)
 
   const currentBeat =
+    scrubBeats !== null ? scrubBeats :
     playheadBeat !== undefined
       ? playheadBeat
       : ((timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
@@ -373,7 +375,7 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
   const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
     e.preventDefault()
 
-    setViewport((prev) => {
+    setViewport((prev: TimelineViewport) => {
       if (e.ctrlKey || e.metaKey) {
         const delta = e.deltaY > 0 ? 0.9 : 1.1
         const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, prev.zoom * delta))
@@ -386,14 +388,14 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
   }, [])
 
   const setZoom = useCallback((zoom: number) => {
-    setViewport((prev) => ({
+    setViewport((prev: TimelineViewport) => ({
       ...prev,
       zoom: Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, zoom)),
     }))
   }, [])
 
   const setScrollX = useCallback((scrollX: number) => {
-    setViewport((prev) => ({ ...prev, scrollX: Math.max(0, scrollX) }))
+    setViewport((prev: TimelineViewport) => ({ ...prev, scrollX: Math.max(0, scrollX) }))
   }, [])
 
   return { viewport, handleWheel, setZoom, setScrollX }
@@ -409,6 +411,7 @@ interface TimelineCanvasProps {
   onClipSelect: (clipId: string | null) => void
   onClipMove: (clipId: string, newStartTime: TimePosition, trackIndex: number) => void
   onClipResize: (clipId: string, newDuration: TimePosition) => void
+  onSeek?: (beat: number) => void
   onSnapEnabled?: boolean
 }
 
@@ -422,6 +425,7 @@ export const TimelineCanvas = ({
   onClipSelect,
   onClipMove,
   onClipResize,
+  onSeek,
   onSnapEnabled = true,
 }: TimelineCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -429,6 +433,9 @@ export const TimelineCanvas = ({
   const dprRef = useRef(1)
 
   const dragRef = useRef<DragState | null>(null)
+  const scrubBeatsRef = useRef<number | null>(null)
+  const isScrubbingRef = useRef(false)
+
   const timelineRef = useRef(timeline)
   const viewportRef = useRef(viewport)
   const selectedClipIdRef = useRef(selectedClipId)
@@ -478,10 +485,24 @@ export const TimelineCanvas = ({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }, [])
 
+  const pixelsToBeats = useCallback((pixels: number): number => {
+    const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+    return viewportRef.current.scrollX + pixels / pixelsPerBeat
+  }, [])
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const pos = getMousePos(e)
       if (!pos) return
+
+      if (pos.y <= HEADER_HEIGHT && pos.x > TRACK_HEADER_WIDTH) {
+        isScrubbingRef.current = true
+        const beats = pixelsToBeats(pos.x - TRACK_HEADER_WIDTH)
+        scrubBeatsRef.current = Math.max(0, beats)
+        canvasRef.current!.style.cursor = 'ew-resize'
+        if (onSeek) onSeek(Math.max(0, beats))
+        return
+      }
 
       const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
       if (hit) {
@@ -490,7 +511,7 @@ export const TimelineCanvas = ({
         const originalStartBeats = timePositionToBeats(hit.clip.startTime, [viewportRef.current.beatsPerBar, 4])
         const originalDurationBeats = timePositionToBeats(hit.clip.duration, [viewportRef.current.beatsPerBar, 4])
 
-        const newDrag: DragState = {
+        dragRef.current = {
           clipId: hit.clip.id,
           edge: hit.edge || 'body',
           startX: pos.x,
@@ -500,20 +521,25 @@ export const TimelineCanvas = ({
           currentTrackIndex: hit.trackIndex,
           dragOffsetPixels: 0,
         }
-
-        dragRef.current = newDrag
       } else {
         onClipSelect(null)
         dragRef.current = null
       }
     },
-    [getMousePos, onClipSelect]
+    [getMousePos, pixelsToBeats, onClipSelect, onSeek]
   )
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const pos = getMousePos(e)
       if (!pos) return
+
+      if (isScrubbingRef.current) {
+        const beats = pixelsToBeats(pos.x - TRACK_HEADER_WIDTH)
+        scrubBeatsRef.current = Math.max(0, beats)
+        if (onSeek) onSeek(Math.max(0, beats))
+        return
+      }
 
       if (!dragRef.current) {
         const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
@@ -539,14 +565,27 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getMousePos]
+    [getMousePos, pixelsToBeats, handleMouseDown]
   )
 
   const handleMouseUp = useCallback(() => {
+    if (isScrubbingRef.current) {
+      const finalBeat = scrubBeatsRef.current
+      isScrubbingRef.current = false
+      scrubBeatsRef.current = null
+      canvasRef.current!.style.cursor = 'default'
+
+      if (finalBeat !== null && onSeek) {
+        onSeek(finalBeat)
+        playheadBeatRef.current = finalBeat
+      }
+      return
+    }
+
     if (dragRef.current) {
       commitDrag()
     }
-  }, [commitDrag])
+  }, [commitDrag, onSeek])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -581,6 +620,7 @@ export const TimelineCanvas = ({
         selectedTrackId: selectedTrackIdRef.current,
         playheadBeat: playheadBeatRef.current ?? 0,
         dragState: dragRef.current,
+        scrubBeats: scrubBeatsRef.current,
       })
 
       rafRef.current = requestAnimationFrame(renderLoop)

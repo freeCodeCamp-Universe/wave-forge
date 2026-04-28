@@ -9,9 +9,10 @@ interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
   onTimelineChange?: (timeline: TimelineState) => void
+  onSeek?: (beat: number) => void
 }
 
-export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineProps) => {
+export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek }: TimelineProps) => {
   const { viewport, handleWheel, setZoom } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
@@ -76,6 +77,14 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
     [timeline, onTimelineChange]
   )
 
+  const handleSeek = useCallback(
+    (beat: number) => {
+      if (!onSeek) return
+      onSeek(beat)
+    },
+    [onSeek]
+  )
+
   return (
     <div
       style={{
@@ -125,6 +134,7 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
           onClipSelect={handleClipSelect}
           onClipMove={handleClipMove}
           onClipResize={handleClipResize}
+          onSeek={handleSeek}
           onSnapEnabled={true}
         />
       </div>
