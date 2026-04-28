@@ -5,8 +5,7 @@ export {
   useTimelineScroll,
   timePositionToPixels,
   pixelsToTimePosition,
-  renderTimeline,
   getDefaultViewport,
 } from './TimelineCanvas'
-export type { TimelineViewport, TimelineRenderOptions } from './TimelineCanvas'
+export type { TimelineViewport } from './TimelineCanvas'
 export { TRACK_HEIGHT, TRACK_HEADER_WIDTH, HEADER_HEIGHT } from './TimelineCanvas'

@@ -29,6 +29,11 @@ export const getDefaultViewport = (beatsPerBar = 4): TimelineViewport => ({
   beatsPerBar,
 })
 
+const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
+  const beatsPerBar = timeSignature[0]
+  return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
+}
+
 export const timePositionToPixels = (time: TimePosition, viewport: TimelineViewport): number => {
   const totalBeats = (time.bars - 1) * viewport.beatsPerBar + time.beats + time.sixteenths / 4
   return totalBeats * viewport.pixelsPerBeat * viewport.zoom
@@ -43,10 +48,10 @@ export const pixelsToTimePosition = (pixels: number, viewport: TimelineViewport)
   return { bars, beats: remainingBeats, sixteenths }
 }
 
-export const snapToGrid = (time: TimePosition): TimePosition => {
-  const totalBeats = (time.bars - 1) * 4 + time.beats + time.sixteenths / 4
+const snapToGrid = (time: TimePosition, timeSignature: [number, number]): TimePosition => {
+  const totalBeats = timePositionToBeats(time, timeSignature)
   const snappedBeats = Math.round(totalBeats / SNAP_RESOLUTION) * SNAP_RESOLUTION
-  return beatsToTimePosition(snappedBeats, [4, 4])
+  return beatsToTimePosition(snappedBeats, timeSignature)
 }
 
 const beatsToTimePosition = (beats: number, timeSignature: [number, number]): TimePosition => {
@@ -57,27 +62,11 @@ const beatsToTimePosition = (beats: number, timeSignature: [number, number]): Ti
   return { bars: fullBars, beats: remainingBeats, sixteenths }
 }
 
-const addTimePositions = (a: TimePosition, b: TimePosition): TimePosition => {
-  const totalSixteenths = a.sixteenths + b.sixteenths
-  const newSixteenths = totalSixteenths % 4
-  const carryBeats = Math.floor(totalSixteenths / 4)
-
-  const totalBeats = a.beats + b.beats + carryBeats
-  const newBeats = totalBeats % 4
-  const carryBars = Math.floor(totalBeats / 4)
-
-  return {
-    bars: a.bars + b.bars + carryBars,
-    beats: newBeats,
-    sixteenths: newSixteenths,
-  }
-}
-
 export const hitTestClip = (
   x: number,
   y: number,
   timeline: TimelineState,
-  viewport: TimelineViewport
+  viewport: TimelineViewport,
 ): ClipHitResult | null => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBeat = viewport.scrollX / pixelsPerBeat
@@ -123,6 +112,26 @@ export const hitTestClip = (
   return null
 }
 
+export interface DragState {
+  clipId: string
+  edge: 'left' | 'right' | 'body'
+  startX: number
+  originalStartBeats: number
+  originalDurationBeats: number
+  originalTrackIndex: number
+  currentTrackIndex: number
+  dragOffsetPixels: number
+}
+
+interface RenderData {
+  timeline: TimelineState
+  viewport: TimelineViewport
+  selectedClipId: string | null
+  selectedTrackId: string | null
+  playheadBeat: number
+  dragState: DragState | null
+}
+
 const drawRuler = (
   ctx: CanvasRenderingContext2D,
   viewport: TimelineViewport,
@@ -163,26 +172,26 @@ const drawClip = (
   viewport: TimelineViewport,
   startBeat: number,
   isSelected: boolean,
-  isDragging: boolean
+  dragState: DragState | null,
 ): void => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-  const clipStartBeats =
-    (clip.startTime.bars - 1) * viewport.beatsPerBar +
-    clip.startTime.beats +
-    clip.startTime.sixteenths / 4
-  const clipDurationBeats =
-    (clip.duration.bars - 1) * viewport.beatsPerBar +
-    clip.duration.beats +
-    clip.duration.sixteenths / 4
+
+  let clipStartBeats = timePositionToBeats(clip.startTime, [viewport.beatsPerBar, 4])
+
+  if (dragState && dragState.clipId === clip.id && dragState.edge === 'body') {
+    clipStartBeats = dragState.originalStartBeats + dragState.dragOffsetPixels / pixelsPerBeat
+  }
+
+  const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
 
   const x = (clipStartBeats - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
   const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4
   const width = clipDurationBeats * pixelsPerBeat
   const height = TRACK_HEIGHT - 8
 
-  if (x + width < TRACK_HEADER_WIDTH || x > ctx.canvas.width) return
+  if (x + width < TRACK_HEADER_WIDTH && x < TRACK_HEADER_WIDTH) return
 
-  ctx.fillStyle = isDragging ? clip.color + '60' : clip.color + '40'
+  ctx.fillStyle = '#ffffff20'
   ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
   ctx.lineWidth = isSelected ? 2 : 1
 
@@ -269,7 +278,7 @@ const drawTracks = (
   viewport: TimelineViewport,
   startBeat: number,
   selectedClipId: string | null,
-  draggingClipId: string | null
+  dragState: DragState | null
 ): void => {
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(
@@ -290,14 +299,17 @@ const drawTracks = (
     ctx.stroke()
 
     track.clips.forEach((clip) => {
+      const isDragging = dragState?.clipId === clip.id
+      const displayTrackIndex = isDragging ? dragState.currentTrackIndex : index
+
       drawClip(
         ctx,
         clip,
-        index,
+        displayTrackIndex,
         viewport,
         startBeat,
         clip.id === selectedClipId,
-        clip.id === draggingClipId
+        dragState
       )
     })
   })
@@ -328,41 +340,23 @@ const drawPlayhead = (
   ctx.fill()
 }
 
-export interface TimelineRendererConfig {
-  width: number
-  height: number
-}
-
-export interface TimelineRenderOptions {
-  timeline: TimelineState
-  viewport: TimelineViewport
-  selectedClipId: string | null
-  selectedTrackId: string | null
-  draggingClipId: string | null
-  /** Live playhead position in beats, overrides timeline.currentTime when provided */
-  playheadBeat?: number
-}
-
-export const renderTimeline = (
-  ctx: CanvasRenderingContext2D,
-  options: TimelineRenderOptions
-): void => {
-  const { timeline, viewport, draggingClipId, playheadBeat } = options
+const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void => {
+  const { timeline, viewport, dragState, playheadBeat } = data
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBeat = viewport.scrollX / pixelsPerBeat
 
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
 
   drawRuler(ctx, viewport, ctx.canvas.width, startBeat)
-  drawTrackHeaders(ctx, timeline.tracks, options.selectedTrackId)
-  drawTracks(ctx, timeline.tracks, viewport, startBeat, options.selectedClipId, draggingClipId)
+  drawTrackHeaders(ctx, timeline.tracks, data.selectedTrackId)
+  drawTracks(ctx, timeline.tracks, viewport, startBeat, data.selectedClipId, dragState)
 
   const currentBeat =
     playheadBeat !== undefined
       ? playheadBeat
-      : (timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
-        timeline.currentTime.beats +
-        timeline.currentTime.sixteenths / 4
+      : ((timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
+          timeline.currentTime.beats +
+          timeline.currentTime.sixteenths / 4)
   drawPlayhead(ctx, currentBeat, viewport, startBeat)
 }
 
@@ -410,7 +404,6 @@ interface TimelineCanvasProps {
   viewport: TimelineViewport
   selectedClipId: string | null
   selectedTrackId: string | null
-  draggingClipId: string | null
   playheadBeat?: number
   onWheel: (e: React.WheelEvent<HTMLCanvasElement>) => void
   onClipSelect: (clipId: string | null) => void
@@ -424,7 +417,6 @@ export const TimelineCanvas = ({
   viewport,
   selectedClipId,
   selectedTrackId,
-  draggingClipId,
   playheadBeat,
   onWheel,
   onClipSelect,
@@ -433,15 +425,51 @@ export const TimelineCanvas = ({
   onSnapEnabled = true,
 }: TimelineCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const [isDragging, setIsDragging] = useState(false)
-  const [dragState, setDragState] = useState<{
-    clipId: string
-    edge: 'left' | 'right' | 'body'
-    startX: number
-    originalStart: TimePosition
-    originalDuration: TimePosition
-    originalTrackIndex: number
-  } | null>(null)
+  const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
+  const dprRef = useRef(1)
+
+  const dragRef = useRef<DragState | null>(null)
+  const timelineRef = useRef(timeline)
+  const viewportRef = useRef(viewport)
+  const selectedClipIdRef = useRef(selectedClipId)
+  const selectedTrackIdRef = useRef(selectedTrackId)
+  const playheadBeatRef = useRef(playheadBeat)
+  const rafRef = useRef<number>(0)
+
+  timelineRef.current = timeline
+  viewportRef.current = viewport
+  selectedClipIdRef.current = selectedClipId
+  selectedTrackIdRef.current = selectedTrackId
+  playheadBeatRef.current = playheadBeat
+
+  const commitDrag = useCallback(() => {
+    const drag = dragRef.current
+    if (!drag) return
+
+    if (drag.edge === 'body') {
+      const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+      const newStartBeats = drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
+      const snapped = onSnapEnabled
+        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [viewportRef.current.beatsPerBar, 4])
+        : beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4])
+
+      if (snapped.bars >= 1) {
+        onClipMove(drag.clipId, snapped, drag.currentTrackIndex)
+      }
+    } else if (drag.edge === 'right') {
+      const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+      const newDurationBeats = drag.originalDurationBeats + drag.dragOffsetPixels / pixelsPerBeat
+      const snapped = onSnapEnabled
+        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [viewportRef.current.beatsPerBar, 4])
+        : beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4])
+
+      if (snapped.bars > 0 || snapped.beats > 0 || snapped.sixteenths > 0) {
+        onClipResize(drag.clipId, snapped)
+      }
+    }
+
+    dragRef.current = null
+  }, [onClipMove, onClipResize, onSnapEnabled])
 
   const getMousePos = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current
@@ -455,23 +483,31 @@ export const TimelineCanvas = ({
       const pos = getMousePos(e)
       if (!pos) return
 
-      const hit = hitTestClip(pos.x, pos.y, timeline, viewport)
+      const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
       if (hit) {
         onClipSelect(hit.clip.id)
-        setDragState({
+
+        const originalStartBeats = timePositionToBeats(hit.clip.startTime, [viewportRef.current.beatsPerBar, 4])
+        const originalDurationBeats = timePositionToBeats(hit.clip.duration, [viewportRef.current.beatsPerBar, 4])
+
+        const newDrag: DragState = {
           clipId: hit.clip.id,
           edge: hit.edge || 'body',
           startX: pos.x,
-          originalStart: hit.clip.startTime,
-          originalDuration: hit.clip.duration,
+          originalStartBeats,
+          originalDurationBeats,
           originalTrackIndex: hit.trackIndex,
-        })
-        setIsDragging(true)
+          currentTrackIndex: hit.trackIndex,
+          dragOffsetPixels: 0,
+        }
+
+        dragRef.current = newDrag
       } else {
         onClipSelect(null)
+        dragRef.current = null
       }
     },
-    [timeline, viewport, getMousePos, onClipSelect]
+    [getMousePos, onClipSelect]
   )
 
   const handleMouseMove = useCallback(
@@ -479,8 +515,8 @@ export const TimelineCanvas = ({
       const pos = getMousePos(e)
       if (!pos) return
 
-      if (!isDragging || !dragState) {
-        const hit = hitTestClip(pos.x, pos.y, timeline, viewport)
+      if (!dragRef.current) {
+        const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
         if (hit?.edge) {
           canvasRef.current!.style.cursor = hit.edge === 'body' ? 'move' : 'ew-resize'
         } else if (hit) {
@@ -491,39 +527,26 @@ export const TimelineCanvas = ({
         return
       }
 
-      const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-      const deltaPixels = pos.x - dragState.startX
-      const deltaBeats = deltaPixels / pixelsPerBeat
-      const deltaTime = beatsToTimePosition(deltaBeats, [4, 4])
+      const drag = dragRef.current
+      const deltaPixels = pos.x - drag.startX
 
-      if (dragState.edge === 'body') {
-        const newStart = addTimePositions(dragState.originalStart, deltaTime)
-        const snapped = onSnapEnabled ? snapToGrid(newStart) : newStart
-        onClipMove(dragState.clipId, snapped, dragState.originalTrackIndex)
-      } else if (dragState.edge === 'right') {
-        const newDuration = addTimePositions(dragState.originalDuration, deltaTime)
-        const snapped = onSnapEnabled ? snapToGrid(newDuration) : newDuration
-        if (newDuration.bars > 0 || newDuration.beats > 0 || newDuration.sixteenths > 0) {
-          onClipResize(dragState.clipId, snapped)
-        }
+      if (drag.edge === 'body') {
+        drag.dragOffsetPixels = deltaPixels
+        drag.currentTrackIndex = Math.max(0,
+          Math.min(timelineRef.current.tracks.length - 1, Math.floor((pos.y - HEADER_HEIGHT) / TRACK_HEIGHT))
+        )
+      } else if (drag.edge === 'right') {
+        drag.dragOffsetPixels = deltaPixels
       }
     },
-    [
-      isDragging,
-      dragState,
-      timeline,
-      viewport,
-      getMousePos,
-      onClipMove,
-      onClipResize,
-      onSnapEnabled,
-    ]
+    [getMousePos]
   )
 
   const handleMouseUp = useCallback(() => {
-    setIsDragging(false)
-    setDragState(null)
-  }, [])
+    if (dragRef.current) {
+      commitDrag()
+    }
+  }, [commitDrag])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -532,30 +555,45 @@ export const TimelineCanvas = ({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
+    ctxRef.current = ctx
     const dpr = window.devicePixelRatio || 1
+    dprRef.current = dpr
+
     const rect = canvas.getBoundingClientRect()
+    const newWidth = rect.width * dpr
+    const newHeight = rect.height * dpr
 
-    canvas.width = rect.width * dpr
-    canvas.height = rect.height * dpr
-    ctx.scale(dpr, dpr)
+    if (canvas.width !== newWidth || canvas.height !== newHeight) {
+      canvas.width = newWidth
+      canvas.height = newHeight
+    }
 
-    renderTimeline(ctx, {
-      timeline,
-      viewport,
-      selectedClipId,
-      selectedTrackId,
-      draggingClipId: isDragging ? draggingClipId : null,
-      playheadBeat,
-    })
-  }, [
-    timeline,
-    viewport,
-    selectedClipId,
-    selectedTrackId,
-    isDragging,
-    draggingClipId,
-    playheadBeat,
-  ])
+    const renderLoop = () => {
+      const ctx = ctxRef.current
+      if (!ctx) return
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+
+      renderTimeline(ctx, {
+        timeline: timelineRef.current,
+        viewport: viewportRef.current,
+        selectedClipId: selectedClipIdRef.current,
+        selectedTrackId: selectedTrackIdRef.current,
+        playheadBeat: playheadBeatRef.current ?? 0,
+        dragState: dragRef.current,
+      })
+
+      rafRef.current = requestAnimationFrame(renderLoop)
+    }
+
+    renderLoop()
+
+    return () => {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const handleGlobalMouseUp = () => handleMouseUp()

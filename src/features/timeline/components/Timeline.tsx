@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react'
 import { TimelineCanvas, useTimelineScroll, getDefaultViewport } from './TimelineCanvas'
 import type { TimelineState, TimePosition } from '../types'
-import { moveClipInTrack, resizeClipInTrack } from '../operations'
+import { moveClipInTrack, moveClipToTrack, resizeClipInTrack } from '../operations'
 
 const DEFAULT_BEATS_PER_BAR = 4
 
@@ -17,7 +17,6 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
   )
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedTrackId] = useState<string | null>(null)
-  const [draggingClipId, setDraggingClipId] = useState<string | null>(null)
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -40,20 +39,20 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
       )
       if (sourceTrackIndex === -1) return
 
-      let newTimeline = { ...timeline, tracks: [...timeline.tracks] }
-      const clip = newTimeline.tracks[sourceTrackIndex].clips.find((c) => c.id === clipId)
-      if (!clip) return
-
       if (sourceTrackIndex === trackIndex) {
-        newTimeline.tracks[sourceTrackIndex] = moveClipInTrack(
-          newTimeline.tracks[sourceTrackIndex],
-          clipId,
-          newStartTime
-        )
+        const newTimeline = {
+          ...timeline,
+          tracks: timeline.tracks.map((track, i) =>
+            i === sourceTrackIndex
+              ? moveClipInTrack(track, clipId, newStartTime)
+              : track
+          ),
+        }
+        onTimelineChange(newTimeline)
+      } else {
+        const newTimeline = moveClipToTrack(timeline, clipId, newStartTime, trackIndex)
+        onTimelineChange(newTimeline)
       }
-
-      onTimelineChange(newTimeline)
-      setDraggingClipId(clipId)
     },
     [timeline, onTimelineChange]
   )
@@ -73,7 +72,6 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
       }
 
       onTimelineChange(newTimeline)
-      setDraggingClipId(clipId)
     },
     [timeline, onTimelineChange]
   )
@@ -122,7 +120,6 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange }: TimelineP
           viewport={viewport}
           selectedClipId={selectedClipId}
           selectedTrackId={selectedTrackId}
-          draggingClipId={draggingClipId}
           playheadBeat={playheadBeat}
           onWheel={handleWheel}
           onClipSelect={handleClipSelect}
