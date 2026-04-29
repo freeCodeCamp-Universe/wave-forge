@@ -23,14 +23,17 @@ export interface Clip {
 }
 
 export interface Track {
-  id: TrackId
-  name: string
-  volume: number
-  pan: number
-  muted: boolean
-  solo: boolean
-  isArmed: boolean
-  clips: Clip[]
+  id: TrackId;
+  name: string;
+  volume: number;
+  pan: number;
+  muted: boolean;
+  solo: boolean;
+  isArmed: boolean;
+  clips: Clip[];
+  eqLow: number;
+  eqMid: number;
+  eqHigh: number;
 }
 
 export interface TimelineState {
@@ -76,6 +79,9 @@ export const createTrack = (id: TrackId, name: string): Track => ({
   solo: false,
   isArmed: false,
   clips: [],
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
 })
 
 export const createTimelineState = (

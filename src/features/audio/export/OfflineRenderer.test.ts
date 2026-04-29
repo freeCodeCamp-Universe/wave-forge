@@ -152,6 +152,9 @@ describe('OfflineRenderer', () => {
             audioBufferId: 'audio-missing',
           },
         ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
       },
     ]
 
@@ -197,6 +200,9 @@ describe('OfflineRenderer', () => {
             audioBufferId: 'audio-a',
           },
         ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
       },
     ]
 
@@ -236,6 +242,9 @@ describe('OfflineRenderer', () => {
             audioBufferId: 'audio-muted',
           },
         ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
       },
     ]
 

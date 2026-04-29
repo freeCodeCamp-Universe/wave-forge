@@ -1,9 +1,9 @@
 import { MasterMeter } from './MasterMeter'
 
 interface MasterStripProps {
-  level: number
-  volume: number
-  onVolumeChange: (volume: number) => void
+  level: number;
+  volume: number;
+  onVolumeChange: (volume: number) => void;
 }
 
 export function MasterStrip({ level, volume, onVolumeChange }: MasterStripProps) {

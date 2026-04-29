@@ -9,6 +9,9 @@ export interface TrackListItem {
   muted: boolean
   solo: boolean
   isArmed: boolean
+  eqLow: number
+  eqMid: number
+  eqHigh: number
 }
 
 export interface TrackListProps {
@@ -19,9 +22,12 @@ export interface TrackListProps {
   onToggleArm?: (trackId: string) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onPanChange?: (trackId: string, pan: number) => void
+  onEqLowChange?: (trackId: string, value: number) => void
+  onEqMidChange?: (trackId: string, value: number) => void
+  onEqHighChange?: (trackId: string, value: number) => void
 }
 
-export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange }: TrackListProps) => {
+export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange, onEqLowChange, onEqMidChange, onEqHighChange }: TrackListProps) => {
   const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const volume = parseFloat(e.target.value)
     onVolumeChange?.(trackId, volume)
@@ -31,6 +37,21 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
     const pan = parseFloat(e.target.value)
     onPanChange?.(trackId, pan)
   }, [onPanChange])
+
+  const handleEqLowChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = parseFloat(e.target.value)
+    onEqLowChange?.(trackId, value)
+  }
+
+  const handleEqMidChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = parseFloat(e.target.value)
+    onEqMidChange?.(trackId, value)
+  }
+
+  const handleEqHighChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = parseFloat(e.target.value)
+    onEqHighChange?.(trackId, value)
+  }
 
   const getVolumePercent = (volume: number) => `${volume *100}%`
   const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
@@ -74,6 +95,51 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
                 className="track-pan-slider"
                 style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
               />
+            </div>
+
+            <div className="track-strip__eq">
+              <div className="track-strip__eq-label">EQ</div>
+              <div className="track-strip__eq-controls">
+                <div className="track-strip__eq-band">
+                  <label className="track-strip__label">L</label>
+                  <input
+                    type="range"
+                    min="-12"
+                    max="12"
+                    step="0.1"
+                    value={track.eqLow}
+                    title={`EQ Low: ${track.eqLow}dB`}
+                    onChange={handleEqLowChange(track.id)}
+                    className="track-eq-slider track-eq-slider--low"
+                  />
+                </div>
+                <div className="track-strip__eq-band">
+                  <label className="track-strip__label">M</label>
+                  <input
+                    type="range"
+                    min="-12"
+                    max="12"
+                    step="0.1"
+                    value={track.eqMid}
+                    title={`EQ Mid: ${track.eqMid}dB`}
+                    onChange={handleEqMidChange(track.id)}
+                    className="track-eq-slider track-eq-slider--mid"
+                  />
+                </div>
+                <div className="track-strip__eq-band">
+                  <label className="track-strip__label">H</label>
+                  <input
+                    type="range"
+                    min="-12"
+                    max="12"
+                    step="0.1"
+                    value={track.eqHigh}
+                    title={`EQ High: ${track.eqHigh}dB`}
+                    onChange={handleEqHighChange(track.id)}
+                    className="track-eq-slider track-eq-slider--high"
+                  />
+                </div>
+              </div>
             </div>
 
             <div className="track-strip__buttons">

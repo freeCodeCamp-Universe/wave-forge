@@ -755,3 +755,58 @@
   font-size: 0.85rem;
   color: var(--muted-color);
 }
+
+/* EQ Controls */
+.track-strip__eq {
+  margin-top: 0.5rem;
+  padding: 0.25rem;
+  background: rgba(0, 0, 0, 0.2);
+  border-radius: 4px;
+}
+
+.track-strip__eq-label {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  color: var(--muted-color);
+  margin-bottom: 0.25rem;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.track-strip__eq-controls {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.track-strip__eq-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.track-strip__eq-band .track-strip__label {
+  font-size: 0.65rem;
+  color: var(--muted-color);
+}
+
+.track-eq-slider {
+  width: 40px;
+  height: 60px;
+  -webkit-appearance: slider-vertical;
+  appearance: slider-vertical;
+  cursor: pointer;
+}
+
+.track-eq-slider--low {
+  accent-color: #6e8cc3;
+}
+
+.track-eq-slider--mid {
+  accent-color: #acd157;
+}
+
+.track-eq-slider--high {
+  accent-color: #ffadad;
+}

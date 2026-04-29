@@ -14,9 +14,9 @@ import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 
 const initialTimeline: TimelineState = {
   tracks: [
-    { id: 'track-1', name: 'Track 1', volume: 1, pan: 0, muted: false, solo: false, isArmed: true, clips: [] },
-    { id: 'track-2', name: 'Track 2', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
-    { id: 'track-3', name: 'Track 3', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [] },
+    { id: 'track-1', name: 'Track 1', volume: 1, pan: 0, muted: false, solo: false, isArmed: true, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
+    { id: 'track-2', name: 'Track 2', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
+    { id: 'track-3', name: 'Track 3', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
   ],
   bpm: 120,
   timeSignature: [4, 4],
@@ -225,6 +225,9 @@ function App() {
     muted: track.muted,
     solo: track.solo,
     isArmed: track.isArmed,
+    eqLow: track.eqLow,
+    eqMid: track.eqMid,
+    eqHigh: track.eqHigh,
   }))
 
   const handleToggleMute = useCallback((trackId: string) => {
@@ -278,6 +281,57 @@ function App() {
     }))
     updateTrackPan(trackId, pan)
   }, [updateTrackPan])
+
+  const handleEqLowChange = useCallback((trackId: string, value: number) => {
+    // eslint-disable-next-line no-console
+    console.log('[App] EQ Low changed', { trackId, value })
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, eqLow: value } : track
+      ),
+    }))
+    if (engine) {
+      const chain = engine.getTrackChain?.(trackId)
+      if (chain?.effectsChain) {
+        chain.effectsChain.setEqLow(value)
+      }
+    }
+  }, [engine])
+
+  const handleEqMidChange = useCallback((trackId: string, value: number) => {
+    // eslint-disable-next-line no-console
+    console.log('[App] EQ Mid changed', { trackId, value })
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, eqMid: value } : track
+      ),
+    }))
+    if (engine) {
+      const chain = engine.getTrackChain?.(trackId)
+      if (chain?.effectsChain) {
+        chain.effectsChain.setEqMid(value)
+      }
+    }
+  }, [engine])
+
+  const handleEqHighChange = useCallback((trackId: string, value: number) => {
+    // eslint-disable-next-line no-console
+    console.log('[App] EQ High changed', { trackId, value })
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === trackId ? { ...track, eqHigh: value } : track
+      ),
+    }))
+    if (engine) {
+      const chain = engine.getTrackChain?.(trackId)
+      if (chain?.effectsChain) {
+        chain.effectsChain.setEqHigh(value)
+      }
+    }
+  }, [engine])
 
   return (
     <div className="app">
@@ -386,6 +440,9 @@ function App() {
               onToggleArm={handleToggleArm}
               onVolumeChange={handleVolumeChange}
               onPanChange={handlePanChange}
+              onEqLowChange={handleEqLowChange}
+              onEqMidChange={handleEqMidChange}
+              onEqHighChange={handleEqHighChange}
             />
             <MasterStrip
               level={masterLevel}

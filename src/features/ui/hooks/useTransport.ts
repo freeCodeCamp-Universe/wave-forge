@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
 import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
+import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 
 interface UseTransportReturn {
@@ -21,6 +22,7 @@ interface UseTransportReturn {
   seekToSeconds: (seconds: number) => void
   updateTrackVolume: (trackId: string, volume: number) => void;
   updateTrackPan: (trackId: string, pan: number) => void;
+  getTrackChain: (trackId: string) => TrackSignalChain | undefined;
 }
 
 interface UseTransportOptions {
@@ -168,6 +170,10 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     engineRef.current?.updateTrackPan(trackId, pan)
   }, [])
 
+  const getTrackChain = useCallback((trackId: string) => {
+    return engineRef.current?.getTrackChain(trackId)
+  }, [])
+
   return {
     isPlaying,
     currentTime,
@@ -186,6 +192,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     seekToSeconds,
     updateTrackVolume,
     updateTrackPan,
+    getTrackChain,
   }
 }
 

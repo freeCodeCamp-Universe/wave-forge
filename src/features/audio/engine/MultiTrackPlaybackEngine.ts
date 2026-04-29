@@ -2,11 +2,13 @@ import * as Tone from 'tone'
 import type { TimelineState, Track } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 import { beatsToSeconds } from '../scheduler'
+import { EffectsChain } from '../effects/EffectsChain'
 
-interface TrackSignalChain {
+export interface TrackSignalChain {
   gain: Tone.Gain
   panner: Tone.Panner
   analyser: Tone.Analyser
+  effectsChain: EffectsChain
   track: Track
 }
 
@@ -30,8 +32,15 @@ export class MultiTrackPlaybackEngine {
       const gain = new Tone.Gain(track.volume)
       const panner = new Tone.Panner(track.pan)
       const analyser = new Tone.Analyser('waveform', 256)
+      const effectsChain = new EffectsChain()
 
-      gain.connect(analyser)
+      // Initialize EQ from track values
+      effectsChain.setEqLow(track.eqLow)
+      effectsChain.setEqMid(track.eqMid)
+      effectsChain.setEqHigh(track.eqHigh)
+
+      gain.connect(effectsChain.inputNode)
+      effectsChain.connect(analyser)
       analyser.connect(panner)
       panner.connect(this.masterGain!)
 
@@ -39,6 +48,7 @@ export class MultiTrackPlaybackEngine {
         gain,
         panner,
         analyser,
+        effectsChain,
         track,
       })
     }
@@ -50,6 +60,9 @@ export class MultiTrackPlaybackEngine {
 
     chain.gain.gain.rampTo(track.volume, 0.05)
     chain.panner.pan.rampTo(track.pan, 0.05)
+    chain.effectsChain.setEqLow(track.eqLow)
+    chain.effectsChain.setEqMid(track.eqMid)
+    chain.effectsChain.setEqHigh(track.eqHigh)
     chain.track = track
   }
 
@@ -69,6 +82,10 @@ export class MultiTrackPlaybackEngine {
     if (chain.track) {
       chain.track.pan = pan
     }
+  }
+
+  getTrackChain(trackId: string): TrackSignalChain | undefined {
+    return this.trackChains.get(trackId)
   }
 
   async scheduleClips(timeline: TimelineState): Promise<void> {
@@ -256,6 +273,7 @@ export class MultiTrackPlaybackEngine {
       chain.gain.dispose()
       chain.analyser.dispose()
       chain.panner.dispose()
+      chain.effectsChain.dispose()
     }
     this.trackChains.clear()
   }

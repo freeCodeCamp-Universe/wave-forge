@@ -69,8 +69,8 @@ describe('StorageService', () => {
     it('counts clips across tracks', () => {
       const project = createProject('id', 'Test', {
         tracks: [
-          { id: 't1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [{ id: 'c1', name: 'Clip 1', startTime: { bars: 1, beats: 0, sixteenths: 0 }, duration: { bars: 1, beats: 0, sixteenths: 0 }, color: '#fff' }] },
-          { id: 't2', name: 'Track 2', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [{ id: 'c2', name: 'Clip 2', startTime: { bars: 2, beats: 0, sixteenths: 0 }, duration: { bars: 1, beats: 0, sixteenths: 0 }, color: '#fff' }] },
+          { id: 't1', name: 'Track 1', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [{ id: 'c1', name: 'Clip 1', startTime: { bars: 1, beats: 0, sixteenths: 0 }, duration: { bars: 1, beats: 0, sixteenths: 0 }, color: '#fff' }], eqLow: 0, eqMid: 0, eqHigh: 0 },
+          { id: 't2', name: 'Track 2', volume: 0, pan: 0, muted: false, solo: false, isArmed: false, clips: [{ id: 'c2', name: 'Clip 2', startTime: { bars: 2, beats: 0, sixteenths: 0 }, duration: { bars: 1, beats: 0, sixteenths: 0 }, color: '#fff' }], eqLow: 0, eqMid: 0, eqHigh: 0 },
         ],
         bpm: 120,
         timeSignature: [4, 4],
