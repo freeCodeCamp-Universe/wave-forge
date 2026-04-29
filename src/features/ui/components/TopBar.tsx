@@ -10,7 +10,7 @@ export interface TopBarProps {
   onPause: () => void
   onStop: () => void
   onRecord: () => void
-  onBpmChange: (bpm: number) => void
+  onBpmChange: () => void
   onAddTrack?: () => void
   onSaveProject?: () => void
   onLoadProject?: () => void
