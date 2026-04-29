@@ -394,6 +394,9 @@
 
 .daw-timeline-panel {
   flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
   background: var(--tertiary-background);
   padding: 0.5rem;
   overflow: auto;
