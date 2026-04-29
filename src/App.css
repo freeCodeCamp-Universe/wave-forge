@@ -57,7 +57,7 @@
 }
 
 .daw-tracks-panel {
-  width: 160px;
+  width: 200px;
   background: var(--secondary-background);
   border-right: 1px solid var(--border-color);
   padding: 0.5rem;
