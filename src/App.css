@@ -121,7 +121,16 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  flex: 1;
+  flex:1;
+}
+
+.track-meter {
+  padding: 6px 10px;
+  margin: 0 10px;
+  border-top: 3px solid #100e0f;
+  border-bottom: 2px solid rgba(59, 57, 58, 0.8);
+  background: #100e0f;
+  border-radius: 6px;
 }
 
 .track-strip__buttons {

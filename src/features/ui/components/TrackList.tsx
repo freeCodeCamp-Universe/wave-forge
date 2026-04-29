@@ -1,4 +1,5 @@
 import { memo, useCallback } from 'react'
+import { TrackMeter } from './TrackMeter'
 
 export interface TrackListItem {
   id: string
@@ -12,6 +13,7 @@ export interface TrackListItem {
 
 export interface TrackListProps {
   tracks: TrackListItem[]
+  levels?: Record<string, number>
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleArm?: (trackId: string) => void
@@ -19,7 +21,7 @@ export interface TrackListProps {
   onPanChange?: (trackId: string, pan: number) => void
 }
 
-export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange }: TrackListProps) => {
+export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange }: TrackListProps) => {
   const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const volume = parseFloat(e.target.value)
     onVolumeChange?.(trackId, volume)
@@ -30,7 +32,7 @@ export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm
     onPanChange?.(trackId, pan)
   }, [onPanChange])
 
-  const getVolumePercent = (volume: number) => `${volume * 100}%`
+  const getVolumePercent = (volume: number) => `${volume *100}%`
   const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
 
   return (
@@ -40,6 +42,10 @@ export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm
           <div className="track-strip__name">{track.name}</div>
 
           <div className="track-strip__body">
+            <div className="track-meter">
+              <TrackMeter level={levels[track.id] ?? 0} />
+            </div>
+
             <div className="track-strip__control">
               <label className="track-strip__label">Vol</label>
               <input

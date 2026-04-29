@@ -1,6 +1,5 @@
 import './App.css'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import * as Tone from 'tone'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
@@ -10,6 +9,7 @@ import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
+import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -29,12 +29,15 @@ function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
 
-  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume, updateTrackPan } = useTransport(
+  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume, updateTrackPan, engine, seekToSeconds } = useTransport(
     {
       timeline,
       initialBpm: timeline.bpm,
     }
   )
+
+  const trackIds = timeline.tracks.map(t => t.id)
+  const trackLevels = useTrackLevels(engine ?? null, trackIds, isPlaying)
 
   const { isRecording, startRecording, stopRecording } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
@@ -201,10 +204,8 @@ function App() {
       ...prev,
       currentTime: secondsToTimePosition(seconds, timeline.bpm),
     }))
-    if (isPlaying) {
-      Tone.getTransport().seconds = seconds
-    }
-  }, [timeline.bpm, isPlaying, setTimeline])
+    seekToSeconds(seconds)
+  }, [timeline.bpm, setTimeline, seekToSeconds])
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
     id: track.id,
@@ -369,6 +370,7 @@ function App() {
           <div className="daw-workspace">
             <TrackList
               tracks={trackListItems}
+              levels={trackLevels}
               onToggleMute={handleToggleMute}
               onToggleSolo={handleToggleSolo}
               onToggleArm={handleToggleArm}

@@ -9,6 +9,7 @@ interface UseTransportReturn {
   bpm: number
   loopEnabled: boolean
   isInitialized: boolean
+  engine: MultiTrackPlaybackEngine | null
   initialize: () => Promise<void>
   ensureAudioReady: (source: 'play' | 'record') => Promise<void>
   play: () => void
@@ -17,6 +18,7 @@ interface UseTransportReturn {
   setBpm: (bpm: number) => void
   toggleLoop: () => void
   seekTo: (time: TimePosition) => void
+  seekToSeconds: (seconds: number) => void
   updateTrackVolume: (trackId: string, volume: number) => void;
   updateTrackPan: (trackId: string, pan: number) => void;
 }
@@ -70,18 +72,16 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [])
 
   useEffect(() => {
+    if (!isPlaying) return
+
     let animationId: number
 
     const updatePlayhead = () => {
-      if (isPlaying) {
-        syncPlayhead()
-      }
+      syncPlayhead()
       animationId = requestAnimationFrame(updatePlayhead)
     }
 
-    if (isPlaying) {
-      animationId = requestAnimationFrame(updatePlayhead)
-    }
+    animationId = requestAnimationFrame(updatePlayhead)
 
     return () => {
       if (animationId) {
@@ -144,14 +144,19 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
   const seekTo = useCallback((time: TimePosition) => {
     if (!engineRef.current) return
-
+    
     const beatsPerBar = timeline.timeSignature[0]
     const totalBeats = (time.bars - 1) * beatsPerBar + time.beats
     const seconds = (totalBeats / timeline.bpm) * 60
-
+    
     Tone.getTransport().seconds = seconds
     setCurrentTime(seconds)
   }, [timeline])
+
+  const seekToSeconds = useCallback((seconds: number) => {
+    Tone.getTransport().seconds = seconds
+    setCurrentTime(seconds)
+  }, [])
 
   const updateTrackVolume = useCallback((trackId: string, volume: number) => {
     if (!engineRef.current) return
@@ -169,6 +174,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     bpm,
     loopEnabled,
     isInitialized,
+    engine: engineRef.current,
     initialize,
     ensureAudioReady,
     play,
@@ -177,6 +183,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     setBpm,
     toggleLoop,
     seekTo,
+    seekToSeconds,
     updateTrackVolume,
     updateTrackPan,
   }

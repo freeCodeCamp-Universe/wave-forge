@@ -6,6 +6,7 @@ import { beatsToSeconds } from '../scheduler'
 interface TrackSignalChain {
   gain: Tone.Gain
   panner: Tone.Panner
+  analyser: Tone.Analyser
   track: Track
 }
 
@@ -20,13 +21,16 @@ export class MultiTrackPlaybackEngine {
     for (const track of tracks) {
       const gain = new Tone.Gain(track.volume)
       const panner = new Tone.Panner(track.pan)
+      const analyser = new Tone.Analyser('waveform', 256)
 
-      gain.connect(panner)
+      gain.connect(analyser)
+      analyser.connect(panner)
       panner.toDestination()
 
       this.trackChains.set(track.id, {
         gain,
         panner,
+        analyser,
         track,
       })
     }
@@ -199,6 +203,19 @@ export class MultiTrackPlaybackEngine {
       .map(t => t.name)
   }
 
+  getTrackLevel(trackId: string): number {
+    const chain = this.trackChains.get(trackId)
+    if (!chain) return 0
+
+    const waveform = chain.analyser.getValue() as Float32Array
+    let sum = 0
+    for (let i = 0; i < waveform.length; i++) {
+      sum += waveform[i] * waveform[i]
+    }
+    const rms = Math.sqrt(sum / waveform.length)
+    return Math.min(1, rms * 3) // Scale for visibility
+  }
+
   private disposePlayers(): void {
     for (const player of this.players.values()) {
       player.stop()
@@ -211,6 +228,7 @@ export class MultiTrackPlaybackEngine {
   private disposeTrackChains(): void {
     for (const chain of this.trackChains.values()) {
       chain.gain.dispose()
+      chain.analyser.dispose()
       chain.panner.dispose()
     }
     this.trackChains.clear()
