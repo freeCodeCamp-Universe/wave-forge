@@ -1,5 +1,5 @@
 import './App.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
@@ -37,7 +37,7 @@ function App() {
     }
   )
 
-  const trackIds = timeline.tracks.map(t => t.id)
+  const trackIds = useMemo(() => timeline.tracks.map(t => t.id), [timeline.tracks])
   const trackLevels = useTrackLevels(engine ?? null, trackIds, isPlaying)
   const masterLevel = useMasterLevel(engine ?? null, isPlaying)
   const [masterVolume, setMasterVolume] = useState(1)

@@ -5,12 +5,11 @@ export interface TopBarProps {
   isRecording: boolean
   isExporting: boolean
   currentTime: number
-  bpm: number
   onPlay: () => void
   onPause: () => void
   onStop: () => void
   onRecord: () => void
-  onBpmChange: () => void
+  onBpmChange: (bpm: number) => void
   onAddTrack?: () => void
   onSaveProject?: () => void
   onLoadProject?: () => void
@@ -26,22 +25,23 @@ const formatTransportTime = (seconds: number): string => {
     .padStart(2, '0')}`
 }
 
-export const TopBar = ({
-  isPlaying,
-  isRecording,
-  isExporting,
-  currentTime,
-  bpm,
-  onPlay,
-  onPause,
-  onStop,
-  onRecord,
-  onBpmChange,
-  onAddTrack,
-  onSaveProject,
-  onLoadProject,
-  onExportWAV,
-}: TopBarProps) => {
+export const TopBar = (props: TopBarProps & { bpm: number }) => {
+  const {
+    isPlaying,
+    isRecording,
+    isExporting,
+    currentTime,
+    onPlay,
+    onPause,
+    onStop,
+    onRecord,
+    onBpmChange,
+    onAddTrack,
+    onSaveProject,
+    onLoadProject,
+    onExportWAV,
+    bpm,
+  } = props
   return (
     <div className="daw-toolbar">
       <TransportBar
