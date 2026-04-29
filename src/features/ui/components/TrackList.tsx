@@ -76,21 +76,21 @@ export const TrackList = memo(({ tracks, onToggleMute, onToggleSolo, onToggleArm
                 title="Arm for Recording"
                 onClick={() => onToggleArm?.(track.id)}
               >
-                R
+                Record
               </button>
               <button
                 className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
                 title="Mute"
                 onClick={() => onToggleMute?.(track.id)}
               >
-                M
+                Mute
               </button>
               <button
                 className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
                 title="Solo"
                 onClick={() => onToggleSolo?.(track.id)}
               >
-                S
+                Solo
               </button>
             </div>
           </div>
