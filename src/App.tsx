@@ -220,7 +220,9 @@ function App() {
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, muted: !track.muted } : track
+        track.id === trackId
+          ? { ...track, muted: !track.muted, solo: !track.muted ? false : track.solo }
+          : track
       ),
     }))
   }, [])
@@ -229,7 +231,9 @@ function App() {
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, solo: !track.solo } : track
+        track.id === trackId
+          ? { ...track, solo: !track.solo, muted: !track.solo ? false : track.muted }
+          : track
       ),
     }))
   }, [])
