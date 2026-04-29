@@ -14,9 +14,17 @@ export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
   private isPlaying = false
+  private masterGain: Tone.Gain | null = null
+  private masterAnalyser: Tone.Analyser | null = null
 
   initializeTracks(tracks: Track[]): void {
     this.disposeTrackChains()
+
+    // Create master bus
+    this.masterGain = new Tone.Gain(1)
+    this.masterAnalyser = new Tone.Analyser('waveform', 256)
+    this.masterGain.connect(this.masterAnalyser)
+    this.masterAnalyser.toDestination()
 
     for (const track of tracks) {
       const gain = new Tone.Gain(track.volume)
@@ -25,7 +33,7 @@ export class MultiTrackPlaybackEngine {
 
       gain.connect(analyser)
       analyser.connect(panner)
-      panner.toDestination()
+      panner.connect(this.masterGain!)
 
       this.trackChains.set(track.id, {
         gain,
@@ -216,6 +224,24 @@ export class MultiTrackPlaybackEngine {
     return Math.min(1, rms * 3) // Scale for visibility
   }
 
+  getMasterLevel(): number {
+    if (!this.masterAnalyser) return 0
+
+    const waveform = this.masterAnalyser.getValue() as Float32Array
+    let sum = 0
+    for (let i = 0; i < waveform.length; i++) {
+      sum += waveform[i] * waveform[i]
+    }
+    const rms = Math.sqrt(sum / waveform.length)
+    return Math.min(1, rms * 3) // Scale for visibility
+  }
+
+  setMasterVolume(volume: number): void {
+    if (this.masterGain) {
+      this.masterGain.gain.rampTo(volume, 0.05)
+    }
+  }
+
   private disposePlayers(): void {
     for (const player of this.players.values()) {
       player.stop()
@@ -238,5 +264,13 @@ export class MultiTrackPlaybackEngine {
     this.stop()
     this.disposePlayers()
     this.disposeTrackChains()
+    if (this.masterGain) {
+      this.masterGain.dispose()
+      this.masterGain = null
+    }
+    if (this.masterAnalyser) {
+      this.masterAnalyser.dispose()
+      this.masterAnalyser = null
+    }
   }
 }

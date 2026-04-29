@@ -3,13 +3,14 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
-import { TopBar, TimelineContainer, TrackList, type TrackListItem } from './features/ui/components'
+import { TopBar, TimelineContainer, MasterStrip, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
+import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -38,6 +39,15 @@ function App() {
 
   const trackIds = timeline.tracks.map(t => t.id)
   const trackLevels = useTrackLevels(engine ?? null, trackIds, isPlaying)
+  const masterLevel = useMasterLevel(engine ?? null, isPlaying)
+  const [masterVolume, setMasterVolume] = useState(1)
+
+  const handleMasterVolumeChange = useCallback((volume: number) => {
+    setMasterVolume(volume)
+    if (engine) {
+      engine.setMasterVolume(volume)
+    }
+  }, [engine])
 
   const { isRecording, startRecording, stopRecording } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
@@ -376,6 +386,11 @@ function App() {
               onToggleArm={handleToggleArm}
               onVolumeChange={handleVolumeChange}
               onPanChange={handlePanChange}
+            />
+            <MasterStrip
+              level={masterLevel}
+              volume={masterVolume}
+              onVolumeChange={handleMasterVolumeChange}
             />
             <TimelineContainer
               timeline={timeline}
