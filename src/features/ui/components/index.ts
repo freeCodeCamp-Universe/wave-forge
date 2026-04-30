@@ -1,5 +1,6 @@
 export { TransportControls } from './TransportControls'
 export { TopBar, type TopBarProps } from './TopBar'
+export { AppHeader, type AppHeaderProps } from './AppHeader'
 export { TransportBar, type TransportBarProps } from './TransportBar'
 export { TrackList, type TrackListItem, type TrackListProps } from './TrackList'
 export { TrackMeter } from './TrackMeter'

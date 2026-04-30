@@ -1,0 +1,170 @@
+import { useState, useRef, useEffect, useCallback } from 'react'
+
+export interface AppHeaderProps {
+  isExporting?: boolean
+  onAddTrack?: () => void
+  onSaveProject?: () => void
+  onLoadProject?: () => void
+  onExportWAV?: () => void
+}
+
+interface DropdownItemProps {
+  label: string
+  shortcut?: string
+  onClick?: () => void
+  disabled?: boolean
+}
+
+function DropdownItem({ label, shortcut, onClick, disabled }: DropdownItemProps) {
+  return (
+    <button
+      className={`app-header__dropdown-item${disabled ? ' app-header__dropdown-item--disabled' : ''}`}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <span>{label}</span>
+      {shortcut && <span className="app-header__dropdown-shortcut">{shortcut}</span>}
+    </button>
+  )
+}
+
+function DropdownSeparator() {
+  return <div className="app-header__dropdown-separator" />
+}
+
+export function AppHeader({ isExporting, onAddTrack, onSaveProject, onLoadProject, onExportWAV }: AppHeaderProps) {
+  const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const navRef = useRef<HTMLElement>(null)
+
+  const closeMenu = useCallback(() => setOpenMenu(null), [])
+
+  const toggleMenu = useCallback((menu: string) => {
+    setOpenMenu(prev => prev === menu ? null : menu)
+  }, [])
+
+  useEffect(() => {
+    const handleClick = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        closeMenu()
+      }
+    }
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu()
+    }
+    document.addEventListener('mousedown', handleClick)
+    document.addEventListener('keydown', handleKey)
+    return () => {
+      document.removeEventListener('mousedown', handleClick)
+      document.removeEventListener('keydown', handleKey)
+    }
+  }, [closeMenu])
+
+  const handleItem = useCallback((action?: () => void) => {
+    action?.()
+    closeMenu()
+  }, [closeMenu])
+
+  return (
+    <header className="app-header">
+      <div className="app-header__left">
+        <div className="app-header__logo">
+          <span className="app-header__logo-mark">&gt;</span>
+          WaveForge
+        </div>
+
+        <nav className="app-header__nav" ref={navRef}>
+          {/* File menu */}
+          <div className="app-header__menu">
+            <button
+              className={`app-header__menu-trigger${openMenu === 'file' ? ' app-header__menu-trigger--open' : ''}`}
+              onClick={() => toggleMenu('file')}
+            >
+              File
+            </button>
+            {openMenu === 'file' && (
+              <div className="app-header__dropdown">
+                <DropdownItem label="New Project" shortcut="⌘N" />
+                <DropdownItem label="Open" shortcut="⌘O" onClick={() => handleItem(onLoadProject)} />
+                <DropdownSeparator />
+                <DropdownItem label="Save" shortcut="⌘S" onClick={() => handleItem(onSaveProject)} />
+                <DropdownItem label="Save As…" />
+                <DropdownSeparator />
+                <DropdownItem
+                  label={isExporting ? 'Exporting…' : 'Export WAV'}
+                  onClick={() => handleItem(onExportWAV)}
+                  disabled={isExporting}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Edit menu */}
+          <div className="app-header__menu">
+            <button
+              className={`app-header__menu-trigger${openMenu === 'edit' ? ' app-header__menu-trigger--open' : ''}`}
+              onClick={() => toggleMenu('edit')}
+            >
+              Edit
+            </button>
+            {openMenu === 'edit' && (
+              <div className="app-header__dropdown">
+                <DropdownItem label="Undo" shortcut="⌘Z" />
+                <DropdownItem label="Redo" shortcut="⌘⇧Z" />
+                <DropdownSeparator />
+                <DropdownItem label="Cut" shortcut="⌘X" />
+                <DropdownItem label="Copy" shortcut="⌘C" />
+                <DropdownItem label="Paste" shortcut="⌘V" />
+                <DropdownSeparator />
+                <DropdownItem label="Select All" shortcut="⌘A" />
+              </div>
+            )}
+          </div>
+
+          {/* View menu */}
+          <div className="app-header__menu">
+            <button
+              className={`app-header__menu-trigger${openMenu === 'view' ? ' app-header__menu-trigger--open' : ''}`}
+              onClick={() => toggleMenu('view')}
+            >
+              View
+            </button>
+            {openMenu === 'view' && (
+              <div className="app-header__dropdown">
+                <DropdownItem label="Mixer" />
+                <DropdownItem label="Piano Roll" />
+                <DropdownSeparator />
+                <DropdownItem label="Zoom In" />
+                <DropdownItem label="Zoom Out" />
+                <DropdownItem label="Fit to Window" />
+              </div>
+            )}
+          </div>
+
+          {/* Track menu */}
+          <div className="app-header__menu">
+            <button
+              className={`app-header__menu-trigger${openMenu === 'track' ? ' app-header__menu-trigger--open' : ''}`}
+              onClick={() => toggleMenu('track')}
+            >
+              Track
+            </button>
+            {openMenu === 'track' && (
+              <div className="app-header__dropdown">
+                <DropdownItem label="Add Audio Track" onClick={() => handleItem(onAddTrack)} />
+                <DropdownItem label="Add MIDI Track" />
+                <DropdownItem label="Add Bus Track" />
+                <DropdownSeparator />
+                <DropdownItem label="Duplicate Track" />
+                <DropdownItem label="Delete Track" />
+              </div>
+            )}
+          </div>
+        </nav>
+      </div>
+
+      <div className="app-header__center">
+        <span className="app-header__project-name">Untitled Project</span>
+      </div>
+    </header>
+  )
+}

@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
-import { TopBar, TimelineContainer, MasterStrip, TrackList, type TrackListItem } from './features/ui/components'
+import { TopBar, AppHeader, TimelineContainer, MasterStrip, TrackList, type TrackListItem } from './features/ui/components'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
@@ -335,15 +335,17 @@ function App() {
 
   return (
     <div className="app">
-      <header className="app-header">
-        <h1>WaveForge</h1>
-      </header>
+      <AppHeader
+        isExporting={exportStatus === 'exporting'}
+        onSaveProject={handleSave}
+        onLoadProject={() => { void handleLoad() }}
+        onExportWAV={() => { void handleExport() }}
+      />
       <main className="app-main">
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
             isRecording={isRecording}
-            isExporting={exportStatus === 'exporting'}
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
@@ -355,13 +357,6 @@ function App() {
               void handleRecord()
             }}
             onBpmChange={setBpm}
-            onSaveProject={handleSave}
-            onLoadProject={() => {
-              void handleLoad()
-            }}
-            onExportWAV={() => {
-              void handleExport()
-            }}
           />
           {recordingError && (
             <div className="status-bar status-bar--error" role="alert">
