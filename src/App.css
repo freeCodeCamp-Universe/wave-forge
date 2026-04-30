@@ -265,8 +265,7 @@
   font-size: 0.75rem;
   font-weight: 600;
   color: var(--primary-color, #ffffff);
-  padding: 10px 12px;
-  padding-bottom: 9px;
+  padding: 8px 12px;
   background: var(--primary-background, #0a0a23);
   border-radius: 5px 5px 0 0;
   text-transform: uppercase;
@@ -275,6 +274,16 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border-bottom: 1px solid var(--border-color, #3b3b4f);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.track-strip__color-bar {
+  width: 3px;
+  height: 24px;
+  border-radius: 2px;
+  flex-shrink: 0;
 }
 
 .track-strip__body {
@@ -296,7 +305,7 @@
 
 .track-strip__buttons {
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 0.25rem;
   padding: 6px 10px;
   margin: 10px 10px 0 10px;
@@ -310,9 +319,10 @@
   font-family: var(--font-mono);
   font-size: 0.65rem;
   font-weight: 700;
-  width: 100%;
+  width: 28px;
   height: 28px;
   padding: 0;
+  flex-shrink: 0;
   border: 1px solid rgba(153, 201, 255, 0.3);
   border-radius: 6px;
   background: linear-gradient(
@@ -389,7 +399,19 @@
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 600;
-  text-align: center;
+}
+
+.track-strip__control-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.track-strip__value {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--muted-color, #858591);
+  font-variant-numeric: tabular-nums;
 }
 
 .daw-timeline-panel {

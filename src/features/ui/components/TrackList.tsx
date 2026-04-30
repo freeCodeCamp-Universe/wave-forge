@@ -1,6 +1,14 @@
 import { memo, useCallback } from 'react'
 import { TrackMeter } from './TrackMeter'
 
+const TRACK_COLORS = [
+  'var(--accent-blue)',
+  'var(--accent-purple)',
+  'var(--accent-green)',
+  'var(--accent-yellow)',
+  'var(--accent-red)',
+]
+
 export interface TrackListItem {
   id: string
   name: string
@@ -58,9 +66,15 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
 
   return (
     <div className="daw-tracks-panel">
-      {tracks.map((track) => (
+      {tracks.map((track, index) => (
         <div className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}`} key={track.id}>
-          <div className="track-strip__name">{track.name}</div>
+          <div className="track-strip__name">
+            <div
+              className="track-strip__color-bar"
+              style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
+            />
+            {track.name}
+          </div>
 
           <div className="track-strip__body">
             <div className="track-meter">
@@ -68,7 +82,10 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
             </div>
 
             <div className="track-strip__control">
-              <label className="track-strip__label">Vol</label>
+              <div className="track-strip__control-header">
+                <label className="track-strip__label">Vol</label>
+                <span className="track-strip__value">{Math.round(track.volume * 100)}</span>
+              </div>
               <input
                 type="range"
                 min="0"
@@ -148,21 +165,21 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
                 title="Arm for Recording"
                 onClick={() => onToggleArm?.(track.id)}
               >
-                Record
+                R
               </button>
               <button
                 className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
                 title="Mute"
                 onClick={() => onToggleMute?.(track.id)}
               >
-                Mute
+                M
               </button>
               <button
                 className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
                 title="Solo"
                 onClick={() => onToggleSolo?.(track.id)}
               >
-                Solo
+                S
               </button>
             </div>
           </div>
