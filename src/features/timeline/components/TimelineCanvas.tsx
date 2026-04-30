@@ -145,6 +145,21 @@ const drawRuler = (
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(0, 0, width, HEADER_HEIGHT)
 
+  // Beat subdivision ticks between bar lines
+  for (let bar = startBar - 1; bar <= startBar + 22; bar++) {
+    for (let beat = 1; beat < viewport.beatsPerBar; beat++) {
+      const beatNumber = (bar - 1) * viewport.beatsPerBar + beat
+      const x = (beatNumber - startBeat) * pixelsPerBeat
+      if (x < 0 || x > width) continue
+      ctx.strokeStyle = 'rgba(75, 75, 95, 0.7)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(x, HEADER_HEIGHT - 6)
+      ctx.lineTo(x, HEADER_HEIGHT)
+      ctx.stroke()
+    }
+  }
+
   ctx.fillStyle = '#858591'
   ctx.font = '11px "Fira Mono", monospace'
   ctx.textAlign = 'center'
@@ -334,9 +349,10 @@ const drawPlayhead = (
 
   ctx.fillStyle = '#acd157'
   ctx.beginPath()
-  ctx.moveTo(x - 6, 0)
-  ctx.lineTo(x + 6, 0)
+  ctx.moveTo(x, 0)
+  ctx.lineTo(x + 5, 5)
   ctx.lineTo(x, 10)
+  ctx.lineTo(x - 5, 5)
   ctx.closePath()
   ctx.fill()
 }

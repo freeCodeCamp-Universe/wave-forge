@@ -87,44 +87,16 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onV
   )
 
   return (
-    <div
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        width: '100%',
-        height: '100%',
-        background: '#0a0a23',
-        fontFamily: '"Fira Mono", monospace',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          padding: '8px 12px',
-          background: '#1b1b32',
-          borderBottom: '1px solid #3b3b4f',
-        }}
-      >
-        <span style={{ color: '#858591', fontSize: '12px' }}>Zoom:</span>
-        <button onClick={handleZoomOut} style={buttonStyle}>
-          −
-        </button>
-        <span style={{ color: '#dfdfe2', fontSize: '11px', minWidth: '50px', textAlign: 'center' }}>
-          {Math.round(viewport.zoom * 100)}%
-        </span>
-        <button onClick={handleZoomIn} style={buttonStyle}>
-          +
-        </button>
-        <span style={{ color: '#858591', fontSize: '12px', marginLeft: '16px' }}>
-          BPM: {timeline.bpm}
-        </span>
-        <span style={{ color: '#858591', fontSize: '12px', marginLeft: '16px' }}>
-          Tracks: {timeline.tracks.length}
-        </span>
+    <div className="timeline">
+      <div className="timeline__toolbar">
+        <span className="timeline__toolbar-label">Zoom:</span>
+        <button onClick={handleZoomOut} className="timeline__toolbar-btn">−</button>
+        <span className="timeline__toolbar-value">{Math.round(viewport.zoom * 100)}%</span>
+        <button onClick={handleZoomIn} className="timeline__toolbar-btn">+</button>
+        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">BPM: {timeline.bpm}</span>
+        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">Tracks: {timeline.tracks.length}</span>
       </div>
-      <div style={{ flex: 1, position: 'relative' }}>
+      <div className="timeline__canvas-area">
         <TimelineCanvas
           timeline={timeline}
           viewport={viewport}
@@ -142,20 +114,6 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onV
       </div>
     </div>
   )
-}
-
-const buttonStyle: React.CSSProperties = {
-  background: '#2a2a40',
-  border: '1px solid #3b3b4f',
-  color: '#dfdfe2',
-  width: '24px',
-  height: '24px',
-  borderRadius: '3px',
-  cursor: 'pointer',
-  fontSize: '14px',
-  display: 'flex',
-  alignItems: 'center',
-  justifyContent: 'center',
 }
 
 export type { TimelineProps }
