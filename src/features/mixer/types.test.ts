@@ -9,12 +9,7 @@ import {
 
 describe('mixer types', () => {
   it('creates a track channel with safe defaults', () => {
-    const channel = createMixerTrackChannel(
-      'channel-1',
-      'track-1',
-      'Lead',
-      '#99c9ff',
-    )
+    const channel = createMixerTrackChannel('channel-1', 'track-1', 'Lead', '#99c9ff')
 
     expect(channel).toEqual({
       id: 'channel-1',
@@ -50,7 +45,7 @@ describe('mixer types', () => {
     expect(createMixerSend('send-1', 'master')).toEqual({
       id: 'send-1',
       destinationChannelId: 'master',
-      levelDb: 0,
+      level: 0,
       muted: false,
     })
 

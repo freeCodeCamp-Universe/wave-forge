@@ -7,7 +7,7 @@ export type MixerInsertSlotId = string
 export interface MixerSend {
   id: MixerSendId
   destinationChannelId: MixerChannelId
-  levelDb: number
+  level: number
   muted: boolean
 }
 
@@ -51,17 +51,17 @@ export interface MixerState {
 
 export const createMixerSend = (
   id: MixerSendId,
-  destinationChannelId: MixerChannelId,
+  destinationChannelId: MixerChannelId
 ): MixerSend => ({
   id,
   destinationChannelId,
-  levelDb: 0,
+  level: 0,
   muted: false,
 })
 
 export const createMixerInsertSlot = (
   id: MixerInsertSlotId,
-  effectType: EffectType | null = null,
+  effectType: EffectType | null = null
 ): MixerInsertSlot => ({
   id,
   effectType,
@@ -72,7 +72,7 @@ export const createMixerTrackChannel = (
   id: MixerChannelId,
   trackId: string,
   name: string,
-  color: string,
+  color: string
 ): MixerTrackChannel => ({
   id,
   trackId,
@@ -91,7 +91,7 @@ export const createMixerTrackChannel = (
 
 export const createMixerMasterChannel = (
   id: MixerChannelId,
-  name = 'Master',
+  name = 'Master'
 ): MixerMasterChannel => ({
   id,
   name,
@@ -101,9 +101,7 @@ export const createMixerMasterChannel = (
   inserts: [],
 })
 
-export const createMixerState = (
-  masterChannelId: MixerChannelId,
-): MixerState => ({
+export const createMixerState = (masterChannelId: MixerChannelId): MixerState => ({
   trackChannels: [],
   masterChannel: createMixerMasterChannel(masterChannelId),
 })

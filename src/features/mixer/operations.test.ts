@@ -1,0 +1,143 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createMixerInsertSlot,
+  createMixerSend,
+  createMixerState,
+  createMixerTrackChannel,
+  type MixerState,
+} from './types'
+import {
+  createMixerStateFromTracks,
+  setChannelPan,
+  setChannelVolume,
+  setMasterVolume,
+  setSendLevel,
+  toggleChannelArm,
+  toggleChannelMute,
+  toggleChannelSolo,
+  toggleInsertEnabled,
+} from './operations'
+
+const createState = (): MixerState => ({
+  ...createMixerState('master'),
+  trackChannels: [
+    {
+      ...createMixerTrackChannel('track-1', 'track-1', 'Lead', '#99c9ff'),
+      sends: [createMixerSend('send-1', 'master')],
+      inserts: [createMixerInsertSlot('insert-1', 'gain')],
+    },
+    createMixerTrackChannel('track-2', 'track-2', 'Bass', '#acd157'),
+  ],
+  masterChannel: {
+    ...createMixerState('master').masterChannel,
+    inserts: [createMixerInsertSlot('master-insert-1', 'delay')],
+  },
+})
+
+describe('mixer operations', () => {
+  it('creates mixer state from tracks', () => {
+    const state = createMixerStateFromTracks([
+      {
+        id: 'track-1',
+        name: 'Lead',
+        volume: 1,
+        pan: 2,
+        muted: true,
+        solo: true,
+        isArmed: true,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ])
+
+    expect(state.masterChannel.id).toBe('master')
+    expect(state.trackChannels).toHaveLength(1)
+    expect(state.trackChannels[0]).toMatchObject({
+      id: 'track-1',
+      trackId: 'track-1',
+      name: 'Lead',
+      color: '#99c9ff',
+      volumeDb: 0,
+      pan: 1,
+      muted: true,
+      soloed: true,
+      armed: true,
+      inputLevel: 0,
+      outputLevel: 0,
+    })
+  })
+
+  it('sets channel volume immutably and clamps the value', () => {
+    const state = createState()
+    const next = setChannelVolume(state, 'track-1', 12)
+
+    expect(next).not.toBe(state)
+    expect(next.trackChannels[0]).not.toBe(state.trackChannels[0])
+    expect(next.trackChannels[0].volumeDb).toBe(6)
+    expect(state.trackChannels[0].volumeDb).toBe(0)
+
+    expect(setChannelVolume(state, 'track-1', -120).trackChannels[0].volumeDb).toBe(-60)
+  })
+
+  it('sets master volume immutably and clamps the value', () => {
+    const state = createState()
+    const next = setMasterVolume(state, -90)
+
+    expect(next.masterChannel).not.toBe(state.masterChannel)
+    expect(next.masterChannel.volumeDb).toBe(-60)
+    expect(state.masterChannel.volumeDb).toBe(0)
+  })
+
+  it('sets track pan immutably and clamps the value', () => {
+    const state = createState()
+    const next = setChannelPan(state, 'track-1', -2)
+
+    expect(next.trackChannels[0].pan).toBe(-1)
+    expect(state.trackChannels[0].pan).toBe(0)
+  })
+
+  it('toggles channel mute, solo, and arm immutably', () => {
+    const state = createState()
+    const muted = toggleChannelMute(state, 'track-1')
+    const soloed = toggleChannelSolo(state, 'track-1')
+    const armed = toggleChannelArm(state, 'track-1')
+
+    expect(muted.trackChannels[0].muted).toBe(true)
+    expect(soloed.trackChannels[0].soloed).toBe(true)
+    expect(armed.trackChannels[0].armed).toBe(true)
+    expect(state.trackChannels[0].muted).toBe(false)
+    expect(state.trackChannels[0].soloed).toBe(false)
+    expect(state.trackChannels[0].armed).toBe(false)
+  })
+
+  it('toggles master mute through channel mute', () => {
+    const state = createState()
+    const next = toggleChannelMute(state, 'master')
+
+    expect(next.masterChannel.muted).toBe(true)
+    expect(state.masterChannel.muted).toBe(false)
+  })
+
+  it('sets send level immutably and clamps the value', () => {
+    const state = createState()
+    const next = setSendLevel(state, 'track-1', 'send-1', 2)
+
+    expect(next.trackChannels[0].sends[0].level).toBe(1)
+    expect(state.trackChannels[0].sends[0].level).toBe(0)
+
+    expect(setSendLevel(state, 'track-1', 'send-1', -1).trackChannels[0].sends[0].level).toBe(0)
+  })
+
+  it('toggles insert enabled for track and master channels', () => {
+    const state = createState()
+    const trackNext = toggleInsertEnabled(state, 'track-1', 'insert-1')
+    const masterNext = toggleInsertEnabled(state, 'master', 'master-insert-1')
+
+    expect(trackNext.trackChannels[0].inserts[0].enabled).toBe(false)
+    expect(masterNext.masterChannel.inserts[0].enabled).toBe(false)
+    expect(state.trackChannels[0].inserts[0].enabled).toBe(true)
+    expect(state.masterChannel.inserts[0].enabled).toBe(true)
+  })
+})
