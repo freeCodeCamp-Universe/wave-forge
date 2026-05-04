@@ -1,0 +1,106 @@
+import { memo, type Dispatch } from 'react'
+import { setMasterVolume, toggleChannelMute, toggleInsertEnabled } from '../operations'
+import type { MixerInsertSlot, MixerMasterChannel, MixerState } from '../types'
+import { Fader } from './Fader'
+import { LevelMeter } from './LevelMeter'
+
+export interface MasterChannelStripProps {
+  channel: MixerMasterChannel
+  mixerState: MixerState
+  onChangeMixerState: Dispatch<MixerState>
+}
+
+const InsertSlots = ({
+  channelId,
+  inserts,
+  mixerState,
+  onChangeMixerState,
+}: {
+  channelId: string
+  inserts: MixerInsertSlot[]
+  mixerState: MixerState
+  onChangeMixerState: Dispatch<MixerState>
+}) => (
+  <div className="mixer-channel__slots">
+    <div className="mixer-channel__slot-label">Inserts</div>
+    {inserts.length > 0 ? (
+      inserts.map((insert) => (
+        <button
+          className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
+          key={insert.id}
+          onClick={() => onChangeMixerState(toggleInsertEnabled(mixerState, channelId, insert.id))}
+          title={insert.effectType ?? 'Empty insert'}
+          type="button"
+        >
+          {insert.effectType ?? 'Empty'}
+        </button>
+      ))
+    ) : (
+      <div className="mixer-slot mixer-slot--placeholder">Empty</div>
+    )}
+  </div>
+)
+
+export const MasterChannelStrip = memo(
+  ({ channel, mixerState, onChangeMixerState }: MasterChannelStripProps) => (
+    <section className="mixer-channel mixer-channel--master">
+      <div className="mixer-channel__name mixer-channel__name--master">{channel.name}</div>
+
+      <div className="mixer-channel__body">
+        <InsertSlots
+          channelId={channel.id}
+          inserts={channel.inserts}
+          mixerState={mixerState}
+          onChangeMixerState={onChangeMixerState}
+        />
+
+        <div className="mixer-channel__slots">
+          <div className="mixer-channel__slot-label">Sends</div>
+          <div className="mixer-slot mixer-slot--placeholder">Bus</div>
+        </div>
+
+        <div className="mixer-channel__fader-section">
+          <LevelMeter value={channel.outputLevel} />
+          <Fader
+            valueDb={channel.volumeDb}
+            onChange={(volumeDb) => onChangeMixerState(setMasterVolume(mixerState, volumeDb))}
+            className="mixer-volume-slider--master"
+            title={`Master volume: ${channel.volumeDb.toFixed(1)} dB`}
+          />
+        </div>
+
+        <div className="mixer-channel__control mixer-channel__control--disabled">
+          <span className="track-strip__label">Pan</span>
+          <div className="mixer-slot mixer-slot--placeholder">Stereo</div>
+        </div>
+
+        <div className="track-strip__buttons mixer-channel__buttons">
+          <button
+            className="track-btn track-btn--arm"
+            disabled
+            title="Master channel cannot be armed"
+            type="button"
+          >
+            R
+          </button>
+          <button
+            className={`track-btn track-btn--mute${channel.muted ? ' track-btn--active' : ''}`}
+            onClick={() => onChangeMixerState(toggleChannelMute(mixerState, channel.id))}
+            title="Mute"
+            type="button"
+          >
+            M
+          </button>
+          <button
+            className="track-btn track-btn--solo"
+            disabled
+            title="Master channel cannot be soloed"
+            type="button"
+          >
+            S
+          </button>
+        </div>
+      </div>
+    </section>
+  )
+)

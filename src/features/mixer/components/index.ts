@@ -1,1 +1,5 @@
 export { Mixer, type MixerProps } from './Mixer'
+export { ChannelStrip, type ChannelStripProps } from './ChannelStrip'
+export { MasterChannelStrip, type MasterChannelStripProps } from './MasterChannelStrip'
+export { LevelMeter, type LevelMeterProps } from './LevelMeter'
+export { Fader, type FaderProps } from './Fader'
