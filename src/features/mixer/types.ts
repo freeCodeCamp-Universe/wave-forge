@@ -1,0 +1,109 @@
+import type { EffectType } from '../audio/effects/types'
+
+export type MixerChannelId = string
+export type MixerSendId = string
+export type MixerInsertSlotId = string
+
+export interface MixerSend {
+  id: MixerSendId
+  destinationChannelId: MixerChannelId
+  levelDb: number
+  muted: boolean
+}
+
+export interface MixerInsertSlot {
+  id: MixerInsertSlotId
+  effectType: EffectType | null
+  enabled: boolean
+}
+
+export interface MixerTrackChannel {
+  id: MixerChannelId
+  trackId: string
+  name: string
+  color: string
+  volumeDb: number
+  pan: number
+  muted: boolean
+  soloed: boolean
+  armed: boolean
+  inputLevel: number
+  outputLevel: number
+  sends: MixerSend[]
+  inserts: MixerInsertSlot[]
+}
+
+export interface MixerMasterChannel {
+  id: MixerChannelId
+  name: string
+  volumeDb: number
+  muted: boolean
+  outputLevel: number
+  inserts: MixerInsertSlot[]
+}
+
+export type MixerChannel = MixerTrackChannel | MixerMasterChannel
+
+export interface MixerState {
+  trackChannels: MixerTrackChannel[]
+  masterChannel: MixerMasterChannel
+}
+
+export const createMixerSend = (
+  id: MixerSendId,
+  destinationChannelId: MixerChannelId,
+): MixerSend => ({
+  id,
+  destinationChannelId,
+  levelDb: 0,
+  muted: false,
+})
+
+export const createMixerInsertSlot = (
+  id: MixerInsertSlotId,
+  effectType: EffectType | null = null,
+): MixerInsertSlot => ({
+  id,
+  effectType,
+  enabled: true,
+})
+
+export const createMixerTrackChannel = (
+  id: MixerChannelId,
+  trackId: string,
+  name: string,
+  color: string,
+): MixerTrackChannel => ({
+  id,
+  trackId,
+  name,
+  color,
+  volumeDb: 0,
+  pan: 0,
+  muted: false,
+  soloed: false,
+  armed: false,
+  inputLevel: 0,
+  outputLevel: 0,
+  sends: [],
+  inserts: [],
+})
+
+export const createMixerMasterChannel = (
+  id: MixerChannelId,
+  name = 'Master',
+): MixerMasterChannel => ({
+  id,
+  name,
+  volumeDb: 0,
+  muted: false,
+  outputLevel: 0,
+  inserts: [],
+})
+
+export const createMixerState = (
+  masterChannelId: MixerChannelId,
+): MixerState => ({
+  trackChannels: [],
+  masterChannel: createMixerMasterChannel(masterChannelId),
+})
