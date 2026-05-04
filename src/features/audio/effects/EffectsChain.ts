@@ -3,198 +3,203 @@ import { GainEffect, ReverbEffect, DelayEffect } from './index'
 import type { EffectType, EffectInstance } from './types'
 
 export interface TrackEffects {
-  gain: number;
-  eqLow: number;
-  eqMid: number;
-  eqHigh: number;
+  gain: number
+  eqLow: number
+  eqMid: number
+  eqHigh: number
 }
 
 export class EffectsChain {
-  private input: Tone.Gain;
-  private output: Tone.Gain;
-  private effects: Map<string, EffectInstance> = new Map();
-  private eqLow: Tone.Filter;
-  private eqMid: Tone.Filter;
-  private eqHigh: Tone.Filter;
+  private input: Tone.Gain
+  private output: Tone.Gain
+  private effects: Map<string, EffectInstance> = new Map()
+  private eqLow: Tone.Filter
+  private eqMid: Tone.Filter
+  private eqHigh: Tone.Filter
 
   constructor() {
-    this.input = new Tone.Gain(1);
-    this.output = new Tone.Gain(1);
-    this.eqLow = new Tone.Filter(200, 'lowshelf');
-    this.eqMid = new Tone.Filter(1000, 'peaking');
-    this.eqHigh = new Tone.Filter(5000, 'highshelf');
+    this.input = new Tone.Gain(1)
+    this.output = new Tone.Gain(1)
+    this.eqLow = new Tone.Filter(200, 'lowshelf')
+    this.eqMid = new Tone.Filter(1000, 'peaking')
+    this.eqHigh = new Tone.Filter(5000, 'highshelf')
 
     // Base routing: input -> eqLow -> eqMid -> eqHigh -> output
-    this.input.connect(this.eqLow);
-    this.eqLow.connect(this.eqMid);
-    this.eqMid.connect(this.eqHigh);
-    this.eqHigh.connect(this.output);
+    this.input.connect(this.eqLow)
+    this.eqLow.connect(this.eqMid)
+    this.eqMid.connect(this.eqHigh)
+    this.eqHigh.connect(this.output)
   }
 
   get inputNode(): Tone.Gain {
-    return this.input;
+    return this.input
   }
 
   connect(destination: Tone.ToneAudioNode): void {
-    this.output.connect(destination);
+    this.output.connect(destination)
   }
 
   disconnect(): void {
-    this.output.disconnect();
+    this.output.disconnect()
   }
 
   get length(): number {
-    return this.effects.size;
+    return this.effects.size
   }
 
   getEffects(): EffectInstance[] {
-    return Array.from(this.effects.values());
+    return Array.from(this.effects.values())
   }
 
   getEffect(id: string): EffectInstance | undefined {
-    return this.effects.get(id);
+    return this.effects.get(id)
   }
 
   addEffect(type: EffectType, params?: Record<string, unknown>): EffectInstance {
-    let effect: EffectInstance;
+    let effect: EffectInstance
 
     switch (type) {
       case 'gain':
-        effect = new GainEffect(params as { gain?: number });
-        break;
+        effect = new GainEffect(params as { gain?: number })
+        break
       case 'reverb':
-        effect = new ReverbEffect(params as { decay?: number; wet?: number });
-        break;
+        effect = new ReverbEffect(params as { decay?: number; wet?: number })
+        break
       case 'delay':
-        effect = new DelayEffect(params as { delayTime?: number; wet?: number; feedback?: number });
-        break;
+        effect = new DelayEffect(params as { delayTime?: number; wet?: number; feedback?: number })
+        break
       default:
-        throw new Error(`Unknown effect type: ${type}`);
+        throw new Error(`Unknown effect type: ${type}`)
     }
 
     // Insert effect between eqHigh and output
-    this.eqHigh.disconnect();
-    this.eqHigh.connect(effect.node);
-    effect.connect(this.output);
+    this.eqHigh.disconnect()
+    this.eqHigh.connect(effect.node)
+    effect.connect(this.output)
 
-    this.effects.set(effect.id, effect);
-    return effect;
+    this.effects.set(effect.id, effect)
+    return effect
   }
 
   removeEffect(id: string): boolean {
-    const effect = this.effects.get(id);
-    if (!effect) return false;
+    const effect = this.effects.get(id)
+    if (!effect) return false
 
     // Remove effect from chain
-    this.eqHigh.disconnect();
-    effect.disconnect();
+    this.eqHigh.disconnect()
+    effect.disconnect()
 
     // Reconnect eqHigh to output or next effect
-    const effects = this.getEffects();
-    const idx = effects.findIndex(e => e.id === id);
+    const effects = this.getEffects()
+    const idx = effects.findIndex((e) => e.id === id)
 
     if (idx === 0) {
       // This was the first effect, connect eqHigh to next or output
       if (effects.length > 1) {
-        this.eqHigh.connect(effects[1].node);
+        this.eqHigh.connect(effects[1].node)
       } else {
-        this.eqHigh.connect(this.output);
+        this.eqHigh.connect(this.output)
       }
     }
 
-    effect.dispose();
-    this.effects.delete(id);
-    return true;
+    effect.dispose()
+    this.effects.delete(id)
+    return true
   }
 
   reorderEffects(fromIndex: number, toIndex: number): void {
-    const effects = this.getEffects();
+    const effects = this.getEffects()
     if (fromIndex < 0 || fromIndex >= effects.length || toIndex < 0 || toIndex >= effects.length) {
-      return;
+      return
     }
 
-    const [moved] = effects.splice(fromIndex, 1);
-    effects.splice(toIndex, 0, moved);
+    const [moved] = effects.splice(fromIndex, 1)
+    effects.splice(toIndex, 0, moved)
+
+    this.effects = new Map(effects.map((effect) => [effect.id, effect]))
 
     // Reconnect all effects in new order
-    this.reconnectEffects(effects);
+    this.reconnectEffects(effects)
   }
 
   clear(): void {
     for (const effect of this.effects.values()) {
-      effect.dispose();
+      effect.dispose()
     }
-    this.effects.clear();
+    this.effects.clear()
 
     // Reconnect eqHigh to output
-    this.eqHigh.disconnect();
-    this.eqHigh.connect(this.output);
+    this.eqHigh.disconnect()
+    this.eqHigh.connect(this.output)
   }
 
   setGain(value: number): void {
     // This is the overall gain, not an effect
-    this.output.gain.rampTo(value, 0.05);
+    this.output.gain.rampTo(value, 0.05)
   }
 
   setEqLow(value: number): void {
     // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqLow', { value })
-    this.eqLow.gain.value = value;
+    this.eqLow.gain.value = value
   }
 
   setEqMid(value: number): void {
     // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqMid', { value })
-    this.eqMid.gain.value = value;
+    this.eqMid.gain.value = value
   }
 
   setEqHigh(value: number): void {
     // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqHigh', { value })
-    this.eqHigh.gain.value = value;
+    this.eqHigh.gain.value = value
   }
 
   serialize(): Array<Record<string, unknown>> {
-    return this.getEffects().map(e => {
+    return this.getEffects().map((e) => {
       // Each effect has a toJSON method that returns its config
       if ('toJSON' in e) {
-        return (e as { toJSON(): Record<string, unknown> }).toJSON();
+        return {
+          type: e.type,
+          ...(e as { toJSON(): Record<string, unknown> }).toJSON(),
+        }
       }
-      return { type: e.type, id: e.id };
-    });
+      return { type: e.type, id: e.id }
+    })
   }
 
   static deserialize(data: Array<Record<string, unknown>>): EffectsChain {
-    const chain = new EffectsChain();
+    const chain = new EffectsChain()
     for (const item of data) {
-      const type = item.type as EffectType;
-      chain.addEffect(type, item);
+      const type = item.type as EffectType
+      chain.addEffect(type, item)
     }
-    return chain;
+    return chain
   }
 
   private reconnectEffects(effects: EffectInstance[]): void {
     // Disconnect everything
-    this.eqHigh.disconnect();
+    this.eqHigh.disconnect()
     for (const effect of effects) {
-      effect.disconnect();
+      effect.disconnect()
     }
 
     // Reconnect in order: eqHigh -> effect[0] -> effect[1] -> ... -> output
-    let prevNode: Tone.ToneAudioNode = this.eqHigh;
+    let prevNode: Tone.ToneAudioNode = this.eqHigh
     for (const effect of effects) {
-      prevNode.connect(effect.node);
-      prevNode = effect.node;
+      prevNode.connect(effect.node)
+      prevNode = effect.node
     }
-    prevNode.connect(this.output);
+    prevNode.connect(this.output)
   }
 
   dispose(): void {
-    this.clear();
-    this.input.dispose();
-    this.output.dispose();
-    this.eqLow.dispose();
-    this.eqMid.dispose();
-    this.eqHigh.dispose();
+    this.clear()
+    this.input.dispose()
+    this.output.dispose()
+    this.eqLow.dispose()
+    this.eqMid.dispose()
+    this.eqHigh.dispose()
   }
 }

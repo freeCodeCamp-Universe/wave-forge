@@ -48,7 +48,16 @@ const mockPolySynth = vi.fn(() => ({
 }))
 const mockGain = vi.fn((value = 1) => ({
   value,
-  gain: { value },
+  gain: { value, rampTo: vi.fn() },
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+const mockFilter = vi.fn((frequency = 350, type = 'lowpass') => ({
+  frequency: { value: frequency },
+  type,
+  gain: { value: 0 },
+  Q: { value: 1 },
   dispose: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
@@ -103,6 +112,7 @@ vi.mock('tone', () => {
       PolySynth: mockPolySynth,
       Player: mockPlayer,
       Gain: mockGain,
+      Filter: mockFilter,
       Reverb: mockReverb,
       FeedbackDelay: mockFeedbackDelay,
       CrossFade: mockCrossFade,
@@ -119,6 +129,7 @@ vi.mock('tone', () => {
     PolySynth: mockPolySynth,
     Player: mockPlayer,
     Gain: mockGain,
+    Filter: mockFilter,
     Reverb: mockReverb,
     FeedbackDelay: mockFeedbackDelay,
     CrossFade: mockCrossFade,
