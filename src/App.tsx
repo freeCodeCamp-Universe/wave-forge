@@ -5,6 +5,7 @@ import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
 import { TopBar, AppHeader, TimelineContainer, MasterStrip, TrackList, type TrackListItem } from './features/ui/components'
 import TrackInspector from './features/ui/components/TrackInspector'
+import PianoRoll from './features/ui/components/PianoRoll'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
@@ -31,6 +32,7 @@ function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState<'arrangement' | 'piano'>('arrangement')
 
   const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume, updateTrackPan, engine, seekToSeconds } = useTransport(
     {
@@ -421,62 +423,80 @@ function App() {
               </span>
               <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
             </div>
-          )}
-          <div className="daw-ruler">
-            <span className="ruler-label">1</span>
-            <span className="ruler-label">2</span>
-            <span className="ruler-label">3</span>
-            <span className="ruler-label">4</span>
-          </div>
-           <div className="daw-workspace">
-             <TrackList
-               tracks={trackListItems}
-               levels={trackLevels}
-               selectedTrackId={selectedTrackId}
-               onSelectTrack={setSelectedTrackId}
-               onToggleMute={handleToggleMute}
-               onToggleSolo={handleToggleSolo}
-               onToggleArm={handleToggleArm}
-               onVolumeChange={handleVolumeChange}
-               onPanChange={handlePanChange}
-               onEqLowChange={handleEqLowChange}
-               onEqMidChange={handleEqMidChange}
-               onEqHighChange={handleEqHighChange}
-             />
-             <MasterStrip
-               level={masterLevel}
-               volume={masterVolume}
-               onVolumeChange={handleMasterVolumeChange}
-             />
-             <TimelineContainer
-               timeline={timeline}
-               onTimelineChange={setTimeline}
-               playheadSeconds={currentTime}
-               onSeek={handleSeek}
-               onVolumeChange={handleVolumeChange}
-             />
-             <div className="daw-workspace__inspector">
-               {selectedTrackId ? (
-                 (() => {
-                   const track = timeline.tracks.find(t => t.id === selectedTrackId)
-                   if (!track) return null
-                   return (
-                     <TrackInspector
-                       track={{
-                         id: track.id,
-                         name: track.name,
-                         devices: [],
-                       }}
-                     />
-                   )
-                 })()
-               ) : (
-                 <div className="track-inspector__placeholder">
-                   No track selected
-                 </div>
-               )}
-             </div>
+           )}
+           <div className="workspace-tabs">
+             <button
+               className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
+               onClick={() => setActiveTab('arrangement')}
+             >
+               Timeline
+             </button>
+             <button
+               className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
+               onClick={() => setActiveTab('piano')}
+             >
+               Piano Roll
+             </button>
            </div>
+           <div className="daw-ruler">
+             <span className="ruler-label">1</span>
+             <span className="ruler-label">2</span>
+             <span className="ruler-label">3</span>
+             <span className="ruler-label">4</span>
+           </div>
+            <div className="daw-workspace">
+              <TrackList
+                tracks={trackListItems}
+                levels={trackLevels}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={setSelectedTrackId}
+                onToggleMute={handleToggleMute}
+                onToggleSolo={handleToggleSolo}
+                onToggleArm={handleToggleArm}
+                onVolumeChange={handleVolumeChange}
+                onPanChange={handlePanChange}
+                onEqLowChange={handleEqLowChange}
+                onEqMidChange={handleEqMidChange}
+                onEqHighChange={handleEqHighChange}
+              />
+              <MasterStrip
+                level={masterLevel}
+                volume={masterVolume}
+                onVolumeChange={handleMasterVolumeChange}
+              />
+              {activeTab === 'arrangement' ? (
+                <TimelineContainer
+                  timeline={timeline}
+                  onTimelineChange={setTimeline}
+                  playheadSeconds={currentTime}
+                  onSeek={handleSeek}
+                  onVolumeChange={handleVolumeChange}
+                />
+              ) : (
+                <PianoRoll />
+              )}
+              <div className="daw-workspace__inspector">
+                {selectedTrackId ? (
+                  (() => {
+                    const track = timeline.tracks.find(t => t.id === selectedTrackId)
+                    if (!track) return null
+                    return (
+                      <TrackInspector
+                        track={{
+                          id: track.id,
+                          name: track.name,
+                          devices: [],
+                        }}
+                      />
+                    )
+                  })()
+                ) : (
+                  <div className="track-inspector__placeholder">
+                    No track selected
+                  </div>
+                )}
+              </div>
+            </div>
         </div>
       </main>
     </div>

@@ -1234,3 +1234,123 @@
   font-size: 0.6rem;
   color: var(--muted-color);
 }
+
+/* Workspace Tabs */
+.workspace-tabs {
+  display: flex;
+  gap: 0;
+  padding: 0 1rem;
+  background: var(--secondary-background);
+  border-bottom: 1px solid var(--border-color);
+}
+
+.workspace-tab {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--muted-color);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.workspace-tab:hover {
+  color: var(--secondary-color);
+}
+
+.workspace-tab--active {
+  color: var(--primary-color);
+  border-bottom-color: var(--accent-blue, #99c9ff);
+}
+
+/* Piano Roll */
+.piano-roll {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  overflow: hidden;
+  background: var(--primary-background, #0a0a23);
+}
+
+.piano-roll__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 1rem;
+  background: var(--secondary-background, #1b1b32);
+  border-bottom: 1px solid var(--border-color, #3b3b4f);
+}
+
+.piano-roll__title {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--primary-color);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.piano-roll__info {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--muted-color);
+}
+
+.piano-roll__container {
+  flex: 1;
+  overflow: auto;
+  position: relative;
+}
+
+.piano-roll__grid {
+  position: relative;
+  min-height: 100%;
+  background: var(--primary-background, #0a0a23);
+}
+
+.piano-roll__pitch-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-bottom: 1px solid rgba(59, 59, 79, 0.3);
+  display: flex;
+  align-items: center;
+}
+
+.piano-roll__pitch-row--black {
+  background: rgba(27, 27, 50, 0.3);
+}
+
+.piano-roll__pitch-label {
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  color: var(--muted-color);
+  padding: 0 0.5rem;
+  width: 50px;
+  flex-shrink: 0;
+}
+
+.piano-roll__beat-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(59, 59, 79, 0.3);
+}
+
+.piano-roll__note {
+  position: absolute;
+  background: var(--accent-blue, #99c9ff);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 2px;
+  cursor: pointer;
+  transition: background 0.1s ease;
+  z-index: 1;
+}
+
+.piano-roll__note:hover {
+  background: rgba(153, 201, 255, 0.8);
+}
