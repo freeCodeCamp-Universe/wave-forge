@@ -25,6 +25,8 @@ export interface TrackListItem {
 export interface TrackListProps {
   tracks: TrackListItem[]
   levels?: Record<string, number>
+  selectedTrackId?: string | null
+  onSelectTrack?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleArm?: (trackId: string) => void
@@ -35,7 +37,7 @@ export interface TrackListProps {
   onEqHighChange?: (trackId: string, value: number) => void
 }
 
-export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange, onEqLowChange, onEqMidChange, onEqHighChange }: TrackListProps) => {
+export const TrackList = memo(({ tracks, levels = {}, selectedTrackId, onSelectTrack, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange, onEqLowChange, onEqMidChange, onEqHighChange }: TrackListProps) => {
   const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const volume = parseFloat(e.target.value)
     onVolumeChange?.(trackId, volume)
@@ -67,7 +69,14 @@ export const TrackList = memo(({ tracks, levels = {}, onToggleMute, onToggleSolo
   return (
     <div className="daw-tracks-panel">
       {tracks.map((track, index) => (
-        <div className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}`} key={track.id}>
+        <div
+          className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
+          key={track.id}
+          onClick={() => onSelectTrack?.(track.id)}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelectTrack?.(track.id) }}
+        >
           <div className="track-strip__name">
             <div
               className="track-strip__color-bar"
