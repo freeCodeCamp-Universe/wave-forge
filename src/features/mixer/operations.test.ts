@@ -8,8 +8,10 @@ import {
 } from './types'
 import {
   createMixerStateFromTracks,
+  removeInsertEffect,
   setChannelPan,
   setChannelVolume,
+  setInsertEffect,
   setMasterVolume,
   setSendLevel,
   toggleChannelArm,
@@ -53,6 +55,7 @@ describe('mixer operations', () => {
     ])
 
     expect(state.masterChannel.id).toBe('master')
+    expect(state.masterChannel.inserts).toHaveLength(3)
     expect(state.trackChannels).toHaveLength(1)
     expect(state.trackChannels[0]).toMatchObject({
       id: 'track-1',
@@ -67,6 +70,7 @@ describe('mixer operations', () => {
       inputLevel: 0,
       outputLevel: 0,
     })
+    expect(state.trackChannels[0].inserts).toHaveLength(3)
   })
 
   it('sets channel volume immutably and clamps the value', () => {
@@ -139,5 +143,38 @@ describe('mixer operations', () => {
     expect(masterNext.masterChannel.inserts[0].enabled).toBe(false)
     expect(state.trackChannels[0].inserts[0].enabled).toBe(true)
     expect(state.masterChannel.inserts[0].enabled).toBe(true)
+  })
+
+  it('sets and removes insert effects for track and master channels', () => {
+    const state = createMixerStateFromTracks([
+      {
+        id: 'track-1',
+        name: 'Lead',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ])
+
+    const withTrackInsert = setInsertEffect(state, 'track-1', 'track-1-insert-1', 'reverb')
+    const withMasterInsert = setInsertEffect(withTrackInsert, 'master', 'master-insert-1', 'delay')
+    const removed = removeInsertEffect(withMasterInsert, 'track-1', 'track-1-insert-1')
+
+    expect(withTrackInsert.trackChannels[0].inserts[0]).toMatchObject({
+      effectType: 'reverb',
+      enabled: true,
+    })
+    expect(withMasterInsert.masterChannel.inserts[0].effectType).toBe('delay')
+    expect(removed.trackChannels[0].inserts[0]).toMatchObject({
+      effectType: null,
+      enabled: true,
+    })
+    expect(state.trackChannels[0].inserts[0].effectType).toBeNull()
   })
 })

@@ -15,13 +15,17 @@ import TrackInspector from './features/ui/components/TrackInspector'
 import PianoRoll from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
+  removeInsertEffect,
   setChannelPan,
   setChannelVolume,
+  setInsertEffect,
   setMasterVolume as setMixerMasterVolume,
   toggleChannelArm,
   toggleChannelMute,
   toggleChannelSolo,
+  toggleInsertEnabled,
 } from './features/mixer/operations'
+import type { EffectType } from './features/audio/effects/types'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
@@ -431,6 +435,44 @@ function App() {
     [updateTrackPan]
   )
 
+  const handleToggleInsertEnabled = useCallback((trackId: string, insertId: string) => {
+    setMixerState((current) => {
+      const channel = current.trackChannels.find((item) => item.trackId === trackId)
+      return channel ? toggleInsertEnabled(current, channel.id, insertId) : current
+    })
+  }, [])
+
+  const handleAddInsertEffect = useCallback(
+    (trackId: string, insertId: string, effectType: EffectType) => {
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? setInsertEffect(current, channel.id, insertId, effectType) : current
+      })
+    },
+    []
+  )
+
+  const handleRemoveInsertEffect = useCallback((trackId: string, insertId: string) => {
+    setMixerState((current) => {
+      const channel = current.trackChannels.find((item) => item.trackId === trackId)
+      return channel ? removeInsertEffect(current, channel.id, insertId) : current
+    })
+  }, [])
+
+  const handleToggleMasterInsertEnabled = useCallback((insertId: string) => {
+    setMixerState((current) => toggleInsertEnabled(current, current.masterChannel.id, insertId))
+  }, [])
+
+  const handleAddMasterInsertEffect = useCallback((insertId: string, effectType: EffectType) => {
+    setMixerState((current) =>
+      setInsertEffect(current, current.masterChannel.id, insertId, effectType)
+    )
+  }, [])
+
+  const handleRemoveMasterInsertEffect = useCallback((insertId: string) => {
+    setMixerState((current) => removeInsertEffect(current, current.masterChannel.id, insertId))
+  }, [])
+
   const handleEqLowChange = useCallback(
     (trackId: string, value: number) => {
       // eslint-disable-next-line no-console
@@ -634,11 +676,18 @@ function App() {
                   onEqLowChange={handleEqLowChange}
                   onEqMidChange={handleEqMidChange}
                   onEqHighChange={handleEqHighChange}
+                  onToggleInsertEnabled={handleToggleInsertEnabled}
+                  onAddInsertEffect={handleAddInsertEffect}
+                  onRemoveInsertEffect={handleRemoveInsertEffect}
                 />
                 <MasterStrip
                   level={mixerState.masterChannel.outputLevel}
                   volume={masterVolume}
+                  inserts={mixerState.masterChannel.inserts}
                   onVolumeChange={handleMasterVolumeChange}
+                  onToggleInsertEnabled={handleToggleMasterInsertEnabled}
+                  onAddInsertEffect={handleAddMasterInsertEffect}
+                  onRemoveInsertEffect={handleRemoveMasterInsertEffect}
                 />
                 <div className="daw-workspace__inspector">
                   {selectedTrackId ? (

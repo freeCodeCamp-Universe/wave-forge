@@ -10,6 +10,7 @@ import {
 } from '../../timeline/types'
 import { createMixerStateFromTracks } from '../../mixer/operations'
 import {
+  setInsertEffect,
   setChannelPan,
   setChannelVolume,
   setMasterVolume,
@@ -95,6 +96,49 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
 
     expect(vi.mocked(Tone.Player)).toHaveBeenCalledTimes(1)
     expect(engine.getActiveTrackNames(timeline)).toEqual(['Track 2'])
+
+    engine.dispose()
+  })
+
+  it('syncs enabled mixer inserts into effects chains in slot order', () => {
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'gain')
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'delay')
+    mixerState = toggleChannelMute(mixerState, 'track-2')
+    mixerState = toggleChannelSolo(mixerState, 'track-2')
+
+    const disabledInsert = mixerState.trackChannels[0].inserts[1].id
+    mixerState = {
+      ...mixerState,
+      trackChannels: mixerState.trackChannels.map((channel) =>
+        channel.id === 'track-1'
+          ? {
+              ...channel,
+              inserts: channel.inserts.map((insert) =>
+                insert.id === disabledInsert ? { ...insert, enabled: false } : insert
+              ),
+            }
+          : channel
+      ),
+    }
+    mixerState = setInsertEffect(mixerState, 'master', 'master-insert-1', 'reverb')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    expect(
+      engine
+        .getTrackChain('track-1')
+        ?.effectsChain.getEffects()
+        .map((effect) => effect.type)
+    ).toEqual(['gain'])
+    expect(
+      engine
+        .getMasterEffectsChain()
+        ?.getEffects()
+        .map((effect) => effect.type)
+    ).toEqual(['reverb'])
 
     engine.dispose()
   })

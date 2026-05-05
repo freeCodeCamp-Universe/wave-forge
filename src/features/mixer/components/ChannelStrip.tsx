@@ -1,7 +1,9 @@
 import { memo, type ChangeEvent, type CSSProperties, type Dispatch } from 'react'
 import {
+  removeInsertEffect,
   setChannelPan,
   setChannelVolume,
+  setInsertEffect,
   setSendLevel,
   toggleChannelArm,
   toggleChannelMute,
@@ -9,6 +11,7 @@ import {
   toggleInsertEnabled,
 } from '../operations'
 import type { MixerInsertSlot, MixerState, MixerTrackChannel } from '../types'
+import type { EffectType } from '../../audio/effects/types'
 import { Fader } from './Fader'
 import { LevelMeter } from './LevelMeter'
 
@@ -27,6 +30,12 @@ const formatPan = (pan: number) => {
   return `${Math.abs(Math.round(pan * 100))}% ${side}`
 }
 
+const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
+  { value: 'gain', label: 'GainEffect' },
+  { value: 'delay', label: 'DelayEffect' },
+  { value: 'reverb', label: 'ReverbEffect' },
+]
+
 const InsertSlots = ({
   channelId,
   inserts,
@@ -42,15 +51,51 @@ const InsertSlots = ({
     <div className="mixer-channel__slot-label">Inserts</div>
     {inserts.length > 0 ? (
       inserts.map((insert) => (
-        <button
-          className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
-          key={insert.id}
-          onClick={() => onChangeMixerState(toggleInsertEnabled(mixerState, channelId, insert.id))}
-          title={insert.effectType ?? 'Empty insert'}
-          type="button"
-        >
-          {insert.effectType ?? 'Empty'}
-        </button>
+        <div className="mixer-slot-row" key={insert.id}>
+          {insert.effectType ? (
+            <>
+              <button
+                className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
+                onClick={() =>
+                  onChangeMixerState(toggleInsertEnabled(mixerState, channelId, insert.id))
+                }
+                title={insert.effectType}
+                type="button"
+              >
+                {insert.effectType}
+              </button>
+              <button
+                className="mixer-slot-remove"
+                onClick={() =>
+                  onChangeMixerState(removeInsertEffect(mixerState, channelId, insert.id))
+                }
+                title="Remove insert"
+                type="button"
+              >
+                x
+              </button>
+            </>
+          ) : (
+            <select
+              className="mixer-slot mixer-slot--placeholder"
+              value=""
+              title="Add insert"
+              onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+                const effectType = event.target.value as EffectType
+                if (effectType) {
+                  onChangeMixerState(setInsertEffect(mixerState, channelId, insert.id, effectType))
+                }
+              }}
+            >
+              <option value="">Empty</option>
+              {INSERT_EFFECT_OPTIONS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </div>
       ))
     ) : (
       <div className="mixer-slot mixer-slot--placeholder">Empty</div>

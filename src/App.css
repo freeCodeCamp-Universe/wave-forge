@@ -659,13 +659,36 @@
   white-space: nowrap;
 }
 
+.mixer-slot-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 24px;
+  gap: 4px;
+}
+
+.mixer-slot-row select {
+  grid-column: 1 / -1;
+}
+
 button.mixer-slot {
   cursor: pointer;
 }
 
-.mixer-slot + .mixer-slot,
+.mixer-slot-row + .mixer-slot-row,
 .mixer-send + .mixer-send {
   margin-top: 4px;
+}
+
+.mixer-slot-remove {
+  min-width: 24px;
+  min-height: 24px;
+  border: 1px solid rgba(255, 173, 173, 0.4);
+  border-radius: 4px;
+  background: rgba(10, 10, 35, 0.65);
+  color: var(--accent-red, #ffadad);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
 }
 
 .mixer-slot--active {
@@ -696,6 +719,10 @@ button.mixer-slot {
 
 .track-strip__slots {
   margin: 0 10px;
+}
+
+.master-strip__slots {
+  width: 100%;
 }
 
 .track-strip__slots .mixer-send {

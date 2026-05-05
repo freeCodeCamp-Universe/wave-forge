@@ -22,6 +22,7 @@ export class ReverbEffect implements Effect<ReverbEffectParams> {
 
   private _params: ReverbEffectParams
   private _wetNode: Tone.CrossFade
+  private _inputNode: Tone.ToneAudioNode
   private _initialized = false
 
   constructor(config: ReverbEffectConfig = {}) {
@@ -32,14 +33,22 @@ export class ReverbEffect implements Effect<ReverbEffectParams> {
       preDelay: config.preDelay,
     }
     this._wetNode = new Tone.CrossFade(this._params.wet)
+    this._inputNode = new Tone.Gain()
     this.node = new Tone.Reverb({
       decay: this._params.decay,
       preDelay: this._params.preDelay,
     })
+    this._inputNode.connect(this.node)
+    this.node.connect(this._wetNode.a)
+    this._inputNode.connect(this._wetNode.b)
   }
 
   get params(): ReverbEffectParams {
     return { ...this._params }
+  }
+
+  get inputNode(): Tone.ToneAudioNode {
+    return this._inputNode
   }
 
   async initialize(): Promise<void> {
@@ -70,6 +79,7 @@ export class ReverbEffect implements Effect<ReverbEffectParams> {
 
   dispose(): void {
     this._wetNode.dispose()
+    this._inputNode.dispose()
     this.node.dispose()
   }
 

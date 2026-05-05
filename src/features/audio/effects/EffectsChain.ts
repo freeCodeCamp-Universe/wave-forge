@@ -72,12 +72,8 @@ export class EffectsChain {
         throw new Error(`Unknown effect type: ${type}`)
     }
 
-    // Insert effect between eqHigh and output
-    this.eqHigh.disconnect()
-    this.eqHigh.connect(effect.node)
-    effect.connect(this.output)
-
     this.effects.set(effect.id, effect)
+    this.reconnectEffects(this.getEffects())
     return effect
   }
 
@@ -85,25 +81,9 @@ export class EffectsChain {
     const effect = this.effects.get(id)
     if (!effect) return false
 
-    // Remove effect from chain
-    this.eqHigh.disconnect()
-    effect.disconnect()
-
-    // Reconnect eqHigh to output or next effect
-    const effects = this.getEffects()
-    const idx = effects.findIndex((e) => e.id === id)
-
-    if (idx === 0) {
-      // This was the first effect, connect eqHigh to next or output
-      if (effects.length > 1) {
-        this.eqHigh.connect(effects[1].node)
-      } else {
-        this.eqHigh.connect(this.output)
-      }
-    }
-
-    effect.dispose()
     this.effects.delete(id)
+    this.reconnectEffects(this.getEffects())
+    effect.dispose()
     return true
   }
 
@@ -185,13 +165,27 @@ export class EffectsChain {
       effect.disconnect()
     }
 
-    // Reconnect in order: eqHigh -> effect[0] -> effect[1] -> ... -> output
-    let prevNode: Tone.ToneAudioNode = this.eqHigh
+    // Reconnect in order: eqHigh -> enabled inserts -> output
+    let prevNode: Tone.ToneAudioNode | EffectInstance = this.eqHigh
     for (const effect of effects) {
-      prevNode.connect(effect.node)
-      prevNode = effect.node
+      const inputNode = this.getEffectInputNode(effect)
+      if ('type' in prevNode) {
+        prevNode.connect(inputNode)
+      } else {
+        prevNode.connect(inputNode)
+      }
+      prevNode = effect
     }
-    prevNode.connect(this.output)
+
+    if ('type' in prevNode) {
+      prevNode.connect(this.output)
+    } else {
+      prevNode.connect(this.output)
+    }
+  }
+
+  private getEffectInputNode(effect: EffectInstance): Tone.ToneAudioNode {
+    return 'inputNode' in effect ? (effect.inputNode as Tone.ToneAudioNode) : effect.node
   }
 
   dispose(): void {

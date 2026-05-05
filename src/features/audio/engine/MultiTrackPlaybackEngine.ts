@@ -3,7 +3,7 @@ import type { TimelineState, Track } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 import { beatsToSeconds } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
-import type { MixerState, MixerTrackChannel } from '../../mixer/types'
+import type { MixerInsertSlot, MixerState, MixerTrackChannel } from '../../mixer/types'
 
 export interface TrackSignalChain {
   gain: Tone.Gain
@@ -19,15 +19,21 @@ export class MultiTrackPlaybackEngine {
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
   private masterAnalyser: Tone.Analyser | null = null
+  private masterEffectsChain: EffectsChain | null = null
   private mixerState: MixerState | null = null
+  private insertSignatures: Map<string, string> = new Map()
 
   initializeTracks(tracks: Track[], mixerState?: MixerState): void {
     this.disposeTrackChains()
+    this.disposeMasterBus()
     this.mixerState = mixerState ?? null
 
     // Create master bus
     this.masterGain = new Tone.Gain(this.getMasterGainValue())
     this.masterAnalyser = new Tone.Analyser('waveform', 256)
+    this.masterEffectsChain = new EffectsChain()
+    this.syncMasterInserts()
+    this.masterEffectsChain.connect(this.masterGain)
     this.masterGain.connect(this.masterAnalyser)
     this.masterAnalyser.toDestination()
 
@@ -42,11 +48,12 @@ export class MultiTrackPlaybackEngine {
       effectsChain.setEqLow(track.eqLow)
       effectsChain.setEqMid(track.eqMid)
       effectsChain.setEqHigh(track.eqHigh)
+      this.syncTrackInserts(track.id, effectsChain)
 
       gain.connect(effectsChain.inputNode)
       effectsChain.connect(analyser)
       analyser.connect(panner)
-      panner.connect(this.masterGain!)
+      panner.connect(this.masterEffectsChain.inputNode)
 
       this.trackChains.set(track.id, {
         gain,
@@ -68,6 +75,7 @@ export class MultiTrackPlaybackEngine {
     chain.effectsChain.setEqLow(track.eqLow)
     chain.effectsChain.setEqMid(track.eqMid)
     chain.effectsChain.setEqHigh(track.eqHigh)
+    this.syncTrackInserts(track.id, chain.effectsChain)
     chain.track = track
   }
 
@@ -97,16 +105,22 @@ export class MultiTrackPlaybackEngine {
     if (this.masterGain) {
       this.masterGain.gain.rampTo(this.getMasterGainValue(), 0.05)
     }
+    this.syncMasterInserts()
 
     for (const [trackId, chain] of this.trackChains) {
       const mixerChannel = this.getMixerChannelForTrack(trackId)
       chain.gain.gain.rampTo(this.getTrackGainValue(chain.track, mixerChannel), 0.05)
       chain.panner.pan.rampTo(mixerChannel?.pan ?? chain.track.pan, 0.05)
+      this.syncTrackInserts(trackId, chain.effectsChain)
     }
   }
 
   getTrackChain(trackId: string): TrackSignalChain | undefined {
     return this.trackChains.get(trackId)
+  }
+
+  getMasterEffectsChain(): EffectsChain | null {
+    return this.masterEffectsChain
   }
 
   async scheduleClips(timeline: TimelineState, mixerState?: MixerState): Promise<void> {
@@ -338,6 +352,42 @@ export class MultiTrackPlaybackEngine {
     return 10 ** (volumeDb / 20)
   }
 
+  private syncTrackInserts(trackId: string, effectsChain: EffectsChain): void {
+    const mixerChannel = this.getMixerChannelForTrack(trackId)
+    this.syncInsertSlots(`track:${trackId}`, effectsChain, mixerChannel?.inserts ?? [])
+  }
+
+  private syncMasterInserts(): void {
+    if (!this.masterEffectsChain) return
+    this.syncInsertSlots(
+      'master',
+      this.masterEffectsChain,
+      this.mixerState?.masterChannel.inserts ?? []
+    )
+  }
+
+  private syncInsertSlots(
+    signatureKey: string,
+    effectsChain: EffectsChain,
+    inserts: MixerInsertSlot[]
+  ): void {
+    const signature = inserts
+      .map((insert) => `${insert.id}:${insert.effectType ?? 'empty'}:${insert.enabled}`)
+      .join('|')
+
+    if (this.insertSignatures.get(signatureKey) === signature) {
+      return
+    }
+
+    effectsChain.clear()
+    for (const insert of inserts) {
+      if (insert.effectType && insert.enabled) {
+        effectsChain.addEffect(insert.effectType, { id: insert.id })
+      }
+    }
+    this.insertSignatures.set(signatureKey, signature)
+  }
+
   private disposePlayers(): void {
     for (const player of this.players.values()) {
       player.stop()
@@ -355,12 +405,10 @@ export class MultiTrackPlaybackEngine {
       chain.effectsChain.dispose()
     }
     this.trackChains.clear()
+    this.insertSignatures.clear()
   }
 
-  dispose(): void {
-    this.stop()
-    this.disposePlayers()
-    this.disposeTrackChains()
+  private disposeMasterBus(): void {
     if (this.masterGain) {
       this.masterGain.dispose()
       this.masterGain = null
@@ -369,5 +417,17 @@ export class MultiTrackPlaybackEngine {
       this.masterAnalyser.dispose()
       this.masterAnalyser = null
     }
+    if (this.masterEffectsChain) {
+      this.masterEffectsChain.dispose()
+      this.masterEffectsChain = null
+    }
+    this.insertSignatures.delete('master')
+  }
+
+  dispose(): void {
+    this.stop()
+    this.disposePlayers()
+    this.disposeTrackChains()
+    this.disposeMasterBus()
   }
 }

@@ -46,6 +46,10 @@ export class DelayEffect implements Effect<DelayEffectParams> {
     return { ...this._params }
   }
 
+  get inputNode(): Tone.ToneAudioNode {
+    return this._inputNode
+  }
+
   setDelayTime(value: number): void {
     const clamped = Math.max(0, Math.min(1, value))
     this._params.delayTime = clamped

@@ -1,6 +1,13 @@
 import { memo, useCallback } from 'react'
 import { TrackMeter } from './TrackMeter'
 import type { MixerInsertSlot, MixerSend } from '../../mixer/types'
+import type { EffectType } from '../../audio/effects/types'
+
+const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
+  { value: 'gain', label: 'GainEffect' },
+  { value: 'delay', label: 'DelayEffect' },
+  { value: 'reverb', label: 'ReverbEffect' },
+]
 
 const TRACK_COLORS = [
   'var(--accent-blue)',
@@ -38,6 +45,9 @@ export interface TrackListProps {
   onEqLowChange?: (trackId: string, value: number) => void
   onEqMidChange?: (trackId: string, value: number) => void
   onEqHighChange?: (trackId: string, value: number) => void
+  onToggleInsertEnabled?: (trackId: string, insertId: string) => void
+  onAddInsertEffect?: (trackId: string, insertId: string, effectType: EffectType) => void
+  onRemoveInsertEffect?: (trackId: string, insertId: string) => void
 }
 
 export const TrackList = memo(
@@ -54,6 +64,9 @@ export const TrackList = memo(
     onEqLowChange,
     onEqMidChange,
     onEqHighChange,
+    onToggleInsertEnabled,
+    onAddInsertEffect,
+    onRemoveInsertEffect,
   }: TrackListProps) => {
     const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const volume = parseFloat(e.target.value)
@@ -116,12 +129,54 @@ export const TrackList = memo(
                 <div className="mixer-channel__slot-label">Inserts</div>
                 {track.inserts && track.inserts.length > 0 ? (
                   track.inserts.map((insert) => (
-                    <div
-                      className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
-                      key={insert.id}
-                      title={insert.effectType ?? 'Empty insert'}
-                    >
-                      {insert.effectType ?? 'Empty'}
+                    <div className="mixer-slot-row" key={insert.id}>
+                      {insert.effectType ? (
+                        <>
+                          <button
+                            className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
+                            title={`${insert.effectType} insert`}
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onToggleInsertEnabled?.(track.id, insert.id)
+                            }}
+                          >
+                            {insert.effectType}
+                          </button>
+                          <button
+                            className="mixer-slot-remove"
+                            title="Remove insert"
+                            type="button"
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onRemoveInsertEffect?.(track.id, insert.id)
+                            }}
+                          >
+                            x
+                          </button>
+                        </>
+                      ) : (
+                        <select
+                          className="mixer-slot mixer-slot--placeholder"
+                          value=""
+                          title="Add insert"
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            event.stopPropagation()
+                            const effectType = event.target.value as EffectType
+                            if (effectType) {
+                              onAddInsertEffect?.(track.id, insert.id, effectType)
+                            }
+                          }}
+                        >
+                          <option value="">Empty</option>
+                          {INSERT_EFFECT_OPTIONS.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      )}
                     </div>
                   ))
                 ) : (

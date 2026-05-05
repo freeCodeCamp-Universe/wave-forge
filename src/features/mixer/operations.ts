@@ -1,5 +1,7 @@
 import type { Track } from '../timeline/types'
+import type { EffectType } from '../audio/effects/types'
 import {
+  createMixerInsertSlots,
   createMixerMasterChannel,
   createMixerTrackChannel,
   type MixerInsertSlot,
@@ -23,6 +25,20 @@ const updateInsertSlots = (inserts: MixerInsertSlot[], insertId: string): MixerI
     insert.id === insertId ? { ...insert, enabled: !insert.enabled } : insert
   )
 
+const setInsertSlotEffect = (
+  inserts: MixerInsertSlot[],
+  insertId: string,
+  effectType: EffectType
+): MixerInsertSlot[] =>
+  inserts.map((insert) =>
+    insert.id === insertId ? { ...insert, effectType, enabled: true } : insert
+  )
+
+const removeInsertSlotEffect = (inserts: MixerInsertSlot[], insertId: string): MixerInsertSlot[] =>
+  inserts.map((insert) =>
+    insert.id === insertId ? { ...insert, effectType: null, enabled: true } : insert
+  )
+
 export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
   trackChannels: tracks.map((track) => ({
     ...createMixerTrackChannel(track.id, track.id, track.name, DEFAULT_TRACK_COLOR),
@@ -30,8 +46,12 @@ export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
     muted: track.muted,
     soloed: track.solo,
     armed: track.isArmed,
+    inserts: createMixerInsertSlots(track.id),
   })),
-  masterChannel: createMixerMasterChannel(MASTER_CHANNEL_ID),
+  masterChannel: {
+    ...createMixerMasterChannel(MASTER_CHANNEL_ID),
+    inserts: createMixerInsertSlots(MASTER_CHANNEL_ID),
+  },
 })
 
 export const setChannelVolume = (
@@ -178,6 +198,63 @@ export const toggleInsertEnabled = (
         ? {
             ...channel,
             inserts: updateInsertSlots(channel.inserts, insertId),
+          }
+        : channel
+    ),
+  }
+}
+
+export const setInsertEffect = (
+  state: MixerState,
+  channelId: string,
+  insertId: string,
+  effectType: EffectType
+): MixerState => {
+  if (state.masterChannel.id === channelId) {
+    return {
+      ...state,
+      masterChannel: {
+        ...state.masterChannel,
+        inserts: setInsertSlotEffect(state.masterChannel.inserts, insertId, effectType),
+      },
+    }
+  }
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) =>
+      channel.id === channelId
+        ? {
+            ...channel,
+            inserts: setInsertSlotEffect(channel.inserts, insertId, effectType),
+          }
+        : channel
+    ),
+  }
+}
+
+export const removeInsertEffect = (
+  state: MixerState,
+  channelId: string,
+  insertId: string
+): MixerState => {
+  if (state.masterChannel.id === channelId) {
+    return {
+      ...state,
+      masterChannel: {
+        ...state.masterChannel,
+        inserts: removeInsertSlotEffect(state.masterChannel.inserts, insertId),
+      },
+    }
+  }
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) =>
+      channel.id === channelId
+        ? {
+            ...channel,
+            inserts: removeInsertSlotEffect(channel.inserts, insertId),
           }
         : channel
     ),

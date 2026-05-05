@@ -3,6 +3,7 @@ import type { EffectType } from '../audio/effects/types'
 export type MixerChannelId = string
 export type MixerSendId = string
 export type MixerInsertSlotId = string
+export const MIXER_INSERT_SLOT_COUNT = 3
 
 export interface MixerSend {
   id: MixerSendId
@@ -67,6 +68,14 @@ export const createMixerInsertSlot = (
   effectType,
   enabled: true,
 })
+
+export const createMixerInsertSlots = (
+  channelId: MixerChannelId,
+  count = MIXER_INSERT_SLOT_COUNT
+): MixerInsertSlot[] =>
+  Array.from({ length: count }, (_, index) =>
+    createMixerInsertSlot(`${channelId}-insert-${index + 1}`)
+  )
 
 export const createMixerTrackChannel = (
   id: MixerChannelId,

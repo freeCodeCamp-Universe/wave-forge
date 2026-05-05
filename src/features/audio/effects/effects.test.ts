@@ -1,11 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import * as Tone from 'tone'
-import {
-  EffectsChain,
-  GainEffect,
-  ReverbEffect,
-  DelayEffect,
-} from './index'
+import { EffectsChain, GainEffect, ReverbEffect, DelayEffect } from './index'
 
 describe('GainEffect', () => {
   let effect: GainEffect
@@ -194,6 +189,14 @@ describe('EffectsChain', () => {
     const effects = chain.getEffects()
     expect(effects[0].id).toBe(delay.id)
     expect(effects[1].id).toBe(gain.id)
+  })
+
+  it('keeps effects in insertion order', () => {
+    const gain = chain.addEffect('gain', { id: 'insert-1' })
+    const delay = chain.addEffect('delay', { id: 'insert-2' })
+    const reverb = chain.addEffect('reverb', { id: 'insert-3' })
+
+    expect(chain.getEffects().map((effect) => effect.id)).toEqual([gain.id, delay.id, reverb.id])
   })
 
   it('clears all effects', () => {
