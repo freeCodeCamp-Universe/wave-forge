@@ -376,6 +376,7 @@ function App() {
       id: track.id,
       name: track.name,
       volume: track.volume,
+      volumeDb: mixerChannel?.volumeDb ?? 0,
       pan: track.pan,
       muted: track.muted,
       solo: track.solo,
@@ -709,7 +710,7 @@ function App() {
             <span className="ruler-label">3</span>
             <span className="ruler-label">4</span>
           </div>
-          <div className="daw-workspace">
+          <div className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer' : ''}`}>
             {activeTab === 'arrangement' ? (
               <TimelineContainer
                 timeline={timeline}
@@ -722,55 +723,60 @@ function App() {
               <PianoRoll />
             ) : (
               <>
-                <TrackList
-                  tracks={trackListItems}
-                  levels={mixerTrackLevels}
-                  selectedTrackId={selectedTrackId}
-                  onSelectTrack={setSelectedTrackId}
-                  onToggleMute={handleToggleMute}
-                  onToggleSolo={handleToggleSolo}
-                  onToggleArm={handleToggleArm}
-                  onVolumeChange={handleVolumeChange}
-                  onPanChange={handlePanChange}
-                  onEqLowChange={handleEqLowChange}
-                  onEqMidChange={handleEqMidChange}
-                  onEqHighChange={handleEqHighChange}
-                  onToggleInsertEnabled={handleToggleInsertEnabled}
-                  onAddInsertEffect={handleAddInsertEffect}
-                  onRemoveInsertEffect={handleRemoveInsertEffect}
-                  onSendLevelChange={handleSendLevelChange}
-                />
-                {mixerState.auxBusChannels.map((auxBus) => (
-                  <MasterStrip
-                    key={auxBus.id}
-                    name={auxBus.name}
-                    level={auxBus.outputLevel}
-                    volume={dbToLinearGain(auxBus.volumeDb)}
-                    muted={auxBus.muted}
-                    inserts={auxBus.inserts}
-                    onVolumeChange={(volume) => handleAuxVolumeChange(auxBus.id, volume)}
-                    onToggleMute={() => handleToggleAuxMute(auxBus.id)}
-                    onToggleInsertEnabled={(insertId) =>
-                      handleToggleAuxInsertEnabled(auxBus.id, insertId)
-                    }
-                    onAddInsertEffect={(insertId, effectType) =>
-                      handleAddAuxInsertEffect(auxBus.id, insertId, effectType)
-                    }
-                    onRemoveInsertEffect={(insertId) =>
-                      handleRemoveAuxInsertEffect(auxBus.id, insertId)
-                    }
+                <div className="mixer-tab-scroll" aria-label="Mixer channels">
+                  <TrackList
+                    tracks={trackListItems}
+                    levels={mixerTrackLevels}
+                    selectedTrackId={selectedTrackId}
+                    onSelectTrack={setSelectedTrackId}
+                    onToggleMute={handleToggleMute}
+                    onToggleSolo={handleToggleSolo}
+                    onToggleArm={handleToggleArm}
+                    onVolumeChange={handleVolumeChange}
+                    onPanChange={handlePanChange}
+                    onEqLowChange={handleEqLowChange}
+                    onEqMidChange={handleEqMidChange}
+                    onEqHighChange={handleEqHighChange}
+                    onToggleInsertEnabled={handleToggleInsertEnabled}
+                    onAddInsertEffect={handleAddInsertEffect}
+                    onRemoveInsertEffect={handleRemoveInsertEffect}
+                    onSendLevelChange={handleSendLevelChange}
                   />
-                ))}
-                <MasterStrip
-                  name={mixerState.masterChannel.name}
-                  level={mixerState.masterChannel.outputLevel}
-                  volume={masterVolume}
-                  inserts={mixerState.masterChannel.inserts}
-                  onVolumeChange={handleMasterVolumeChange}
-                  onToggleInsertEnabled={handleToggleMasterInsertEnabled}
-                  onAddInsertEffect={handleAddMasterInsertEffect}
-                  onRemoveInsertEffect={handleRemoveMasterInsertEffect}
-                />
+                  {mixerState.auxBusChannels.map((auxBus) => (
+                    <MasterStrip
+                      key={auxBus.id}
+                      name={auxBus.name}
+                      level={auxBus.outputLevel}
+                      volume={dbToLinearGain(auxBus.volumeDb)}
+                      volumeDb={auxBus.volumeDb}
+                      muted={auxBus.muted}
+                      inserts={auxBus.inserts}
+                      onVolumeChange={(volume) => handleAuxVolumeChange(auxBus.id, volume)}
+                      onToggleMute={() => handleToggleAuxMute(auxBus.id)}
+                      onToggleInsertEnabled={(insertId) =>
+                        handleToggleAuxInsertEnabled(auxBus.id, insertId)
+                      }
+                      onAddInsertEffect={(insertId, effectType) =>
+                        handleAddAuxInsertEffect(auxBus.id, insertId, effectType)
+                      }
+                      onRemoveInsertEffect={(insertId) =>
+                        handleRemoveAuxInsertEffect(auxBus.id, insertId)
+                      }
+                    />
+                  ))}
+                  <MasterStrip
+                    name={mixerState.masterChannel.name}
+                    level={mixerState.masterChannel.outputLevel}
+                    volume={masterVolume}
+                    volumeDb={mixerState.masterChannel.volumeDb}
+                    inserts={mixerState.masterChannel.inserts}
+                    variant="master"
+                    onVolumeChange={handleMasterVolumeChange}
+                    onToggleInsertEnabled={handleToggleMasterInsertEnabled}
+                    onAddInsertEffect={handleAddMasterInsertEffect}
+                    onRemoveInsertEffect={handleRemoveMasterInsertEffect}
+                  />
+                </div>
                 <div className="daw-workspace__inspector">
                   {selectedTrackId ? (
                     (() => {

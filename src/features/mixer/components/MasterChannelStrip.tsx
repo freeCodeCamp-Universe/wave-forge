@@ -48,6 +48,8 @@ const InsertSlots = ({
                   onChangeMixerState(toggleInsertEnabled(mixerState, channelId, insert.id))
                 }
                 title={insert.effectType}
+                aria-label={`${insert.enabled ? 'Disable' : 'Enable'} ${insert.effectType} insert on channel`}
+                aria-pressed={insert.enabled}
                 type="button"
               >
                 {insert.effectType}
@@ -58,6 +60,7 @@ const InsertSlots = ({
                   onChangeMixerState(removeInsertEffect(mixerState, channelId, insert.id))
                 }
                 title="Remove insert"
+                aria-label={`Remove ${insert.effectType} insert`}
                 type="button"
               >
                 x
@@ -68,6 +71,7 @@ const InsertSlots = ({
               className="mixer-slot mixer-slot--placeholder"
               value=""
               title="Add insert"
+              aria-label="Add insert"
               onChange={(event) => {
                 const effectType = event.target.value as EffectType
                 if (effectType) {
@@ -113,6 +117,7 @@ export const MasterChannelStrip = memo(
           <LevelMeter value={channel.outputLevel} />
           <Fader
             valueDb={channel.volumeDb}
+            ariaLabel={`${channel.name} volume`}
             onChange={(volumeDb) =>
               onChangeMixerState(
                 channel.id === mixerState.masterChannel.id
@@ -135,6 +140,7 @@ export const MasterChannelStrip = memo(
             className="track-btn track-btn--arm"
             disabled
             title="Master channel cannot be armed"
+            aria-label={`${channel.name} cannot be armed`}
             type="button"
           >
             R
@@ -143,6 +149,8 @@ export const MasterChannelStrip = memo(
             className={`track-btn track-btn--mute${channel.muted ? ' track-btn--active' : ''}`}
             onClick={() => onChangeMixerState(toggleChannelMute(mixerState, channel.id))}
             title="Mute"
+            aria-label={`Mute ${channel.name}`}
+            aria-pressed={channel.muted}
             type="button"
           >
             M
@@ -151,6 +159,7 @@ export const MasterChannelStrip = memo(
             className="track-btn track-btn--solo"
             disabled
             title="Master channel cannot be soloed"
+            aria-label={`${channel.name} cannot be soloed`}
             type="button"
           >
             S

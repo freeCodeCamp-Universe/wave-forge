@@ -17,10 +17,13 @@ const TRACK_COLORS = [
   'var(--accent-red)',
 ]
 
+const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
+
 export interface TrackListItem {
   id: string
   name: string
   volume: number
+  volumeDb?: number
   pan: number
   muted: boolean
   solo: boolean
@@ -137,6 +140,8 @@ export const TrackList = memo(
                           <button
                             className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
                             title={`${insert.effectType} insert`}
+                            aria-label={`${insert.enabled ? 'Disable' : 'Enable'} ${insert.effectType} insert on ${track.name}`}
+                            aria-pressed={insert.enabled}
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation()
@@ -148,6 +153,7 @@ export const TrackList = memo(
                           <button
                             className="mixer-slot-remove"
                             title="Remove insert"
+                            aria-label={`Remove ${insert.effectType} insert from ${track.name}`}
                             type="button"
                             onClick={(event) => {
                               event.stopPropagation()
@@ -162,6 +168,7 @@ export const TrackList = memo(
                           className="mixer-slot mixer-slot--placeholder"
                           value=""
                           title="Add insert"
+                          aria-label={`Add insert to ${track.name}`}
                           onClick={(event) => event.stopPropagation()}
                           onChange={(event) => {
                             event.stopPropagation()
@@ -199,6 +206,7 @@ export const TrackList = memo(
                         step="0.01"
                         value={send.level}
                         title={`Send level: ${Math.round(send.level * 100)}%`}
+                        aria-label={`${track.name} send to ${send.destinationChannelId}`}
                         onClick={(event) => event.stopPropagation()}
                         onChange={(event) =>
                           onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
@@ -214,7 +222,7 @@ export const TrackList = memo(
               <div className="track-strip__control">
                 <div className="track-strip__control-header">
                   <label className="track-strip__label">Vol</label>
-                  <span className="track-strip__value">{Math.round(track.volume * 100)}</span>
+                  <span className="track-strip__value">{formatVolumeDb(track.volumeDb ?? 0)}</span>
                 </div>
                 <input
                   type="range"
@@ -223,12 +231,16 @@ export const TrackList = memo(
                   step="0.01"
                   value={track.volume}
                   title={`Volume: ${Math.round(track.volume * 100)}%`}
+                  aria-label={`${track.name} volume`}
                   onChange={handleVolumeChange(track.id)}
                   className="track-volume-slider"
                   style={
                     { '--volume-percent': getVolumePercent(track.volume) } as React.CSSProperties
                   }
                 />
+                <span className="track-strip__value track-strip__value--center">
+                  {formatVolumeDb(track.volumeDb ?? 0)}
+                </span>
               </div>
 
               <div className="track-strip__control">
@@ -240,10 +252,16 @@ export const TrackList = memo(
                   step="0.01"
                   value={track.pan}
                   title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
+                  aria-label={`${track.name} pan`}
                   onChange={handlePanChange(track.id)}
                   className="track-pan-slider"
                   style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
                 />
+                <div className="track-pan-labels" aria-hidden="true">
+                  <span>L</span>
+                  <span>C</span>
+                  <span>R</span>
+                </div>
               </div>
 
               <div className="track-strip__eq">
@@ -258,6 +276,7 @@ export const TrackList = memo(
                       step="0.1"
                       value={track.eqLow}
                       title={`EQ Low: ${track.eqLow}dB`}
+                      aria-label={`${track.name} low EQ`}
                       onChange={handleEqLowChange(track.id)}
                       className="track-eq-slider track-eq-slider--low"
                     />
@@ -271,6 +290,7 @@ export const TrackList = memo(
                       step="0.1"
                       value={track.eqMid}
                       title={`EQ Mid: ${track.eqMid}dB`}
+                      aria-label={`${track.name} mid EQ`}
                       onChange={handleEqMidChange(track.id)}
                       className="track-eq-slider track-eq-slider--mid"
                     />
@@ -284,6 +304,7 @@ export const TrackList = memo(
                       step="0.1"
                       value={track.eqHigh}
                       title={`EQ High: ${track.eqHigh}dB`}
+                      aria-label={`${track.name} high EQ`}
                       onChange={handleEqHighChange(track.id)}
                       className="track-eq-slider track-eq-slider--high"
                     />
@@ -295,6 +316,8 @@ export const TrackList = memo(
                 <button
                   className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
                   title="Arm for Recording"
+                  aria-label={`Arm ${track.name} for recording`}
+                  aria-pressed={track.isArmed}
                   onClick={() => onToggleArm?.(track.id)}
                 >
                   R
@@ -302,6 +325,8 @@ export const TrackList = memo(
                 <button
                   className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
                   title="Mute"
+                  aria-label={`Mute ${track.name}`}
+                  aria-pressed={track.muted}
                   onClick={() => onToggleMute?.(track.id)}
                 >
                   M
@@ -309,6 +334,8 @@ export const TrackList = memo(
                 <button
                   className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
                   title="Solo"
+                  aria-label={`Solo ${track.name}`}
+                  aria-pressed={track.solo}
                   onClick={() => onToggleSolo?.(track.id)}
                 >
                   S

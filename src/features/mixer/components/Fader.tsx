@@ -7,6 +7,7 @@ export interface FaderProps {
   valueDb: number
   onChange: Dispatch<number>
   label?: string
+  ariaLabel?: string
   title?: string
   className?: string
 }
@@ -17,7 +18,7 @@ const volumePercent = (volumeDb: number) =>
 const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 
 export const Fader = memo(
-  ({ valueDb, onChange, label = 'Vol', title, className = '' }: FaderProps) => (
+  ({ valueDb, onChange, label = 'Vol', ariaLabel, title, className = '' }: FaderProps) => (
     <label className="mixer-channel__fader">
       <span className="track-strip__label">{label}</span>
       <input
@@ -30,6 +31,7 @@ export const Fader = memo(
         onChange={(event: ChangeEvent<HTMLInputElement>) =>
           onChange(parseFloat(event.target.value))
         }
+        aria-label={ariaLabel ?? label}
         style={
           {
             '--volume-percent': volumePercent(valueDb),
@@ -37,7 +39,9 @@ export const Fader = memo(
         }
         title={title ?? `Volume: ${formatVolumeDb(valueDb)}`}
       />
-      <span className="track-strip__value">{formatVolumeDb(valueDb)}</span>
+      <span className="track-strip__value mixer-channel__fader-value">
+        {formatVolumeDb(valueDb)}
+      </span>
     </label>
   )
 )

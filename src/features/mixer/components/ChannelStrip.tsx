@@ -60,6 +60,8 @@ const InsertSlots = ({
                   onChangeMixerState(toggleInsertEnabled(mixerState, channelId, insert.id))
                 }
                 title={insert.effectType}
+                aria-label={`${insert.enabled ? 'Disable' : 'Enable'} ${insert.effectType} insert on channel`}
+                aria-pressed={insert.enabled}
                 type="button"
               >
                 {insert.effectType}
@@ -70,6 +72,7 @@ const InsertSlots = ({
                   onChangeMixerState(removeInsertEffect(mixerState, channelId, insert.id))
                 }
                 title="Remove insert"
+                aria-label={`Remove ${insert.effectType} insert`}
                 type="button"
               >
                 x
@@ -80,6 +83,7 @@ const InsertSlots = ({
               className="mixer-slot mixer-slot--placeholder"
               value=""
               title="Add insert"
+              aria-label="Add insert"
               onChange={(event: ChangeEvent<HTMLSelectElement>) => {
                 const effectType = event.target.value as EffectType
                 if (effectType) {
@@ -116,6 +120,7 @@ const SendSlots = ({ channel, mixerState, onChangeMixerState }: ChannelStripProp
             max="1"
             step="0.01"
             value={send.level}
+            aria-label={`${channel.name} send to ${send.destinationChannelId}`}
             onChange={(event: ChangeEvent<HTMLInputElement>) =>
               onChangeMixerState(
                 setSendLevel(mixerState, channel.id, send.id, parseFloat(event.target.value))
@@ -157,6 +162,7 @@ export const ChannelStrip = memo(
           <LevelMeter value={channel.outputLevel} />
           <Fader
             valueDb={channel.volumeDb}
+            ariaLabel={`${channel.name} volume`}
             onChange={(volumeDb) =>
               onChangeMixerState(setChannelVolume(mixerState, channel.id, volumeDb))
             }
@@ -179,7 +185,13 @@ export const ChannelStrip = memo(
             }
             style={{ '--pan-percent': panPercent(channel.pan) } as CSSProperties}
             title={`Pan: ${formatPan(channel.pan)}`}
+            aria-label={`${channel.name} pan`}
           />
+          <div className="track-pan-labels" aria-hidden="true">
+            <span>L</span>
+            <span>C</span>
+            <span>R</span>
+          </div>
         </label>
 
         <div className="track-strip__buttons mixer-channel__buttons">
@@ -187,6 +199,8 @@ export const ChannelStrip = memo(
             className={`track-btn track-btn--arm${channel.armed ? ' track-btn--active' : ''}`}
             onClick={() => onChangeMixerState(toggleChannelArm(mixerState, channel.id))}
             title="Arm for Recording"
+            aria-label={`Arm ${channel.name} for recording`}
+            aria-pressed={channel.armed}
             type="button"
           >
             R
@@ -195,6 +209,8 @@ export const ChannelStrip = memo(
             className={`track-btn track-btn--mute${channel.muted ? ' track-btn--active' : ''}`}
             onClick={() => onChangeMixerState(toggleChannelMute(mixerState, channel.id))}
             title="Mute"
+            aria-label={`Mute ${channel.name}`}
+            aria-pressed={channel.muted}
             type="button"
           >
             M
@@ -203,6 +219,8 @@ export const ChannelStrip = memo(
             className={`track-btn track-btn--solo${channel.soloed ? ' track-btn--active' : ''}`}
             onClick={() => onChangeMixerState(toggleChannelSolo(mixerState, channel.id))}
             title="Solo"
+            aria-label={`Solo ${channel.name}`}
+            aria-pressed={channel.soloed}
             type="button"
           >
             S
