@@ -314,6 +314,10 @@ export class MultiTrackPlaybackEngine {
   }
 
   private getScaledRmsLevel(waveform: Float32Array): number {
+    if (waveform.length === 0) {
+      return 0
+    }
+
     let sum = 0
     for (let i = 0; i < waveform.length; i++) {
       sum += waveform[i] * waveform[i]
@@ -326,12 +330,7 @@ export class MultiTrackPlaybackEngine {
     if (!this.masterAnalyser) return 0
 
     const waveform = this.masterAnalyser.getValue() as Float32Array
-    let sum = 0
-    for (let i = 0; i < waveform.length; i++) {
-      sum += waveform[i] * waveform[i]
-    }
-    const rms = Math.sqrt(sum / waveform.length)
-    return Math.min(1, rms * 3) // Scale for visibility
+    return this.getScaledRmsLevel(waveform)
   }
 
   setMasterVolume(volume: number): void {
@@ -520,6 +519,7 @@ export class MultiTrackPlaybackEngine {
   private disposePlayers(): void {
     for (const player of this.players.values()) {
       player.stop()
+      player.disconnect?.()
       player.dispose()
     }
     this.players.clear()
@@ -529,8 +529,13 @@ export class MultiTrackPlaybackEngine {
   private disposeTrackChains(): void {
     for (const chain of this.trackChains.values()) {
       for (const sendGain of chain.sendGains.values()) {
+        sendGain.disconnect()
         sendGain.dispose()
       }
+      chain.gain.disconnect()
+      chain.analyser.disconnect()
+      chain.panner.disconnect()
+      chain.effectsChain.disconnect()
       chain.gain.dispose()
       chain.analyser.dispose()
       chain.panner.dispose()
@@ -541,6 +546,10 @@ export class MultiTrackPlaybackEngine {
   }
 
   private disposeAuxBusChain(auxBusId: string, chain: AuxBusSignalChain): void {
+    chain.input.disconnect()
+    chain.gain.disconnect()
+    chain.analyser.disconnect()
+    chain.effectsChain.disconnect()
     chain.input.dispose()
     chain.gain.dispose()
     chain.analyser.dispose()
@@ -557,14 +566,17 @@ export class MultiTrackPlaybackEngine {
 
   private disposeMasterBus(): void {
     if (this.masterGain) {
+      this.masterGain.disconnect()
       this.masterGain.dispose()
       this.masterGain = null
     }
     if (this.masterAnalyser) {
+      this.masterAnalyser.disconnect()
       this.masterAnalyser.dispose()
       this.masterAnalyser = null
     }
     if (this.masterEffectsChain) {
+      this.masterEffectsChain.disconnect()
       this.masterEffectsChain.dispose()
       this.masterEffectsChain = null
     }

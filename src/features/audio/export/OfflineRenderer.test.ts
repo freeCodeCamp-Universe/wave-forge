@@ -220,6 +220,46 @@ describe('OfflineRenderer', () => {
     expect(sourceNode.start).toHaveBeenCalledWith(1.5, 0, 0)
   })
 
+  it('preserves timeline volume values that are already linear gain', async () => {
+    const renderer = new OfflineRenderer()
+
+    loadFromBlobMock.mockResolvedValue({ id: 'decoded-buffer' })
+
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 0.5,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig()
+    )
+
+    expect(gainNode.gain.value).toBe(0.5)
+  })
+
   it('does not schedule clips for muted tracks', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()

@@ -168,20 +168,11 @@ export class EffectsChain {
     // Reconnect in order: eqHigh -> enabled inserts -> output
     let prevNode: Tone.ToneAudioNode | EffectInstance = this.eqHigh
     for (const effect of effects) {
-      const inputNode = this.getEffectInputNode(effect)
-      if ('type' in prevNode) {
-        prevNode.connect(inputNode)
-      } else {
-        prevNode.connect(inputNode)
-      }
+      prevNode.connect(this.getEffectInputNode(effect))
       prevNode = effect
     }
 
-    if ('type' in prevNode) {
-      prevNode.connect(this.output)
-    } else {
-      prevNode.connect(this.output)
-    }
+    prevNode.connect(this.output)
   }
 
   private getEffectInputNode(effect: EffectInstance): Tone.ToneAudioNode {

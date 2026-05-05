@@ -102,6 +102,28 @@ const dbToLinearGain = (volumeDb: number): number => {
   return 10 ** (volumeDb / 20)
 }
 
+const createMixerAudioState = (
+  state: ReturnType<typeof createMixerStateFromTracks>
+): ReturnType<typeof createMixerStateFromTracks> => ({
+  ...state,
+  trackChannels: state.trackChannels.map((channel) => ({
+    ...channel,
+    inputLevel: 0,
+    outputLevel: 0,
+  })),
+  auxBusChannels: state.auxBusChannels.map((channel) => ({
+    ...channel,
+    outputLevel: 0,
+  })),
+  masterChannel: {
+    ...state.masterChannel,
+    outputLevel: 0,
+  },
+})
+
+const createMixerAudioSignature = (state: ReturnType<typeof createMixerStateFromTracks>): string =>
+  JSON.stringify(createMixerAudioState(state))
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -110,6 +132,12 @@ function App() {
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
+  const mixerAudioSignature = useMemo(() => createMixerAudioSignature(mixerState), [mixerState])
+  const mixerAudioState = useMemo(
+    () => createMixerAudioState(mixerState),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mixerAudioSignature]
+  )
 
   const {
     isPlaying,
@@ -126,7 +154,7 @@ function App() {
     seekToSeconds,
   } = useTransport({
     timeline,
-    mixerState,
+    mixerState: mixerAudioState,
     initialBpm: timeline.bpm,
   })
 

@@ -3,10 +3,14 @@ import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './
 import { audioBufferLoader } from './AudioBufferLoader'
 import { encodeWAV } from './wav-encoder'
 
-export class OfflineRenderer {
-  private onProgress: ((progress: RenderProgress) => void) | null = null
+/* eslint-disable no-unused-vars */
+type ProgressCallback = (progress: RenderProgress) => void
+/* eslint-enable no-unused-vars */
 
-  setProgressCallback(callback: (progress: RenderProgress) => void): void {
+export class OfflineRenderer {
+  private onProgress: ProgressCallback | null = null
+
+  setProgressCallback(callback: ProgressCallback): void {
     this.onProgress = callback
   }
 
@@ -23,7 +27,7 @@ export class OfflineRenderer {
   ): Promise<RenderResult> {
     this.reportProgress('loading', 0)
 
-    const trackBuffers = await this.loadAudioBuffers(timeline, audioBuffers, config)
+    const trackBuffers = await this.loadAudioBuffers(timeline, audioBuffers)
     this.reportProgress('loading', 1)
     this.reportProgress('rendering', 0)
 
@@ -48,8 +52,7 @@ export class OfflineRenderer {
 
   private async loadAudioBuffers(
     timeline: TimelineState,
-    audioBuffers: Map<string, Blob>,
-    _config: RenderConfig
+    audioBuffers: Map<string, Blob>
   ): Promise<Map<string, AudioBuffer>> {
     const loaded = new Map<string, AudioBuffer>()
     const usedIds = new Set<string>()
@@ -90,14 +93,12 @@ export class OfflineRenderer {
       if (track.muted) continue
 
       const trackGain = context.createGain()
-      trackGain.gain.value = this.dbToLinear(track.volume)
+      trackGain.gain.value = this.resolveTrackGain(track.volume)
       trackGain.connect(context.destination)
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
-        const audioBuffer = clip.audioBufferId
-          ? trackBuffers.get(clip.audioBufferId)
-          : undefined
+        const audioBuffer = clip.audioBufferId ? trackBuffers.get(clip.audioBufferId) : undefined
 
         if (!audioBuffer) continue
 
@@ -120,8 +121,12 @@ export class OfflineRenderer {
     return totalBeats / beatsPerSecond
   }
 
-  private dbToLinear(db: number): number {
-    return Math.pow(10, db / 20)
+  private resolveTrackGain(volume: number): number {
+    if (volume >= 0 && volume <= 1) {
+      return volume
+    }
+
+    return Math.pow(10, volume / 20)
   }
 }
 
