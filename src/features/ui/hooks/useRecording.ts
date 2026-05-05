@@ -28,6 +28,7 @@ const COUNTDOWN_SECONDS = 3
 
 export const useRecording = (): UseRecordingReturn => {
   const recorderRef = useRef<AudioRecorder | null>(null)
+  const isMountedRef = useRef(false)
   const [recordingState, setRecordingState] = useState<RecordingStateName>('idle')
   const [isPaused, setIsPaused] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -37,8 +38,10 @@ export const useRecording = (): UseRecordingReturn => {
   const countdownIntervalRef = useRef<number | null>(null)
 
   useEffect(() => {
+    isMountedRef.current = true
     recorderRef.current = new AudioRecorder()
     return () => {
+      isMountedRef.current = false
       if (countdownIntervalRef.current) {
         clearInterval(countdownIntervalRef.current)
       }
@@ -78,11 +81,13 @@ export const useRecording = (): UseRecordingReturn => {
 
     try {
       await recorderRef.current.start()
+      if (!isMountedRef.current) return
       setRecordingState('recording')
       setIsPaused(false)
       setDuration(0)
       durationIntervalRef.current = window.setInterval(updateDuration, 100)
     } catch (error) {
+      if (!isMountedRef.current) return
       console.error('Failed to start recording:', error)
       setRecordingState('error')
       setIsPaused(false)
@@ -98,6 +103,7 @@ export const useRecording = (): UseRecordingReturn => {
       setRecordingState('requesting-permission')
       const hasPermission =
         recorderRef.current.hasPermission() || (await recorderRef.current.requestPermission())
+      if (!isMountedRef.current) return false
       if (!hasPermission) {
         setRecordingState('error')
         return false
@@ -110,6 +116,7 @@ export const useRecording = (): UseRecordingReturn => {
 
       let nextValue = COUNTDOWN_SECONDS
       countdownIntervalRef.current = window.setInterval(() => {
+        if (!isMountedRef.current) return
         nextValue -= 1
 
         if (nextValue <= 0) {
@@ -148,12 +155,14 @@ export const useRecording = (): UseRecordingReturn => {
 
     try {
       const session = await recorderRef.current.stop()
+      if (!isMountedRef.current) return session
       setRecordingState('idle')
       setIsPaused(false)
       setDuration(0)
 
       return session
     } catch (error) {
+      if (!isMountedRef.current) return null
       console.error('Failed to stop recording:', error)
       setRecordingState('error')
       setIsPaused(false)
