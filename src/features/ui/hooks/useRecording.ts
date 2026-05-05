@@ -1,10 +1,20 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { AudioRecorder, type RecordingSession } from '../../audio/recording'
 
+export type RecordingStateName =
+  | 'idle'
+  | 'requesting-permission'
+  | 'countdown'
+  | 'recording'
+  | 'stopping'
+  | 'error'
+
 interface UseRecordingReturn {
+  recordingState: RecordingStateName
   isRecording: boolean
   isPaused: boolean
   duration: number
+  countdownValue: number | null
   startRecording: () => Promise<boolean>
   stopRecording: () => Promise<RecordingSession | null>
   pauseRecording: () => void
@@ -14,17 +24,27 @@ interface UseRecordingReturn {
   cleanup: () => void
 }
 
+const COUNTDOWN_SECONDS = 3
+
 export const useRecording = (): UseRecordingReturn => {
   const recorderRef = useRef<AudioRecorder | null>(null)
-  const [isRecording, setIsRecording] = useState(false)
+  const [recordingState, setRecordingState] = useState<RecordingStateName>('idle')
   const [isPaused, setIsPaused] = useState(false)
   const [duration, setDuration] = useState(0)
+  const [countdownValue, setCountdownValue] = useState<number | null>(null)
 
   const durationIntervalRef = useRef<number | null>(null)
+  const countdownIntervalRef = useRef<number | null>(null)
 
   useEffect(() => {
     recorderRef.current = new AudioRecorder()
     return () => {
+      if (countdownIntervalRef.current) {
+        clearInterval(countdownIntervalRef.current)
+      }
+      if (durationIntervalRef.current) {
+        clearInterval(durationIntervalRef.current)
+      }
       if (recorderRef.current) {
         recorderRef.current.cleanup()
       }
@@ -38,95 +58,155 @@ export const useRecording = (): UseRecordingReturn => {
     }
   }, [])
 
-  const startRecording = useCallback(async (): Promise<boolean> => {
-    if (!recorderRef.current) return false
-
-    try {
-      await recorderRef.current.start()
-      setIsRecording(true)
-      setIsPaused(false)
-      setDuration(0)
-
-      durationIntervalRef.current = window.setInterval(updateDuration, 100)
-
-      return true
-    } catch (error) {
-      console.error('Failed to start recording:', error)
-      return false
+  const clearCountdown = useCallback(() => {
+    if (countdownIntervalRef.current) {
+      clearInterval(countdownIntervalRef.current)
+      countdownIntervalRef.current = null
     }
-  }, [updateDuration])
+    setCountdownValue(null)
+  }, [])
 
-  const stopRecording = useCallback(async (): Promise<RecordingSession | null> => {
-    if (!recorderRef.current || !isRecording) return null
-
+  const clearDurationTimer = useCallback(() => {
     if (durationIntervalRef.current) {
       clearInterval(durationIntervalRef.current)
       durationIntervalRef.current = null
     }
+  }, [])
+
+  const beginRecording = useCallback(async (): Promise<void> => {
+    if (!recorderRef.current) return
+
+    try {
+      await recorderRef.current.start()
+      setRecordingState('recording')
+      setIsPaused(false)
+      setDuration(0)
+      durationIntervalRef.current = window.setInterval(updateDuration, 100)
+    } catch (error) {
+      console.error('Failed to start recording:', error)
+      setRecordingState('error')
+      setIsPaused(false)
+      setDuration(0)
+    }
+  }, [updateDuration])
+
+  const startRecording = useCallback(async (): Promise<boolean> => {
+    if (!recorderRef.current) return false
+    if (recordingState !== 'idle' && recordingState !== 'error') return false
+
+    try {
+      setRecordingState('requesting-permission')
+      const hasPermission =
+        recorderRef.current.hasPermission() || (await recorderRef.current.requestPermission())
+      if (!hasPermission) {
+        setRecordingState('error')
+        return false
+      }
+
+      setRecordingState('countdown')
+      setIsPaused(false)
+      setDuration(0)
+      setCountdownValue(COUNTDOWN_SECONDS)
+
+      let nextValue = COUNTDOWN_SECONDS
+      countdownIntervalRef.current = window.setInterval(() => {
+        nextValue -= 1
+
+        if (nextValue <= 0) {
+          clearCountdown()
+          void beginRecording()
+          return
+        }
+
+        setCountdownValue(nextValue)
+      }, 1000)
+
+      return true
+    } catch (error) {
+      console.error('Failed to start recording:', error)
+      clearCountdown()
+      setRecordingState('error')
+      return false
+    }
+  }, [beginRecording, clearCountdown, recordingState])
+
+  const stopRecording = useCallback(async (): Promise<RecordingSession | null> => {
+    if (!recorderRef.current) return null
+
+    if (recordingState === 'countdown') {
+      clearCountdown()
+      setRecordingState('idle')
+      setIsPaused(false)
+      setDuration(0)
+      return null
+    }
+
+    if (recordingState !== 'recording') return null
+
+    clearDurationTimer()
+    setRecordingState('stopping')
 
     try {
       const session = await recorderRef.current.stop()
-      setIsRecording(false)
+      setRecordingState('idle')
       setIsPaused(false)
       setDuration(0)
 
       return session
     } catch (error) {
       console.error('Failed to stop recording:', error)
-      setIsRecording(false)
+      setRecordingState('error')
       setIsPaused(false)
       return null
     }
-  }, [isRecording])
+  }, [clearCountdown, clearDurationTimer, recordingState])
 
   const pauseRecording = useCallback(() => {
-    if (!recorderRef.current || !isRecording) return
+    if (!recorderRef.current || recordingState !== 'recording') return
 
     recorderRef.current.pause()
     setIsPaused(true)
 
-    if (durationIntervalRef.current) {
-      clearInterval(durationIntervalRef.current)
-      durationIntervalRef.current = null
-    }
-  }, [isRecording])
+    clearDurationTimer()
+  }, [clearDurationTimer, recordingState])
 
   const resumeRecording = useCallback(() => {
-    if (!recorderRef.current || !isRecording || !isPaused) return
+    if (!recorderRef.current || recordingState !== 'recording' || !isPaused) return
 
     recorderRef.current.resume()
     setIsPaused(false)
 
     durationIntervalRef.current = window.setInterval(updateDuration, 100)
-  }, [isRecording, isPaused, updateDuration])
+  }, [recordingState, isPaused, updateDuration])
 
   const cancelRecording = useCallback(() => {
     if (!recorderRef.current) return
 
-    if (durationIntervalRef.current) {
-      clearInterval(durationIntervalRef.current)
-      durationIntervalRef.current = null
-    }
+    clearCountdown()
+    clearDurationTimer()
 
     recorderRef.current.cancel()
-    setIsRecording(false)
+    setRecordingState('idle')
     setIsPaused(false)
     setDuration(0)
-  }, [])
+  }, [clearCountdown, clearDurationTimer])
 
   const cleanup = useCallback(() => {
-    if (durationIntervalRef.current) {
-      clearInterval(durationIntervalRef.current)
-    }
+    clearCountdown()
+    clearDurationTimer()
     if (recorderRef.current) {
       recorderRef.current.cleanup()
     }
-  }, [])
+  }, [clearCountdown, clearDurationTimer])
+
+  const isRecording = recordingState === 'recording' || recordingState === 'stopping'
 
   return {
+    recordingState,
     isRecording,
     isPaused,
     duration,
+    countdownValue,
     startRecording,
     stopRecording,
     pauseRecording,

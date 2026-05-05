@@ -92,6 +92,12 @@ export class AudioRecorder {
     )
   }
 
+  hasPermission(): boolean {
+    return (
+      this.stream !== null && this.stream.getTracks().some((track) => track.readyState === 'live')
+    )
+  }
+
   async start(): Promise<RecordingSession> {
     if (!this.stream) {
       const hasPermission = await this.requestPermission()

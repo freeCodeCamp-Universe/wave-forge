@@ -225,11 +225,19 @@ function App() {
     [engine]
   )
 
-  const { isRecording, startRecording, stopRecording } = useRecording()
+  const {
+    recordingState,
+    isRecording,
+    countdownValue,
+    startRecording,
+    stopRecording,
+    cancelRecording,
+  } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
   const recordStartSecondsRef = useRef(0)
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
+  const previousRecordingStateRef = useRef(recordingState)
 
   useEffect(() => {
     currentTimeRef.current = currentTime
@@ -237,6 +245,15 @@ function App() {
   useEffect(() => {
     bpmRef.current = bpm
   }, [bpm])
+  useEffect(() => {
+    if (previousRecordingStateRef.current !== 'recording' && recordingState === 'recording') {
+      recordStartSecondsRef.current = currentTimeRef.current
+      console.log('[App] recording started', {
+        startTime: recordStartSecondsRef.current,
+      })
+    }
+    previousRecordingStateRef.current = recordingState
+  }, [recordingState])
 
   // Stable project ID — generated once per browser session, persists in ref
   const projectIdRef = useRef(crypto.randomUUID())
@@ -299,68 +316,85 @@ function App() {
     await exportWAV(timeline, blobMap, 'waveforge-export.wav')
   }, [exportWAV, timeline])
 
-  const handleRecord = useCallback(async () => {
-    if (isRecording) {
-      const session = await stopRecording()
-      if (session?.audioBlob && session.duration > 0) {
-        const waveformData = await extractWaveformData(session.audioBlob).catch((error) => {
-          console.error('[App] waveform extraction failed', error)
-          return []
-        })
+  const finishRecording = useCallback(async () => {
+    const session = await stopRecording()
+    if (!session?.audioBlob || session.duration <= 0) return
 
-        // eslint-disable-next-line no-console
-        console.log('[App] recording stopped', {
-          duration: session.duration,
-          blobSize: session.audioBlob.size,
-          waveformSamples: waveformData.length,
-        })
-        const audioBufferId = URL.createObjectURL(session.audioBlob)
-        const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
-        const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
-        const newClip = createClip(
-          crypto.randomUUID(),
-          'Recording',
-          startPos,
-          durationPos,
-          '#ffadad',
-          audioBufferId,
-          waveformData
-        )
-        setTimeline((prev) => {
-          const armedTrack = prev.tracks.find((t) => t.isArmed)
-          if (!armedTrack) {
-            // Auto-arm first track if none armed
-            const tracks = prev.tracks.map((t, i) =>
-              i === 0 ? { ...t, clips: [...t.clips, newClip], isArmed: true } : t
-            )
-            return { ...prev, tracks }
-          }
-          const tracks = prev.tracks.map((t) =>
-            t.isArmed ? { ...t, clips: [...t.clips, newClip] } : t
-          )
-          return { ...prev, tracks }
-        })
-      }
-    } else {
-      const armedTrack = timeline.tracks.find((t) => t.isArmed)
+    const waveformData = await extractWaveformData(session.audioBlob).catch((error) => {
+      console.error('[App] waveform extraction failed', error)
+      return []
+    })
+
+    console.log('[App] recording stopped', {
+      duration: session.duration,
+      blobSize: session.audioBlob.size,
+      waveformSamples: waveformData.length,
+    })
+    const audioBufferId = URL.createObjectURL(session.audioBlob)
+    const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
+    const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
+    const newClip = createClip(
+      crypto.randomUUID(),
+      'Recording',
+      startPos,
+      durationPos,
+      '#ffadad',
+      audioBufferId,
+      waveformData
+    )
+    setTimeline((prev) => {
+      const armedTrack = prev.tracks.find((t) => t.isArmed)
       if (!armedTrack) {
-        setRecordingError('Please arm a track first (click the R button).')
-        return
+        // Auto-arm first track if none armed.
+        const tracks = prev.tracks.map((t, i) =>
+          i === 0 ? { ...t, clips: [...t.clips, newClip], isArmed: true } : t
+        )
+        return { ...prev, tracks }
       }
-      setRecordingError(null)
-      await ensureAudioReady('record')
-      recordStartSecondsRef.current = currentTimeRef.current
-      // eslint-disable-next-line no-console
-      console.log('[App] recording started', {
-        startTime: recordStartSecondsRef.current,
-        armedTrack: armedTrack.name,
-      })
-      const success = await startRecording()
-      if (!success) {
-        setRecordingError('Microphone access denied. Please allow microphone access and try again.')
-      }
+      const tracks = prev.tracks.map((t) =>
+        t.isArmed ? { ...t, clips: [...t.clips, newClip] } : t
+      )
+      return { ...prev, tracks }
+    })
+  }, [stopRecording])
+
+  const handleRecord = useCallback(async () => {
+    if (recordingState === 'recording') {
+      await finishRecording()
+      return
     }
-  }, [ensureAudioReady, isRecording, startRecording, stopRecording, timeline.tracks])
+
+    if (recordingState === 'countdown') {
+      cancelRecording()
+      return
+    }
+
+    if (recordingState === 'requesting-permission' || recordingState === 'stopping') {
+      return
+    }
+
+    const armedTrack = timeline.tracks.find((t) => t.isArmed)
+    if (!armedTrack) {
+      setRecordingError('Please arm a track first (click the R button).')
+      return
+    }
+    setRecordingError(null)
+    await ensureAudioReady('record')
+    console.log('[App] recording requested', {
+      armedTrack: armedTrack.name,
+    })
+    const success = await startRecording()
+    if (!success) {
+      setRecordingError('Microphone access denied. Please allow microphone access and try again.')
+    }
+  }, [
+    cancelRecording,
+    ensureAudioReady,
+    finishRecording,
+    recordingState,
+    startRecording,
+    timeline.tracks,
+  ])
 
   const handlePlay = useCallback(async () => {
     const hasAudio = timeline.tracks.some((t) => t.clips.some((c) => c.audioBufferId))
@@ -380,8 +414,19 @@ function App() {
 
   const handleStop = useCallback(() => {
     setPlaybackMessage(null)
+
+    if (recordingState === 'recording') {
+      void finishRecording()
+      return
+    }
+
+    if (recordingState === 'countdown') {
+      cancelRecording()
+      return
+    }
+
     stop()
-  }, [stop])
+  }, [cancelRecording, finishRecording, recordingState, stop])
 
   const handleSeek = useCallback(
     (beat: number) => {
@@ -638,6 +683,8 @@ function App() {
           <TopBar
             isPlaying={isPlaying}
             isRecording={isRecording}
+            recordingState={recordingState}
+            countdownValue={countdownValue}
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
@@ -650,6 +697,27 @@ function App() {
             }}
             onBpmChange={setBpm}
           />
+          {recordingState === 'countdown' && countdownValue !== null && (
+            <div className="recording-countdown" role="presentation">
+              <div
+                className="recording-countdown__modal"
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="recording-countdown-title"
+              >
+                <div className="recording-countdown__pulse" aria-hidden="true" />
+                <p id="recording-countdown-title" className="recording-countdown__label">
+                  Recording starts in
+                </p>
+                <div className="recording-countdown__value" aria-live="polite">
+                  {countdownValue}
+                </div>
+                <button className="btn recording-countdown__cancel" onClick={cancelRecording}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           {recordingError && (
             <div className="status-bar status-bar--error" role="alert">
               {recordingError}
@@ -660,6 +728,16 @@ function App() {
               >
                 ✕
               </button>
+            </div>
+          )}
+          {recordingState === 'requesting-permission' && (
+            <div className="status-bar status-bar--info" role="status">
+              Requesting microphone access…
+            </div>
+          )}
+          {recordingState === 'stopping' && (
+            <div className="status-bar status-bar--info" role="status">
+              Stopping recording…
             </div>
           )}
           {playbackMessage && (

@@ -4,6 +4,14 @@ import { useEffect, useState } from 'react'
 export interface TransportBarProps {
   isPlaying: boolean
   isRecording?: boolean
+  recordingState?:
+    | 'idle'
+    | 'requesting-permission'
+    | 'countdown'
+    | 'recording'
+    | 'stopping'
+    | 'error'
+  countdownValue?: number | null
   bpm: number
   currentTimeLabel: string
   onPause: () => void
@@ -17,6 +25,8 @@ export interface TransportBarProps {
 export const TransportBar = ({
   isPlaying,
   isRecording = false,
+  recordingState = 'idle',
+  countdownValue = null,
   bpm,
   currentTimeLabel,
   onPause,
@@ -51,6 +61,21 @@ export const TransportBar = ({
     onBpmChange(nextBpm)
   }
 
+  const isRecordActive =
+    isRecording || recordingState === 'countdown' || recordingState === 'stopping'
+  const isRecordDisabled =
+    recordingState === 'requesting-permission' || recordingState === 'stopping'
+  const recordTitle =
+    recordingState === 'requesting-permission'
+      ? 'Requesting Microphone'
+      : recordingState === 'countdown'
+        ? `Cancel Recording Countdown${countdownValue !== null ? ` (${countdownValue})` : ''}`
+        : recordingState === 'recording'
+          ? 'Stop Recording'
+          : recordingState === 'stopping'
+            ? 'Stopping Recording'
+            : 'Record'
+
   return (
     <div className="transport">
       <button className="btn btn-icon transport-btn" title="Rewind" onClick={onRewind}>
@@ -71,14 +96,15 @@ export const TransportBar = ({
         <Square size={14} strokeWidth={2.25} aria-hidden="true" />
       </button>
       <button
-        className={`btn btn-icon transport-btn${isRecording ? ' recording' : ''}`}
-        title={isRecording ? 'Stop Recording' : 'Record'}
+        className={`btn btn-icon transport-btn${isRecordActive ? ' recording' : ''}`}
+        title={recordTitle}
+        disabled={isRecordDisabled}
         onClick={onRecord}
       >
         <Circle
           size={14}
           strokeWidth={2.25}
-          fill={isRecording ? 'currentColor' : 'none'}
+          fill={isRecordActive ? 'currentColor' : 'none'}
           aria-hidden="true"
         />
       </button>

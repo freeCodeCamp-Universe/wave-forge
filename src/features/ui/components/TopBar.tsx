@@ -3,6 +3,14 @@ import { TransportBar } from './TransportBar'
 export interface TopBarProps {
   isPlaying: boolean
   isRecording: boolean
+  recordingState?:
+    | 'idle'
+    | 'requesting-permission'
+    | 'countdown'
+    | 'recording'
+    | 'stopping'
+    | 'error'
+  countdownValue?: number | null
   currentTime: number
   onPlay: () => void
   onPause: () => void
@@ -24,6 +32,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
   const {
     isPlaying,
     isRecording,
+    recordingState,
+    countdownValue,
     currentTime,
     onPlay,
     onPause,
@@ -37,6 +47,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
       <TransportBar
         isPlaying={isPlaying}
         isRecording={isRecording}
+        recordingState={recordingState}
+        countdownValue={countdownValue}
         bpm={bpm}
         currentTimeLabel={formatTransportTime(currentTime)}
         onPlay={onPlay}
