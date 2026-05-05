@@ -4,12 +4,14 @@ import type {
   ProjectListItem,
   AudioBufferRecord,
   AudioBufferId,
+  PersistedProject,
 } from './types'
 import {
   DATABASE_NAME,
   DATABASE_VERSION,
   STORES,
   createProjectListItem,
+  normalizeProject,
 } from './types'
 
 export class StorageError extends Error {
@@ -67,10 +69,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.PROJECTS],
-        'readwrite'
-      )
+      const transaction = this.db!.transaction([STORES.PROJECTS], 'readwrite')
       const store = transaction.objectStore(STORES.PROJECTS)
       const updatedProject = {
         ...project,
@@ -90,10 +89,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.PROJECTS],
-        'readonly'
-      )
+      const transaction = this.db!.transaction([STORES.PROJECTS], 'readonly')
       const store = transaction.objectStore(STORES.PROJECTS)
       const request = store.get(projectId)
 
@@ -102,7 +98,8 @@ export class StorageService {
       }
 
       request.onsuccess = () => {
-        resolve(request.result ?? null)
+        const project = request.result as PersistedProject | undefined
+        resolve(project ? normalizeProject(project) : null)
       }
     })
   }
@@ -111,10 +108,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.PROJECTS, STORES.AUDIO_BUFFERS],
-        'readwrite'
-      )
+      const transaction = this.db!.transaction([STORES.PROJECTS, STORES.AUDIO_BUFFERS], 'readwrite')
 
       const projectStore = transaction.objectStore(STORES.PROJECTS)
       const projectRequest = projectStore.delete(projectId)
@@ -149,10 +143,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.PROJECTS],
-        'readonly'
-      )
+      const transaction = this.db!.transaction([STORES.PROJECTS], 'readonly')
       const store = transaction.objectStore(STORES.PROJECTS)
       const request = store.getAll()
 
@@ -161,8 +152,8 @@ export class StorageService {
       }
 
       request.onsuccess = () => {
-        const projects = request.result as Project[]
-        const items = projects.map(createProjectListItem)
+        const projects = request.result as PersistedProject[]
+        const items = projects.map((project) => createProjectListItem(normalizeProject(project)))
         items.sort((a, b) => b.updatedAt - a.updatedAt)
         resolve(items)
       }
@@ -173,10 +164,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.AUDIO_BUFFERS],
-        'readwrite'
-      )
+      const transaction = this.db!.transaction([STORES.AUDIO_BUFFERS], 'readwrite')
       const store = transaction.objectStore(STORES.AUDIO_BUFFERS)
       const request = store.put(buffer)
 
@@ -192,10 +180,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.AUDIO_BUFFERS],
-        'readonly'
-      )
+      const transaction = this.db!.transaction([STORES.AUDIO_BUFFERS], 'readonly')
       const store = transaction.objectStore(STORES.AUDIO_BUFFERS)
       const request = store.get(bufferId)
 
@@ -213,10 +198,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.AUDIO_BUFFERS],
-        'readonly'
-      )
+      const transaction = this.db!.transaction([STORES.AUDIO_BUFFERS], 'readonly')
       const store = transaction.objectStore(STORES.AUDIO_BUFFERS)
       const index = store.index('projectId')
       const request = index.getAll(projectId)
@@ -235,10 +217,7 @@ export class StorageService {
     this.ensureInitialized()
 
     return new Promise((resolve, reject) => {
-      const transaction = this.db!.transaction(
-        [STORES.AUDIO_BUFFERS],
-        'readwrite'
-      )
+      const transaction = this.db!.transaction([STORES.AUDIO_BUFFERS], 'readwrite')
       const store = transaction.objectStore(STORES.AUDIO_BUFFERS)
       const request = store.delete(bufferId)
 

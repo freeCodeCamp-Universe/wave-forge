@@ -67,6 +67,64 @@ export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
   },
 })
 
+export const reconcileMixerStateWithTracks = (
+  tracks: Track[],
+  mixerState?: MixerState | null
+): MixerState => {
+  const defaults = createMixerStateFromTracks(tracks)
+
+  if (!mixerState) {
+    return defaults
+  }
+
+  const trackChannels = defaults.trackChannels.map((defaultChannel) => {
+    const existing = mixerState.trackChannels.find(
+      (channel) => channel.trackId === defaultChannel.trackId
+    )
+
+    if (!existing) {
+      return defaultChannel
+    }
+
+    return {
+      ...defaultChannel,
+      ...existing,
+      id: defaultChannel.id,
+      trackId: defaultChannel.trackId,
+      name: defaultChannel.name,
+      sends: defaultChannel.sends.map((defaultSend) => {
+        const existingSend = existing.sends.find(
+          (send) => send.destinationChannelId === defaultSend.destinationChannelId
+        )
+        return existingSend ? { ...defaultSend, ...existingSend, id: defaultSend.id } : defaultSend
+      }),
+    }
+  })
+
+  const auxBusChannels = defaults.auxBusChannels.map((defaultChannel) => {
+    const existing = mixerState.auxBusChannels?.find((channel) => channel.id === defaultChannel.id)
+    return existing
+      ? {
+          ...defaultChannel,
+          ...existing,
+          id: defaultChannel.id,
+          name: defaultChannel.name,
+        }
+      : defaultChannel
+  })
+
+  return {
+    trackChannels,
+    auxBusChannels,
+    masterChannel: {
+      ...defaults.masterChannel,
+      ...mixerState.masterChannel,
+      id: defaults.masterChannel.id,
+      name: defaults.masterChannel.name,
+    },
+  }
+}
+
 export const setChannelVolume = (
   state: MixerState,
   channelId: string,

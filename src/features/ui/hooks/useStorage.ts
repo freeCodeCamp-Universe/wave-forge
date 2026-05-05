@@ -1,7 +1,9 @@
 import { useCallback, useRef, useState } from 'react'
 import { StorageService } from '../../storage/storage'
 import type { Project } from '../../storage/types'
+import { normalizeProject } from '../../storage/types'
 import type { TimelineState } from '../../timeline/types'
+import type { MixerState } from '../../mixer/types'
 
 export type StorageStatus = 'idle' | 'saving' | 'error'
 
@@ -10,8 +12,13 @@ interface UseStorageReturn {
   error: string | null
   lastSaved: number | null
   clearError: () => void
-  saveProject: (projectId: string, name: string, timeline: TimelineState) => Promise<boolean>
-  loadProjectFromFile: () => Promise<TimelineState | null>
+  saveProject: (
+    projectId: string,
+    name: string,
+    timeline: TimelineState,
+    mixerState: MixerState
+  ) => Promise<boolean>
+  loadProjectFromFile: () => Promise<Project | null>
 }
 
 export const useStorage = (): UseStorageReturn => {
@@ -29,7 +36,12 @@ export const useStorage = (): UseStorageReturn => {
   }, [])
 
   const saveProject = useCallback(
-    async (projectId: string, name: string, timeline: TimelineState): Promise<boolean> => {
+    async (
+      projectId: string,
+      name: string,
+      timeline: TimelineState,
+      mixerState: MixerState
+    ): Promise<boolean> => {
       setStatus('saving')
       setError(null)
       try {
@@ -40,6 +52,7 @@ export const useStorage = (): UseStorageReturn => {
           id: projectId,
           name,
           timeline,
+          mixerState,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         }
@@ -68,7 +81,7 @@ export const useStorage = (): UseStorageReturn => {
     [getService]
   )
 
-  const loadProjectFromFile = useCallback((): Promise<TimelineState | null> => {
+  const loadProjectFromFile = useCallback((): Promise<Project | null> => {
     return new Promise((resolve) => {
       const input = document.createElement('input')
       input.type = 'file'
@@ -92,7 +105,7 @@ export const useStorage = (): UseStorageReturn => {
               'timeline' in parsed &&
               typeof (parsed as Project).timeline === 'object'
             ) {
-              resolve((parsed as Project).timeline)
+              resolve(normalizeProject(parsed as Project))
             } else {
               setError('Invalid project file: missing timeline data.')
               setStatus('error')

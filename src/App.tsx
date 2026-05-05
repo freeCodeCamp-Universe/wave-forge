@@ -15,6 +15,7 @@ import TrackInspector from './features/ui/components/TrackInspector'
 import PianoRoll from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
+  reconcileMixerStateWithTracks,
   removeInsertEffect,
   setChannelPan,
   setChannelVolume,
@@ -140,6 +141,10 @@ function App() {
   const [masterVolume, setMasterVolume] = useState(1)
 
   useEffect(() => {
+    setMixerState((current) => reconcileMixerStateWithTracks(timeline.tracks, current))
+  }, [timeline.tracks])
+
+  useEffect(() => {
     setMixerState((current) => {
       let changed = false
 
@@ -217,8 +222,8 @@ function App() {
   } = useStorage()
 
   const handleSave = useCallback(() => {
-    void saveProject(projectIdRef.current, 'My Project', timeline)
-  }, [saveProject, timeline])
+    void saveProject(projectIdRef.current, 'My Project', timeline, mixerState)
+  }, [mixerState, saveProject, timeline])
 
   const handleLoad = useCallback(async () => {
     const loaded = await loadProjectFromFile()
@@ -232,8 +237,8 @@ function App() {
     }
     // New project ID so subsequent saves don't collide with the old one
     projectIdRef.current = crypto.randomUUID()
-    setTimeline(loaded)
-    setMixerState(createMixerStateFromTracks(loaded.tracks))
+    setTimeline(loaded.timeline)
+    setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
   }, [loadProjectFromFile, timeline.tracks.length])
 
   const {

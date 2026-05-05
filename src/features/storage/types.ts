@@ -1,4 +1,6 @@
 import type { TimelineState } from '../timeline/types'
+import type { MixerState } from '../mixer/types'
+import { reconcileMixerStateWithTracks } from '../mixer/operations'
 
 export type ProjectId = string
 export type AudioBufferId = string
@@ -7,8 +9,13 @@ export interface Project {
   id: ProjectId
   name: string
   timeline: TimelineState
+  mixerState: MixerState
   createdAt: number
   updatedAt: number
+}
+
+export type PersistedProject = Omit<Project, 'mixerState'> & {
+  mixerState?: MixerState
 }
 
 export interface AudioBufferRecord {
@@ -40,23 +47,25 @@ export const createProject = (
   id: ProjectId,
   name: string,
   timeline: TimelineState,
+  mixerState?: MixerState
 ): Project => ({
   id,
   name,
   timeline,
+  mixerState: reconcileMixerStateWithTracks(timeline.tracks, mixerState),
   createdAt: Date.now(),
   updatedAt: Date.now(),
 })
 
-export const createProjectListItem = (
-  project: Project,
-): ProjectListItem => ({
+export const normalizeProject = (project: PersistedProject): Project => ({
+  ...project,
+  mixerState: reconcileMixerStateWithTracks(project.timeline.tracks, project.mixerState),
+})
+
+export const createProjectListItem = (project: Project): ProjectListItem => ({
   id: project.id,
   name: project.name,
   updatedAt: project.updatedAt,
   trackCount: project.timeline.tracks.length,
-  clipCount: project.timeline.tracks.reduce(
-    (sum, track) => sum + track.clips.length,
-    0
-  ),
+  clipCount: project.timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0),
 })
