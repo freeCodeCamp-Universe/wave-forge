@@ -175,13 +175,22 @@
 }
 
 .daw-tracks-panel {
-  width: 200px;
+  width: auto;
+  max-width: calc(100% - 116px);
   background: var(--secondary-background);
   border-right: 1px solid var(--border-color);
   padding: 0.5rem;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  align-items: stretch;
   gap: 0.5rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.daw-tracks-panel .track-strip {
+  width: 200px;
+  min-width: 200px;
 }
 
 .master-strip {
@@ -433,6 +442,7 @@
 .track-strip__buttons {
   display: flex;
   flex-direction: row;
+  justify-content: center;
   gap: 0.25rem;
   padding: 6px 10px;
   margin: 10px 10px 0 10px;
@@ -682,6 +692,16 @@ button.mixer-slot {
 
 .mixer-send input {
   width: 100%;
+}
+
+.track-strip__slots {
+  margin: 0 10px;
+}
+
+.track-strip__slots .mixer-send {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
 }
 
 .mixer-channel__fader-section {

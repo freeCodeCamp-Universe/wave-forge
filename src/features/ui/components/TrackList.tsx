@@ -1,5 +1,6 @@
 import { memo, useCallback } from 'react'
 import { TrackMeter } from './TrackMeter'
+import type { MixerInsertSlot, MixerSend } from '../../mixer/types'
 
 const TRACK_COLORS = [
   'var(--accent-blue)',
@@ -20,6 +21,8 @@ export interface TrackListItem {
   eqLow: number
   eqMid: number
   eqHigh: number
+  inserts?: MixerInsertSlot[]
+  sends?: MixerSend[]
 }
 
 export interface TrackListProps {
@@ -37,163 +40,216 @@ export interface TrackListProps {
   onEqHighChange?: (trackId: string, value: number) => void
 }
 
-export const TrackList = memo(({ tracks, levels = {}, selectedTrackId, onSelectTrack, onToggleMute, onToggleSolo, onToggleArm, onVolumeChange, onPanChange, onEqLowChange, onEqMidChange, onEqHighChange }: TrackListProps) => {
-  const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const volume = parseFloat(e.target.value)
-    onVolumeChange?.(trackId, volume)
-  }
+export const TrackList = memo(
+  ({
+    tracks,
+    levels = {},
+    selectedTrackId,
+    onSelectTrack,
+    onToggleMute,
+    onToggleSolo,
+    onToggleArm,
+    onVolumeChange,
+    onPanChange,
+    onEqLowChange,
+    onEqMidChange,
+    onEqHighChange,
+  }: TrackListProps) => {
+    const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const volume = parseFloat(e.target.value)
+      onVolumeChange?.(trackId, volume)
+    }
 
-  const handlePanChange = useCallback((trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const pan = parseFloat(e.target.value)
-    onPanChange?.(trackId, pan)
-  }, [onPanChange])
+    const handlePanChange = useCallback(
+      (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+        const pan = parseFloat(e.target.value)
+        onPanChange?.(trackId, pan)
+      },
+      [onPanChange]
+    )
 
-  const handleEqLowChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value)
-    onEqLowChange?.(trackId, value)
-  }
+    const handleEqLowChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = parseFloat(e.target.value)
+      onEqLowChange?.(trackId, value)
+    }
 
-  const handleEqMidChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value)
-    onEqMidChange?.(trackId, value)
-  }
+    const handleEqMidChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = parseFloat(e.target.value)
+      onEqMidChange?.(trackId, value)
+    }
 
-  const handleEqHighChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = parseFloat(e.target.value)
-    onEqHighChange?.(trackId, value)
-  }
+    const handleEqHighChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
+      const value = parseFloat(e.target.value)
+      onEqHighChange?.(trackId, value)
+    }
 
-  const getVolumePercent = (volume: number) => `${volume *100}%`
-  const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
+    const getVolumePercent = (volume: number) => `${volume * 100}%`
+    const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
 
-  return (
-    <div className="daw-tracks-panel">
-      {tracks.map((track, index) => (
-        <div
-          className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
-          key={track.id}
-          onClick={() => onSelectTrack?.(track.id)}
-          role="button"
-          tabIndex={0}
-          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') onSelectTrack?.(track.id) }}
-        >
-          <div className="track-strip__name">
-            <div
-              className="track-strip__color-bar"
-              style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
-            />
-            {track.name}
-          </div>
-
-          <div className="track-strip__body">
-            <div className="track-meter">
-              <TrackMeter level={levels[track.id] ?? 0} />
-            </div>
-
-            <div className="track-strip__control">
-              <div className="track-strip__control-header">
-                <label className="track-strip__label">Vol</label>
-                <span className="track-strip__value">{Math.round(track.volume * 100)}</span>
-              </div>
-              <input
-                type="range"
-                min="0"
-                max="1"
-                step="0.01"
-                value={track.volume}
-                title={`Volume: ${Math.round(track.volume * 100)}%`}
-                onChange={handleVolumeChange(track.id)}
-                className="track-volume-slider"
-                style={{ '--volume-percent': getVolumePercent(track.volume) } as React.CSSProperties}
+    return (
+      <div className="daw-tracks-panel">
+        {tracks.map((track, index) => (
+          <div
+            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
+            key={track.id}
+            onClick={() => onSelectTrack?.(track.id)}
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') onSelectTrack?.(track.id)
+            }}
+          >
+            <div className="track-strip__name">
+              <div
+                className="track-strip__color-bar"
+                style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
               />
+              {track.name}
             </div>
 
-            <div className="track-strip__control">
-              <label className="track-strip__label">Pan</label>
-              <input
-                type="range"
-                min="-1"
-                max="1"
-                step="0.01"
-                value={track.pan}
-                title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
-                onChange={handlePanChange(track.id)}
-                className="track-pan-slider"
-                style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
-              />
-            </div>
+            <div className="track-strip__body">
+              <div className="track-meter">
+                <TrackMeter level={levels[track.id] ?? 0} />
+              </div>
 
-            <div className="track-strip__eq">
-              <div className="track-strip__eq-label">EQ</div>
-              <div className="track-strip__eq-controls">
-                <div className="track-strip__eq-band">
-                  <label className="track-strip__label">L</label>
-                  <input
-                    type="range"
-                    min="-12"
-                    max="12"
-                    step="0.1"
-                    value={track.eqLow}
-                    title={`EQ Low: ${track.eqLow}dB`}
-                    onChange={handleEqLowChange(track.id)}
-                    className="track-eq-slider track-eq-slider--low"
-                  />
+              <div className="mixer-channel__slots track-strip__slots">
+                <div className="mixer-channel__slot-label">Inserts</div>
+                {track.inserts && track.inserts.length > 0 ? (
+                  track.inserts.map((insert) => (
+                    <div
+                      className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
+                      key={insert.id}
+                      title={insert.effectType ?? 'Empty insert'}
+                    >
+                      {insert.effectType ?? 'Empty'}
+                    </div>
+                  ))
+                ) : (
+                  <div className="mixer-slot mixer-slot--placeholder">Empty</div>
+                )}
+              </div>
+
+              <div className="mixer-channel__slots track-strip__slots">
+                <div className="mixer-channel__slot-label">Sends</div>
+                {track.sends && track.sends.length > 0 ? (
+                  track.sends.map((send) => (
+                    <div className="mixer-send" key={send.id}>
+                      <span>{send.destinationChannelId}</span>
+                      <span className="track-strip__value">{Math.round(send.level * 100)}</span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="mixer-slot mixer-slot--placeholder">None</div>
+                )}
+              </div>
+
+              <div className="track-strip__control">
+                <div className="track-strip__control-header">
+                  <label className="track-strip__label">Vol</label>
+                  <span className="track-strip__value">{Math.round(track.volume * 100)}</span>
                 </div>
-                <div className="track-strip__eq-band">
-                  <label className="track-strip__label">M</label>
-                  <input
-                    type="range"
-                    min="-12"
-                    max="12"
-                    step="0.1"
-                    value={track.eqMid}
-                    title={`EQ Mid: ${track.eqMid}dB`}
-                    onChange={handleEqMidChange(track.id)}
-                    className="track-eq-slider track-eq-slider--mid"
-                  />
-                </div>
-                <div className="track-strip__eq-band">
-                  <label className="track-strip__label">H</label>
-                  <input
-                    type="range"
-                    min="-12"
-                    max="12"
-                    step="0.1"
-                    value={track.eqHigh}
-                    title={`EQ High: ${track.eqHigh}dB`}
-                    onChange={handleEqHighChange(track.id)}
-                    className="track-eq-slider track-eq-slider--high"
-                  />
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.01"
+                  value={track.volume}
+                  title={`Volume: ${Math.round(track.volume * 100)}%`}
+                  onChange={handleVolumeChange(track.id)}
+                  className="track-volume-slider"
+                  style={
+                    { '--volume-percent': getVolumePercent(track.volume) } as React.CSSProperties
+                  }
+                />
+              </div>
+
+              <div className="track-strip__control">
+                <label className="track-strip__label">Pan</label>
+                <input
+                  type="range"
+                  min="-1"
+                  max="1"
+                  step="0.01"
+                  value={track.pan}
+                  title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
+                  onChange={handlePanChange(track.id)}
+                  className="track-pan-slider"
+                  style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+                />
+              </div>
+
+              <div className="track-strip__eq">
+                <div className="track-strip__eq-label">EQ</div>
+                <div className="track-strip__eq-controls">
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">L</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqLow}
+                      title={`EQ Low: ${track.eqLow}dB`}
+                      onChange={handleEqLowChange(track.id)}
+                      className="track-eq-slider track-eq-slider--low"
+                    />
+                  </div>
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">M</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqMid}
+                      title={`EQ Mid: ${track.eqMid}dB`}
+                      onChange={handleEqMidChange(track.id)}
+                      className="track-eq-slider track-eq-slider--mid"
+                    />
+                  </div>
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">H</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqHigh}
+                      title={`EQ High: ${track.eqHigh}dB`}
+                      onChange={handleEqHighChange(track.id)}
+                      className="track-eq-slider track-eq-slider--high"
+                    />
+                  </div>
                 </div>
               </div>
-            </div>
 
-            <div className="track-strip__buttons">
-              <button
-                className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
-                title="Arm for Recording"
-                onClick={() => onToggleArm?.(track.id)}
-              >
-                R
-              </button>
-              <button
-                className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
-                title="Mute"
-                onClick={() => onToggleMute?.(track.id)}
-              >
-                M
-              </button>
-              <button
-                className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
-                title="Solo"
-                onClick={() => onToggleSolo?.(track.id)}
-              >
-                S
-              </button>
+              <div className="track-strip__buttons">
+                <button
+                  className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
+                  title="Arm for Recording"
+                  onClick={() => onToggleArm?.(track.id)}
+                >
+                  R
+                </button>
+                <button
+                  className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
+                  title="Mute"
+                  onClick={() => onToggleMute?.(track.id)}
+                >
+                  M
+                </button>
+                <button
+                  className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
+                  title="Solo"
+                  onClick={() => onToggleSolo?.(track.id)}
+                >
+                  S
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      ))}
-    </div>
-  )
-})
+        ))}
+      </div>
+    )
+  }
+)

@@ -3,9 +3,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
 import { secondsToTimePosition } from './features/timeline/operations'
-import { TopBar, AppHeader, TimelineContainer, MasterStrip, TrackList, type TrackListItem } from './features/ui/components'
+import {
+  TopBar,
+  AppHeader,
+  TimelineContainer,
+  MasterStrip,
+  TrackList,
+  type TrackListItem,
+} from './features/ui/components'
 import TrackInspector from './features/ui/components/TrackInspector'
 import PianoRoll from './features/ui/components/PianoRoll'
+import { createMixerStateFromTracks } from './features/mixer'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
@@ -16,9 +24,45 @@ import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 
 const initialTimeline: TimelineState = {
   tracks: [
-    { id: 'track-1', name: 'Track 1', volume: 1, pan: 0, muted: false, solo: false, isArmed: true, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
-    { id: 'track-2', name: 'Track 2', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
-    { id: 'track-3', name: 'Track 3', volume: 1, pan: 0, muted: false, solo: false, isArmed: false, clips: [], eqLow: 0, eqMid: 0, eqHigh: 0 },
+    {
+      id: 'track-1',
+      name: 'Track 1',
+      volume: 1,
+      pan: 0,
+      muted: false,
+      solo: false,
+      isArmed: true,
+      clips: [],
+      eqLow: 0,
+      eqMid: 0,
+      eqHigh: 0,
+    },
+    {
+      id: 'track-2',
+      name: 'Track 2',
+      volume: 1,
+      pan: 0,
+      muted: false,
+      solo: false,
+      isArmed: false,
+      clips: [],
+      eqLow: 0,
+      eqMid: 0,
+      eqHigh: 0,
+    },
+    {
+      id: 'track-3',
+      name: 'Track 3',
+      volume: 1,
+      pan: 0,
+      muted: false,
+      solo: false,
+      isArmed: false,
+      clips: [],
+      eqLow: 0,
+      eqMid: 0,
+      eqHigh: 0,
+    },
   ],
   bpm: 120,
   timeSignature: [4, 4],
@@ -30,28 +74,45 @@ const initialTimeline: TimelineState = {
 
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
+  const [mixerState, setMixerState] = useState(() =>
+    createMixerStateFromTracks(initialTimeline.tracks)
+  )
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<'arrangement' | 'piano'>('arrangement')
+  const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
 
-  const { isPlaying, currentTime, bpm, play, pause, stop, setBpm, ensureAudioReady, updateTrackVolume, updateTrackPan, engine, seekToSeconds } = useTransport(
-    {
-      timeline,
-      initialBpm: timeline.bpm,
-    }
-  )
+  const {
+    isPlaying,
+    currentTime,
+    bpm,
+    play,
+    pause,
+    stop,
+    setBpm,
+    ensureAudioReady,
+    updateTrackVolume,
+    updateTrackPan,
+    engine,
+    seekToSeconds,
+  } = useTransport({
+    timeline,
+    initialBpm: timeline.bpm,
+  })
 
-  const trackIds = useMemo(() => timeline.tracks.map(t => t.id), [timeline.tracks])
+  const trackIds = useMemo(() => timeline.tracks.map((t) => t.id), [timeline.tracks])
   const trackLevels = useTrackLevels(engine ?? null, trackIds, isPlaying)
   const masterLevel = useMasterLevel(engine ?? null, isPlaying)
   const [masterVolume, setMasterVolume] = useState(1)
 
-  const handleMasterVolumeChange = useCallback((volume: number) => {
-    setMasterVolume(volume)
-    if (engine) {
-      engine.setMasterVolume(volume)
-    }
-  }, [engine])
+  const handleMasterVolumeChange = useCallback(
+    (volume: number) => {
+      setMasterVolume(volume)
+      if (engine) {
+        engine.setMasterVolume(volume)
+      }
+    },
+    [engine]
+  )
 
   const { isRecording, startRecording, stopRecording } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
@@ -94,6 +155,7 @@ function App() {
     // New project ID so subsequent saves don't collide with the old one
     projectIdRef.current = crypto.randomUUID()
     setTimeline(loaded)
+    setMixerState(createMixerStateFromTracks(loaded.tracks))
   }, [loadProjectFromFile, timeline.tracks.length])
 
   const {
@@ -190,7 +252,7 @@ function App() {
   }, [ensureAudioReady, isRecording, startRecording, stopRecording, timeline.tracks])
 
   const handlePlay = useCallback(async () => {
-    const hasAudio = timeline.tracks.some(t => t.clips.some(c => c.audioBufferId))
+    const hasAudio = timeline.tracks.some((t) => t.clips.some((c) => c.audioBufferId))
     if (!hasAudio) {
       setPlaybackMessage('No audio is loaded. Add a recording to start playback.')
     } else {
@@ -210,29 +272,38 @@ function App() {
     stop()
   }, [stop])
 
-  const handleSeek = useCallback((beat: number) => {
-    const seconds = (beat / timeline.bpm) * 60
-    // eslint-disable-next-line no-console
-    console.log('[App] seeking to beat', { beat, seconds })
-    setTimeline(prev => ({
-      ...prev,
-      currentTime: secondsToTimePosition(seconds, timeline.bpm),
-    }))
-    seekToSeconds(seconds)
-  }, [timeline.bpm, setTimeline, seekToSeconds])
+  const handleSeek = useCallback(
+    (beat: number) => {
+      const seconds = (beat / timeline.bpm) * 60
+      // eslint-disable-next-line no-console
+      console.log('[App] seeking to beat', { beat, seconds })
+      setTimeline((prev) => ({
+        ...prev,
+        currentTime: secondsToTimePosition(seconds, timeline.bpm),
+      }))
+      seekToSeconds(seconds)
+    },
+    [timeline.bpm, setTimeline, seekToSeconds]
+  )
 
-  const trackListItems: TrackListItem[] = timeline.tracks.map((track) => ({
-    id: track.id,
-    name: track.name,
-    volume: track.volume,
-    pan: track.pan,
-    muted: track.muted,
-    solo: track.solo,
-    isArmed: track.isArmed,
-    eqLow: track.eqLow,
-    eqMid: track.eqMid,
-    eqHigh: track.eqHigh,
-  }))
+  const trackListItems: TrackListItem[] = timeline.tracks.map((track) => {
+    const mixerChannel = mixerState.trackChannels.find((channel) => channel.trackId === track.id)
+
+    return {
+      id: track.id,
+      name: track.name,
+      volume: track.volume,
+      pan: track.pan,
+      muted: track.muted,
+      solo: track.solo,
+      isArmed: track.isArmed,
+      eqLow: track.eqLow,
+      eqMid: track.eqMid,
+      eqHigh: track.eqHigh,
+      inserts: mixerChannel?.inserts ?? [],
+      sends: mixerChannel?.sends ?? [],
+    }
+  })
 
   const handleToggleMute = useCallback((trackId: string) => {
     setTimeline((current) => ({
@@ -266,84 +337,101 @@ function App() {
     }))
   }, [])
 
-  const handleVolumeChange = useCallback((trackId: string, volume: number) => {
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, volume } : track
-      ),
-    }))
-    updateTrackVolume(trackId, volume)
-  }, [updateTrackVolume])
+  const handleVolumeChange = useCallback(
+    (trackId: string, volume: number) => {
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId ? { ...track, volume } : track
+        ),
+      }))
+      updateTrackVolume(trackId, volume)
+    },
+    [updateTrackVolume]
+  )
 
-  const handlePanChange = useCallback((trackId: string, pan: number) => {
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, pan } : track
-      ),
-    }))
-    updateTrackPan(trackId, pan)
-  }, [updateTrackPan])
+  const handlePanChange = useCallback(
+    (trackId: string, pan: number) => {
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => (track.id === trackId ? { ...track, pan } : track)),
+      }))
+      updateTrackPan(trackId, pan)
+    },
+    [updateTrackPan]
+  )
 
-  const handleEqLowChange = useCallback((trackId: string, value: number) => {
-    // eslint-disable-next-line no-console
-    console.log('[App] EQ Low changed', { trackId, value })
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, eqLow: value } : track
-      ),
-    }))
-    if (engine) {
-      const chain = engine.getTrackChain?.(trackId)
-      if (chain?.effectsChain) {
-        chain.effectsChain.setEqLow(value)
+  const handleEqLowChange = useCallback(
+    (trackId: string, value: number) => {
+      // eslint-disable-next-line no-console
+      console.log('[App] EQ Low changed', { trackId, value })
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId ? { ...track, eqLow: value } : track
+        ),
+      }))
+      if (engine) {
+        const chain = engine.getTrackChain?.(trackId)
+        if (chain?.effectsChain) {
+          chain.effectsChain.setEqLow(value)
+        }
       }
-    }
-  }, [engine])
+    },
+    [engine]
+  )
 
-  const handleEqMidChange = useCallback((trackId: string, value: number) => {
-    // eslint-disable-next-line no-console
-    console.log('[App] EQ Mid changed', { trackId, value })
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, eqMid: value } : track
-      ),
-    }))
-    if (engine) {
-      const chain = engine.getTrackChain?.(trackId)
-      if (chain?.effectsChain) {
-        chain.effectsChain.setEqMid(value)
+  const handleEqMidChange = useCallback(
+    (trackId: string, value: number) => {
+      // eslint-disable-next-line no-console
+      console.log('[App] EQ Mid changed', { trackId, value })
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId ? { ...track, eqMid: value } : track
+        ),
+      }))
+      if (engine) {
+        const chain = engine.getTrackChain?.(trackId)
+        if (chain?.effectsChain) {
+          chain.effectsChain.setEqMid(value)
+        }
       }
-    }
-  }, [engine])
+    },
+    [engine]
+  )
 
-  const handleEqHighChange = useCallback((trackId: string, value: number) => {
-    // eslint-disable-next-line no-console
-    console.log('[App] EQ High changed', { trackId, value })
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === trackId ? { ...track, eqHigh: value } : track
-      ),
-    }))
-    if (engine) {
-      const chain = engine.getTrackChain?.(trackId)
-      if (chain?.effectsChain) {
-        chain.effectsChain.setEqHigh(value)
+  const handleEqHighChange = useCallback(
+    (trackId: string, value: number) => {
+      // eslint-disable-next-line no-console
+      console.log('[App] EQ High changed', { trackId, value })
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId ? { ...track, eqHigh: value } : track
+        ),
+      }))
+      if (engine) {
+        const chain = engine.getTrackChain?.(trackId)
+        if (chain?.effectsChain) {
+          chain.effectsChain.setEqHigh(value)
+        }
       }
-    }
-  }, [engine])
+    },
+    [engine]
+  )
 
   return (
     <div className="app">
       <AppHeader
         isExporting={exportStatus === 'exporting'}
         onSaveProject={handleSave}
-        onLoadProject={() => { void handleLoad() }}
-        onExportWAV={() => { void handleExport() }}
+        onLoadProject={() => {
+          void handleLoad()
+        }}
+        onExportWAV={() => {
+          void handleExport()
+        }}
       />
       <main className="app-main">
         <div className="daw-container">
@@ -423,80 +511,87 @@ function App() {
               </span>
               <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
             </div>
-           )}
-           <div className="workspace-tabs">
-             <button
-               className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
-               onClick={() => setActiveTab('arrangement')}
-             >
-               Timeline
-             </button>
-             <button
-               className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
-               onClick={() => setActiveTab('piano')}
-             >
-               Piano Roll
-             </button>
-           </div>
-           <div className="daw-ruler">
-             <span className="ruler-label">1</span>
-             <span className="ruler-label">2</span>
-             <span className="ruler-label">3</span>
-             <span className="ruler-label">4</span>
-           </div>
-            <div className="daw-workspace">
-              <TrackList
-                tracks={trackListItems}
-                levels={trackLevels}
-                selectedTrackId={selectedTrackId}
-                onSelectTrack={setSelectedTrackId}
-                onToggleMute={handleToggleMute}
-                onToggleSolo={handleToggleSolo}
-                onToggleArm={handleToggleArm}
+          )}
+          <div className="workspace-tabs">
+            <button
+              className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
+              onClick={() => setActiveTab('arrangement')}
+            >
+              Timeline
+            </button>
+            <button
+              className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
+              onClick={() => setActiveTab('piano')}
+            >
+              Piano Roll
+            </button>
+            <button
+              className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
+              onClick={() => setActiveTab('mixer')}
+            >
+              Mixer
+            </button>
+          </div>
+          <div className="daw-ruler">
+            <span className="ruler-label">1</span>
+            <span className="ruler-label">2</span>
+            <span className="ruler-label">3</span>
+            <span className="ruler-label">4</span>
+          </div>
+          <div className="daw-workspace">
+            {activeTab === 'arrangement' ? (
+              <TimelineContainer
+                timeline={timeline}
+                onTimelineChange={setTimeline}
+                playheadSeconds={currentTime}
+                onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}
-                onPanChange={handlePanChange}
-                onEqLowChange={handleEqLowChange}
-                onEqMidChange={handleEqMidChange}
-                onEqHighChange={handleEqHighChange}
               />
-              <MasterStrip
-                level={masterLevel}
-                volume={masterVolume}
-                onVolumeChange={handleMasterVolumeChange}
-              />
-              {activeTab === 'arrangement' ? (
-                <TimelineContainer
-                  timeline={timeline}
-                  onTimelineChange={setTimeline}
-                  playheadSeconds={currentTime}
-                  onSeek={handleSeek}
+            ) : activeTab === 'piano' ? (
+              <PianoRoll />
+            ) : (
+              <>
+                <TrackList
+                  tracks={trackListItems}
+                  levels={trackLevels}
+                  selectedTrackId={selectedTrackId}
+                  onSelectTrack={setSelectedTrackId}
+                  onToggleMute={handleToggleMute}
+                  onToggleSolo={handleToggleSolo}
+                  onToggleArm={handleToggleArm}
                   onVolumeChange={handleVolumeChange}
+                  onPanChange={handlePanChange}
+                  onEqLowChange={handleEqLowChange}
+                  onEqMidChange={handleEqMidChange}
+                  onEqHighChange={handleEqHighChange}
                 />
-              ) : (
-                <PianoRoll />
-              )}
-              <div className="daw-workspace__inspector">
-                {selectedTrackId ? (
-                  (() => {
-                    const track = timeline.tracks.find(t => t.id === selectedTrackId)
-                    if (!track) return null
-                    return (
-                      <TrackInspector
-                        track={{
-                          id: track.id,
-                          name: track.name,
-                          devices: [],
-                        }}
-                      />
-                    )
-                  })()
-                ) : (
-                  <div className="track-inspector__placeholder">
-                    No track selected
-                  </div>
-                )}
-              </div>
-            </div>
+                <MasterStrip
+                  level={masterLevel}
+                  volume={masterVolume}
+                  onVolumeChange={handleMasterVolumeChange}
+                />
+                <div className="daw-workspace__inspector">
+                  {selectedTrackId ? (
+                    (() => {
+                      const track = timeline.tracks.find((t) => t.id === selectedTrackId)
+                      if (!track) return null
+                      return (
+                        <TrackInspector
+                          track={{
+                            id: track.id,
+                            name: track.name,
+                            devices: [],
+                          }}
+                        />
+                      )
+                    })()
+                  ) : (
+                    <div className="track-inspector__placeholder">No track selected</div>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </main>
     </div>
