@@ -1176,7 +1176,7 @@ button.mixer-slot {
 
 .recording-countdown__value {
   position: relative;
-  margin: 1rem auto 1.25rem;
+  margin: 1rem auto 0.75rem;
   color: #ffadad;
   font-family: var(--font-mono);
   font-size: 5rem;
@@ -1185,6 +1185,16 @@ button.mixer-slot {
   font-variant-numeric: tabular-nums;
   text-shadow: 0 0 22px rgba(255, 173, 173, 0.22);
   animation: countdown-number 1s ease-out infinite;
+}
+
+.recording-countdown__target {
+  position: relative;
+  min-height: 1.2rem;
+  margin: 0 0 1.25rem;
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.4;
 }
 
 .recording-countdown__cancel {

@@ -234,10 +234,25 @@ function App() {
     cancelRecording,
   } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
+  const [recordingTargetTrackIds, setRecordingTargetTrackIds] = useState<string[]>([])
   const recordStartSecondsRef = useRef(0)
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
   const previousRecordingStateRef = useRef(recordingState)
+
+  const recordingTargetTracks = useMemo(
+    () =>
+      recordingTargetTrackIds
+        .map((id) => timeline.tracks.find((track) => track.id === id))
+        .filter((track): track is TimelineState['tracks'][number] => Boolean(track)),
+    [recordingTargetTrackIds, timeline.tracks]
+  )
+  const recordingTargetLabel = useMemo(() => {
+    if (recordingTargetTracks.length === 0) return ''
+    if (recordingTargetTracks.length === 1) return recordingTargetTracks[0].name
+
+    return recordingTargetTracks.map((track) => track.name).join(', ')
+  }, [recordingTargetTracks])
 
   useEffect(() => {
     currentTimeRef.current = currentTime
@@ -316,9 +331,24 @@ function App() {
     await exportWAV(timeline, blobMap, 'waveforge-export.wav')
   }, [exportWAV, timeline])
 
+  const resolveRecordingTargetTrackIds = useCallback((): string[] => {
+    const armedTrackIds = timeline.tracks.filter((track) => track.isArmed).map((track) => track.id)
+    if (armedTrackIds.length > 0) return armedTrackIds
+
+    if (selectedTrackId && timeline.tracks.some((track) => track.id === selectedTrackId)) {
+      return [selectedTrackId]
+    }
+
+    const firstTrack = timeline.tracks[0]
+    return firstTrack ? [firstTrack.id] : []
+  }, [selectedTrackId, timeline.tracks])
+
   const finishRecording = useCallback(async () => {
     const session = await stopRecording()
-    if (!session?.audioBlob || session.duration <= 0) return
+    if (!session?.audioBlob || session.duration <= 0) {
+      setRecordingTargetTrackIds([])
+      return
+    }
 
     const waveformData = await extractWaveformData(session.audioBlob).catch((error) => {
       console.error('[App] waveform extraction failed', error)
@@ -333,30 +363,35 @@ function App() {
     const audioBufferId = URL.createObjectURL(session.audioBlob)
     const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
     const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
-    const newClip = createClip(
-      crypto.randomUUID(),
-      'Recording',
-      startPos,
-      durationPos,
-      '#ffadad',
-      audioBufferId,
-      waveformData
-    )
     setTimeline((prev) => {
-      const armedTrack = prev.tracks.find((t) => t.isArmed)
-      if (!armedTrack) {
-        // Auto-arm first track if none armed.
-        const tracks = prev.tracks.map((t, i) =>
-          i === 0 ? { ...t, clips: [...t.clips, newClip], isArmed: true } : t
-        )
-        return { ...prev, tracks }
-      }
+      const targetTrackIds = recordingTargetTrackIds.filter((id) =>
+        prev.tracks.some((track) => track.id === id)
+      )
+      if (targetTrackIds.length === 0) return prev
+
       const tracks = prev.tracks.map((t) =>
-        t.isArmed ? { ...t, clips: [...t.clips, newClip] } : t
+        targetTrackIds.includes(t.id)
+          ? {
+              ...t,
+              clips: [
+                ...t.clips,
+                createClip(
+                  crypto.randomUUID(),
+                  'Recording',
+                  startPos,
+                  durationPos,
+                  '#ffadad',
+                  audioBufferId,
+                  waveformData
+                ),
+              ],
+            }
+          : t
       )
       return { ...prev, tracks }
     })
-  }, [stopRecording])
+    setRecordingTargetTrackIds([])
+  }, [recordingTargetTrackIds, stopRecording])
 
   const handleRecord = useCallback(async () => {
     if (recordingState === 'recording') {
@@ -365,6 +400,7 @@ function App() {
 
     if (recordingState === 'countdown') {
       cancelRecording()
+      setRecordingTargetTrackIds([])
       return
     }
 
@@ -372,21 +408,32 @@ function App() {
       return
     }
 
-    const armedTrack = timeline.tracks.find((t) => t.isArmed)
-    if (!armedTrack) {
-      setRecordingError('Please arm a track first (click the R button).')
+    const targetTrackIds = resolveRecordingTargetTrackIds()
+    if (targetTrackIds.length === 0) {
+      setRecordingError('Add a track or select a recording target before recording.')
       return
     }
+
+    const targetTracks = timeline.tracks.filter((track) => targetTrackIds.includes(track.id))
+    setRecordingTargetTrackIds(targetTrackIds)
     setRecordingError(null)
     await ensureAudioReady('record')
     console.log('[App] recording requested', {
-      armedTrack: armedTrack.name,
+      targetTracks: targetTracks.map((track) => track.name),
     })
     const success = await startRecording()
     if (!success) {
+      setRecordingTargetTrackIds([])
       setRecordingError('Microphone access denied. Please allow microphone access and try again.')
     }
-  }, [cancelRecording, ensureAudioReady, recordingState, startRecording, timeline.tracks])
+  }, [
+    cancelRecording,
+    ensureAudioReady,
+    recordingState,
+    resolveRecordingTargetTrackIds,
+    startRecording,
+    timeline.tracks,
+  ])
 
   const handlePlay = useCallback(async () => {
     const hasAudio = timeline.tracks.some((t) => t.clips.some((c) => c.audioBufferId))
@@ -416,6 +463,7 @@ function App() {
 
     if (recordingState === 'countdown') {
       cancelRecording()
+      setRecordingTargetTrackIds([])
       handledRecording = true
     }
 
@@ -708,7 +756,16 @@ function App() {
                 <div className="recording-countdown__value" aria-live="polite">
                   {countdownValue}
                 </div>
-                <button className="btn recording-countdown__cancel" onClick={cancelRecording}>
+                {recordingTargetLabel && (
+                  <p className="recording-countdown__target">Target: {recordingTargetLabel}</p>
+                )}
+                <button
+                  className="btn recording-countdown__cancel"
+                  onClick={() => {
+                    cancelRecording()
+                    setRecordingTargetTrackIds([])
+                  }}
+                >
                   Cancel
                 </button>
               </div>
@@ -734,6 +791,11 @@ function App() {
           {recordingState === 'stopping' && (
             <div className="status-bar status-bar--info" role="status">
               Stopping recording…
+            </div>
+          )}
+          {recordingState === 'recording' && recordingTargetLabel && (
+            <div className="status-bar status-bar--info" role="status">
+              Recording to {recordingTargetLabel}
             </div>
           )}
           {playbackMessage && (
