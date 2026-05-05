@@ -29,6 +29,7 @@ const COUNTDOWN_SECONDS = 3
 export const useRecording = (): UseRecordingReturn => {
   const recorderRef = useRef<AudioRecorder | null>(null)
   const isMountedRef = useRef(false)
+  const stopInProgressRef = useRef(false)
   const [recordingState, setRecordingState] = useState<RecordingStateName>('idle')
   const [isPaused, setIsPaused] = useState(false)
   const [duration, setDuration] = useState(0)
@@ -100,9 +101,14 @@ export const useRecording = (): UseRecordingReturn => {
     if (recordingState !== 'idle' && recordingState !== 'error') return false
 
     try {
-      setRecordingState('requesting-permission')
-      const hasPermission =
-        recorderRef.current.hasPermission() || (await recorderRef.current.requestPermission())
+      const needsPermission = !recorderRef.current.hasPermission()
+      if (needsPermission) {
+        setRecordingState('requesting-permission')
+      }
+
+      const hasPermission = needsPermission
+        ? await recorderRef.current.requestPermission()
+        : await recorderRef.current.ensureStream()
       if (!isMountedRef.current) return false
       if (!hasPermission) {
         setRecordingState('error')
@@ -139,6 +145,7 @@ export const useRecording = (): UseRecordingReturn => {
 
   const stopRecording = useCallback(async (): Promise<RecordingSession | null> => {
     if (!recorderRef.current) return null
+    if (stopInProgressRef.current) return null
 
     if (recordingState === 'countdown') {
       clearCountdown()
@@ -152,9 +159,11 @@ export const useRecording = (): UseRecordingReturn => {
 
     clearDurationTimer()
     setRecordingState('stopping')
+    stopInProgressRef.current = true
 
     try {
       const session = await recorderRef.current.stop()
+      stopInProgressRef.current = false
       if (!isMountedRef.current) return session
       setRecordingState('idle')
       setIsPaused(false)
@@ -162,6 +171,7 @@ export const useRecording = (): UseRecordingReturn => {
 
       return session
     } catch (error) {
+      stopInProgressRef.current = false
       if (!isMountedRef.current) return null
       console.error('Failed to stop recording:', error)
       setRecordingState('error')
@@ -195,6 +205,7 @@ export const useRecording = (): UseRecordingReturn => {
     clearDurationTimer()
 
     recorderRef.current.cancel()
+    stopInProgressRef.current = false
     setRecordingState('idle')
     setIsPaused(false)
     setDuration(0)

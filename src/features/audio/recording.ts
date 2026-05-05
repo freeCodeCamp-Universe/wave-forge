@@ -74,14 +74,24 @@ export class AudioRecorder {
   private audioChunks: Blob[] = []
   private stream: MediaStream | null = null
   private session: RecordingSession | null = null
+  private permissionGranted = false
 
-  async requestPermission(): Promise<boolean> {
+  private async openStream(): Promise<boolean> {
     try {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      this.permissionGranted = true
       return true
     } catch {
       return false
     }
+  }
+
+  async requestPermission(): Promise<boolean> {
+    return this.openStream()
+  }
+
+  async ensureStream(): Promise<boolean> {
+    return this.hasActiveStream() || this.openStream()
   }
 
   isSupported(): boolean {
@@ -93,14 +103,18 @@ export class AudioRecorder {
   }
 
   hasPermission(): boolean {
+    return this.permissionGranted
+  }
+
+  hasActiveStream(): boolean {
     return (
       this.stream !== null && this.stream.getTracks().some((track) => track.readyState === 'live')
     )
   }
 
   async start(): Promise<RecordingSession> {
-    if (!this.stream) {
-      const hasPermission = await this.requestPermission()
+    if (!this.hasActiveStream()) {
+      const hasPermission = await this.ensureStream()
       if (!hasPermission) {
         throw new Error('Microphone permission denied')
       }
@@ -144,22 +158,29 @@ export class AudioRecorder {
         return
       }
 
+      const mediaRecorder = this.mediaRecorder
+      const session = this.session
+
       this.mediaRecorder.onstop = () => {
         const audioBlob = new Blob(this.audioChunks, { type: 'audio/webm' })
 
-        this.session!.endTime = Date.now()
-        this.session!.duration = (this.session!.endTime - this.session!.startTime) / 1000
-        this.session!.audioBlob = audioBlob
+        session.endTime = Date.now()
+        session.duration = (session.endTime - session.startTime) / 1000
+        session.audioBlob = audioBlob
 
-        resolve(this.session!)
+        this.releaseStream()
+        this.mediaRecorder = null
+        this.session = null
+
+        resolve(session)
       }
 
       this.mediaRecorder.onerror = (event) => {
         reject(event)
       }
 
-      if (this.mediaRecorder.state !== 'inactive') {
-        this.mediaRecorder.stop()
+      if (mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop()
       } else {
         reject(new Error('Recording already stopped'))
       }
@@ -173,14 +194,19 @@ export class AudioRecorder {
     this.audioChunks = []
     this.mediaRecorder = null
     this.session = null
+    this.releaseStream()
   }
 
-  cleanup(): void {
-    this.cancel()
+  releaseStream(): void {
     if (this.stream) {
       this.stream.getTracks().forEach((track) => track.stop())
       this.stream = null
     }
+  }
+
+  cleanup(): void {
+    this.cancel()
+    this.releaseStream()
   }
 
   getState(): RecordingState {

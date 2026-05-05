@@ -360,7 +360,6 @@ function App() {
 
   const handleRecord = useCallback(async () => {
     if (recordingState === 'recording') {
-      await finishRecording()
       return
     }
 
@@ -387,14 +386,7 @@ function App() {
     if (!success) {
       setRecordingError('Microphone access denied. Please allow microphone access and try again.')
     }
-  }, [
-    cancelRecording,
-    ensureAudioReady,
-    finishRecording,
-    recordingState,
-    startRecording,
-    timeline.tracks,
-  ])
+  }, [cancelRecording, ensureAudioReady, recordingState, startRecording, timeline.tracks])
 
   const handlePlay = useCallback(async () => {
     const hasAudio = timeline.tracks.some((t) => t.clips.some((c) => c.audioBufferId))
@@ -415,18 +407,22 @@ function App() {
   const handleStop = useCallback(() => {
     setPlaybackMessage(null)
 
+    let handledRecording = false
+
     if (recordingState === 'recording') {
       void finishRecording()
-      return
+      handledRecording = true
     }
 
     if (recordingState === 'countdown') {
       cancelRecording()
-      return
+      handledRecording = true
     }
 
-    stop()
-  }, [cancelRecording, finishRecording, recordingState, stop])
+    if (isPlaying || !handledRecording) {
+      stop()
+    }
+  }, [cancelRecording, finishRecording, isPlaying, recordingState, stop])
 
   const handleSeek = useCallback(
     (beat: number) => {

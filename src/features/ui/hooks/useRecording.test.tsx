@@ -13,9 +13,33 @@ type MockMediaRecorderInstance = {
   resume: ReturnType<typeof vi.fn>
 }
 
-const createMockStream = () => ({
-  getTracks: vi.fn(() => [{ readyState: 'live', stop: vi.fn() }]),
-})
+type MockTrack = {
+  readyState: 'live' | 'ended'
+  stop: ReturnType<typeof vi.fn>
+}
+
+type MockStream = {
+  tracks: MockTrack[]
+  getTracks: ReturnType<typeof vi.fn<() => MockTrack[]>>
+}
+
+const createMockStream = (): MockStream => {
+  const stream: MockStream = {
+    tracks: [
+      {
+        readyState: 'live',
+        stop: vi.fn(function (this: MockTrack) {
+          this.readyState = 'ended'
+        }),
+      },
+    ],
+    getTracks: vi.fn(function (this: MockStream) {
+      return this.tracks
+    }),
+  }
+
+  return stream
+}
 
 const createMockMediaRecorder = (): MockMediaRecorderInstance => {
   const recorder: MockMediaRecorderInstance = {
@@ -45,12 +69,18 @@ const createMockMediaRecorder = (): MockMediaRecorderInstance => {
 describe('useRecording countdown behavior', () => {
   const originalMediaRecorder = window.MediaRecorder
   let mediaRecorderInstances: MockMediaRecorderInstance[]
+  let streamInstances: MockStream[]
   let getUserMedia: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
     vi.useFakeTimers()
     mediaRecorderInstances = []
-    getUserMedia = vi.fn().mockResolvedValue(createMockStream())
+    streamInstances = []
+    getUserMedia = vi.fn().mockImplementation(() => {
+      const stream = createMockStream()
+      streamInstances.push(stream)
+      return Promise.resolve(stream)
+    })
     navigator.mediaDevices.getUserMedia = getUserMedia
     window.MediaRecorder = vi.fn(() => {
       const recorder = createMockMediaRecorder()
@@ -112,7 +142,7 @@ describe('useRecording countdown behavior', () => {
     expect(mediaRecorderInstances).toHaveLength(0)
   })
 
-  it('does not request permission again after a live stream has already been granted', async () => {
+  it('re-enters countdown without showing permission pending after permission has been granted', async () => {
     const { result } = renderHook(() => useRecording())
 
     await act(async () => {
@@ -132,9 +162,31 @@ describe('useRecording countdown behavior', () => {
       await result.current.startRecording()
     })
 
-    expect(getUserMedia).toHaveBeenCalledTimes(1)
     expect(result.current.recordingState).toBe('countdown')
     expect(result.current.countdownValue).toBe(3)
+  })
+
+  it('calls MediaRecorder.stop exactly once and releases mic tracks after recording stops', async () => {
+    const { result } = renderHook(() => useRecording())
+
+    await act(async () => {
+      await result.current.startRecording()
+    })
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+      await Promise.resolve()
+    })
+
+    const stopPromise = act(async () => {
+      await Promise.all([result.current.stopRecording(), result.current.stopRecording()])
+    })
+    await stopPromise
+
+    expect(mediaRecorderInstances[0].stop).toHaveBeenCalledTimes(1)
+    expect(streamInstances[0].tracks[0].stop).toHaveBeenCalledTimes(1)
+    expect(streamInstances[0].tracks[0].readyState).toBe('ended')
+    expect(result.current.recordingState).toBe('idle')
   })
 
   it('clears countdown timers on unmount', async () => {

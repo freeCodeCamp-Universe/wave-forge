@@ -64,14 +64,16 @@ export const TransportBar = ({
   const isRecordActive =
     isRecording || recordingState === 'countdown' || recordingState === 'stopping'
   const isRecordDisabled =
-    recordingState === 'requesting-permission' || recordingState === 'stopping'
+    recordingState === 'requesting-permission' ||
+    recordingState === 'recording' ||
+    recordingState === 'stopping'
   const recordTitle =
     recordingState === 'requesting-permission'
       ? 'Requesting Microphone'
       : recordingState === 'countdown'
         ? `Cancel Recording Countdown${countdownValue !== null ? ` (${countdownValue})` : ''}`
         : recordingState === 'recording'
-          ? 'Stop Recording'
+          ? 'Recording'
           : recordingState === 'stopping'
             ? 'Stopping Recording'
             : 'Record'
