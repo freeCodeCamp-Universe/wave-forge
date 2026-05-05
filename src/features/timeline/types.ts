@@ -20,20 +20,21 @@ export interface Clip {
   color: string
   audioBufferId?: string
   waveformData?: number[]
+  isRecordingPreview?: boolean
 }
 
 export interface Track {
-  id: TrackId;
-  name: string;
-  volume: number;
-  pan: number;
-  muted: boolean;
-  solo: boolean;
-  isArmed: boolean;
-  clips: Clip[];
-  eqLow: number;
-  eqMid: number;
-  eqHigh: number;
+  id: TrackId
+  name: string
+  volume: number
+  pan: number
+  muted: boolean
+  solo: boolean
+  isArmed: boolean
+  clips: Clip[]
+  eqLow: number
+  eqMid: number
+  eqHigh: number
 }
 
 export interface TimelineState {

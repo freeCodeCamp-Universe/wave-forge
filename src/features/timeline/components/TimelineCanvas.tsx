@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { TimelineState, TimePosition, Clip, Track } from '../types'
 
 const TRACK_HEIGHT = 80
@@ -66,7 +66,7 @@ export const hitTestClip = (
   x: number,
   y: number,
   timeline: TimelineState,
-  viewport: TimelineViewport,
+  viewport: TimelineViewport
 ): ClipHitResult | null => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBeat = viewport.scrollX / pixelsPerBeat
@@ -131,6 +131,7 @@ interface RenderData {
   playheadBeat: number
   dragState: DragState | null
   scrubBeats: number | null
+  recordingPreviewWaveforms: Map<string, Float32Array> | null
 }
 
 const drawRuler = (
@@ -189,6 +190,7 @@ const drawClip = (
   startBeat: number,
   isSelected: boolean,
   dragState: DragState | null,
+  liveWaveformData?: Float32Array
 ): void => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
 
@@ -207,6 +209,215 @@ const drawClip = (
 
   if (x + width < TRACK_HEADER_WIDTH && x < TRACK_HEADER_WIDTH) return
 
+  const isRecordingPreview = clip.isRecordingPreview === true
+
+  if (isRecordingPreview) {
+    drawRecordingPreviewClip(ctx, clip, x, y, width, height, isSelected, liveWaveformData)
+    return
+  }
+
+  drawStandardClip(ctx, clip, x, y, width, height, isSelected)
+}
+
+const drawClipWaveform = (
+  ctx: CanvasRenderingContext2D,
+  waveformData: ArrayLike<number>,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  strokeStyle: string,
+  fillColor = 'rgba(255, 255, 255, 0.22)'
+): void => {
+  if (waveformData.length === 0 || width <= 8) return
+
+  const centerY = y + height / 2
+  const amplitudeScale = Math.max(1, (height - 18) / 2)
+  const canvasWidth = ctx.canvas.getBoundingClientRect().width || ctx.canvas.width
+  const clipLeft = x + 6
+  const clipRight = x + width - 6
+  const visibleLeft = Math.max(clipLeft, TRACK_HEADER_WIDTH)
+  const visibleRight = Math.min(clipRight, canvasWidth)
+
+  if (visibleRight <= visibleLeft) return
+
+  const firstPixel = Math.ceil(visibleLeft)
+  const lastPixel = Math.floor(visibleRight)
+  const visiblePixelCount = Math.max(1, lastPixel - firstPixel + 1)
+  const clipDrawableWidth = Math.max(1, clipRight - clipLeft)
+  const upperEnvelope: number[] = []
+  const lowerEnvelope: number[] = []
+  const xPositions: number[] = []
+
+  for (let pixelOffset = 0; pixelOffset < visiblePixelCount; pixelOffset++) {
+    const pixelX = firstPixel + pixelOffset
+    const binStartRatio = Math.max(0, (pixelX - clipLeft) / clipDrawableWidth)
+    const binEndRatio = Math.min(1, (pixelX + 1 - clipLeft) / clipDrawableWidth)
+    const startIndex = Math.min(
+      waveformData.length - 1,
+      Math.max(0, Math.floor(binStartRatio * waveformData.length))
+    )
+    const endIndex = Math.min(
+      waveformData.length - 1,
+      Math.max(startIndex, Math.ceil(binEndRatio * waveformData.length) - 1)
+    )
+
+    let minAmplitude = 1
+    let maxAmplitude = -1
+
+    for (let sampleIndex = startIndex; sampleIndex <= endIndex; sampleIndex++) {
+      const amplitude = Math.max(-1, Math.min(1, waveformData[sampleIndex]))
+      minAmplitude = Math.min(minAmplitude, amplitude)
+      maxAmplitude = Math.max(maxAmplitude, amplitude)
+    }
+
+    xPositions.push(pixelX + 0.5)
+    upperEnvelope.push(centerY - maxAmplitude * amplitudeScale)
+    lowerEnvelope.push(centerY - minAmplitude * amplitudeScale)
+  }
+
+  const smoothEnvelope = (points: number[]): number[] =>
+    points.map((point, index) => {
+      const previous = points[Math.max(0, index - 1)]
+      const next = points[Math.min(points.length - 1, index + 1)]
+      return previous * 0.2 + point * 0.6 + next * 0.2
+    })
+
+  const smoothedUpperEnvelope = smoothEnvelope(upperEnvelope)
+  const smoothedLowerEnvelope = smoothEnvelope(lowerEnvelope)
+  const fillGradient = ctx.createLinearGradient(0, y + 4, 0, y + height - 4)
+
+  fillGradient.addColorStop(0, 'rgba(255, 255, 255, 0.06)')
+  fillGradient.addColorStop(0.5, fillColor)
+  fillGradient.addColorStop(1, 'rgba(255, 255, 255, 0.06)')
+
+  ctx.save()
+  ctx.imageSmoothingEnabled = true
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.clip()
+
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(visibleLeft, centerY)
+  ctx.lineTo(visibleRight, centerY)
+  ctx.stroke()
+
+  ctx.fillStyle = fillGradient
+  ctx.strokeStyle = strokeStyle
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+
+  smoothedUpperEnvelope.forEach((point, index) => {
+    const pointX = xPositions[index]
+    if (index === 0) {
+      ctx.moveTo(pointX, point)
+      return
+    }
+
+    const previousX = xPositions[index - 1]
+    const previousY = smoothedUpperEnvelope[index - 1]
+    const controlX = (previousX + pointX) / 2
+
+    ctx.quadraticCurveTo(controlX, previousY, pointX, point)
+  })
+
+  for (let index = smoothedLowerEnvelope.length - 1; index >= 0; index--) {
+    const pointX = xPositions[index]
+    const point = smoothedLowerEnvelope[index]
+
+    if (index === smoothedLowerEnvelope.length - 1) {
+      ctx.lineTo(pointX, point)
+      continue
+    }
+
+    const previousX = xPositions[index + 1]
+    const previousY = smoothedLowerEnvelope[index + 1]
+    const controlX = (previousX + pointX) / 2
+
+    ctx.quadraticCurveTo(controlX, previousY, pointX, point)
+  }
+
+  ctx.closePath()
+  ctx.fill()
+
+  ctx.beginPath()
+  smoothedUpperEnvelope.forEach((point, index) => {
+    const pointX = xPositions[index]
+    if (index === 0) {
+      ctx.moveTo(pointX, point)
+      return
+    }
+    ctx.lineTo(pointX, point)
+  })
+  smoothedLowerEnvelope.forEach((point, index) => {
+    const pointX = xPositions[index]
+    if (index === 0) {
+      ctx.moveTo(pointX, point)
+      return
+    }
+    ctx.lineTo(pointX, point)
+  })
+  ctx.stroke()
+  ctx.restore()
+}
+
+const drawRecordingPreviewClip = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  isSelected: boolean,
+  liveWaveformData?: Float32Array
+): void => {
+  ctx.fillStyle = 'rgba(255, 173, 173, 0.18)'
+  ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
+  ctx.lineWidth = 2
+  ctx.setLineDash([6, 4])
+
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.fill()
+  ctx.stroke()
+  ctx.setLineDash([])
+
+  const waveformData = liveWaveformData ?? clip.waveformData
+
+  if (waveformData && waveformData.length > 0) {
+    drawClipWaveform(
+      ctx,
+      waveformData,
+      x,
+      y,
+      width,
+      height,
+      'rgba(255, 173, 173, 0.92)',
+      'rgba(255, 173, 173, 0.3)'
+    )
+  }
+
+  if (width > 40) {
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '12px "Fira Mono", monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(clip.name, x + 6, y + 20)
+  }
+}
+
+const drawStandardClip = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  isSelected: boolean
+): void => {
   ctx.fillStyle = '#ffffff20'
   ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
   ctx.lineWidth = isSelected ? 2 : 1
@@ -216,31 +427,8 @@ const drawClip = (
   ctx.fill()
   ctx.stroke()
 
-  if (clip.waveformData && clip.waveformData.length > 0 && width > 8) {
-    const centerY = y + height / 2
-    const drawableWidth = Math.max(1, width - 12)
-    const stepX = drawableWidth / Math.max(1, clip.waveformData.length - 1)
-    const amplitudeScale = (height - 24) / 2
-
-    ctx.save()
-    ctx.beginPath()
-    ctx.roundRect(x, y, width, height, 4)
-    ctx.clip()
-
-    ctx.strokeStyle = '#f5f6f7'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-
-    clip.waveformData.forEach((amplitude, index) => {
-      const sampleX = x + 6 + index * stepX
-      const sampleHeight = Math.max(1, amplitude * amplitudeScale)
-
-      ctx.moveTo(sampleX, centerY - sampleHeight)
-      ctx.lineTo(sampleX, centerY + sampleHeight)
-    })
-
-    ctx.stroke()
-    ctx.restore()
+  if (clip.waveformData && clip.waveformData.length > 0) {
+    drawClipWaveform(ctx, clip.waveformData, x, y, width, height, '#f5f6f7')
   }
 
   if (width > 40) {
@@ -294,7 +482,8 @@ const drawTracks = (
   viewport: TimelineViewport,
   startBeat: number,
   selectedClipId: string | null,
-  dragState: DragState | null
+  dragState: DragState | null,
+  recordingPreviewWaveforms: Map<string, Float32Array> | null
 ): void => {
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(
@@ -325,7 +514,8 @@ const drawTracks = (
         viewport,
         startBeat,
         clip.id === selectedClipId,
-        dragState
+        dragState,
+        recordingPreviewWaveforms?.get(clip.id)
       )
     })
   })
@@ -366,15 +556,24 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
 
   drawRuler(ctx, viewport, ctx.canvas.width, startBeat)
   drawTrackHeaders(ctx, timeline.tracks, data.selectedTrackId)
-  drawTracks(ctx, timeline.tracks, viewport, startBeat, data.selectedClipId, dragState)
+  drawTracks(
+    ctx,
+    timeline.tracks,
+    viewport,
+    startBeat,
+    data.selectedClipId,
+    dragState,
+    data.recordingPreviewWaveforms
+  )
 
   const currentBeat =
-    scrubBeats !== null ? scrubBeats :
-    playheadBeat !== undefined
-      ? playheadBeat
-      : ((timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
+    scrubBeats !== null
+      ? scrubBeats
+      : playheadBeat !== undefined
+        ? playheadBeat
+        : (timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
           timeline.currentTime.beats +
-          timeline.currentTime.sixteenths / 4)
+          timeline.currentTime.sixteenths / 4
   drawPlayhead(ctx, currentBeat, viewport, startBeat)
 }
 
@@ -430,6 +629,7 @@ interface TimelineCanvasProps {
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
+  recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
 }
 
 export const TimelineCanvas = ({
@@ -444,6 +644,7 @@ export const TimelineCanvas = ({
   onClipResize,
   onSeek,
   onSnapEnabled = true,
+  recordingPreviewWaveformsRef,
 }: TimelineCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
@@ -474,7 +675,10 @@ export const TimelineCanvas = ({
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
       const newStartBeats = drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
       const snapped = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [viewportRef.current.beatsPerBar, 4])
+        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [
+            viewportRef.current.beatsPerBar,
+            4,
+          ])
         : beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4])
 
       if (snapped.bars >= 1) {
@@ -484,7 +688,10 @@ export const TimelineCanvas = ({
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
       const newDurationBeats = drag.originalDurationBeats + drag.dragOffsetPixels / pixelsPerBeat
       const snapped = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [viewportRef.current.beatsPerBar, 4])
+        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [
+            viewportRef.current.beatsPerBar,
+            4,
+          ])
         : beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4])
 
       if (snapped.bars > 0 || snapped.beats > 0 || snapped.sixteenths > 0) {
@@ -525,8 +732,14 @@ export const TimelineCanvas = ({
       if (hit) {
         onClipSelect(hit.clip.id)
 
-        const originalStartBeats = timePositionToBeats(hit.clip.startTime, [viewportRef.current.beatsPerBar, 4])
-        const originalDurationBeats = timePositionToBeats(hit.clip.duration, [viewportRef.current.beatsPerBar, 4])
+        const originalStartBeats = timePositionToBeats(hit.clip.startTime, [
+          viewportRef.current.beatsPerBar,
+          4,
+        ])
+        const originalDurationBeats = timePositionToBeats(hit.clip.duration, [
+          viewportRef.current.beatsPerBar,
+          4,
+        ])
 
         dragRef.current = {
           clipId: hit.clip.id,
@@ -575,8 +788,12 @@ export const TimelineCanvas = ({
 
       if (drag.edge === 'body') {
         drag.dragOffsetPixels = deltaPixels
-        drag.currentTrackIndex = Math.max(0,
-          Math.min(timelineRef.current.tracks.length - 1, Math.floor((pos.y - HEADER_HEIGHT) / TRACK_HEIGHT))
+        drag.currentTrackIndex = Math.max(
+          0,
+          Math.min(
+            timelineRef.current.tracks.length - 1,
+            Math.floor((pos.y - HEADER_HEIGHT) / TRACK_HEIGHT)
+          )
         )
       } else if (drag.edge === 'right') {
         drag.dragOffsetPixels = deltaPixels
@@ -638,6 +855,7 @@ export const TimelineCanvas = ({
         playheadBeat: playheadBeatRef.current ?? 0,
         dragState: dragRef.current,
         scrubBeats: scrubBeatsRef.current,
+        recordingPreviewWaveforms: recordingPreviewWaveformsRef?.current ?? null,
       })
 
       rafRef.current = requestAnimationFrame(renderLoop)

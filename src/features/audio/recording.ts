@@ -75,6 +75,9 @@ export class AudioRecorder {
   private stream: MediaStream | null = null
   private session: RecordingSession | null = null
   private permissionGranted = false
+  private analysisAudioContext: AudioContext | null = null
+  private analysisSourceNode: MediaStreamAudioSourceNode | null = null
+  public analyserNode: AnalyserNode | null = null
 
   private async openStream(): Promise<boolean> {
     try {
@@ -112,6 +115,53 @@ export class AudioRecorder {
     )
   }
 
+  private setupWaveformAnalysis(): void {
+    if (!this.stream) return
+
+    this.cleanupWaveformAnalysis()
+
+    const context = new AudioContext()
+    const sourceNode = context.createMediaStreamSource(this.stream)
+    const analyserNode = context.createAnalyser()
+
+    analyserNode.fftSize = 2048
+    analyserNode.smoothingTimeConstant = 0.8
+    sourceNode.connect(analyserNode)
+
+    this.analysisAudioContext = context
+    this.analysisSourceNode = sourceNode
+    this.analyserNode = analyserNode
+  }
+
+  private cleanupWaveformAnalysis(): void {
+    if (this.analysisSourceNode) {
+      this.analysisSourceNode.disconnect()
+      this.analysisSourceNode = null
+    }
+
+    if (this.analyserNode) {
+      this.analyserNode.disconnect()
+      this.analyserNode = null
+    }
+
+    if (this.analysisAudioContext) {
+      if (this.analysisAudioContext.state !== 'closed') {
+        void this.analysisAudioContext.close()
+      }
+      this.analysisAudioContext = null
+    }
+  }
+
+  getWaveformData(): Float32Array {
+    if (!this.analyserNode) {
+      return new Float32Array(0)
+    }
+
+    const waveformData = new Float32Array(this.analyserNode.fftSize)
+    this.analyserNode.getFloatTimeDomainData(waveformData)
+    return waveformData
+  }
+
   async start(): Promise<RecordingSession> {
     if (!this.hasActiveStream()) {
       const hasPermission = await this.ensureStream()
@@ -119,6 +169,8 @@ export class AudioRecorder {
         throw new Error('Microphone permission denied')
       }
     }
+
+    this.setupWaveformAnalysis()
 
     this.audioChunks = []
     this.session = createRecordingSession()
@@ -168,6 +220,7 @@ export class AudioRecorder {
         session.duration = (session.endTime - session.startTime) / 1000
         session.audioBlob = audioBlob
 
+        this.cleanupWaveformAnalysis()
         this.releaseStream()
         this.mediaRecorder = null
         this.session = null
@@ -194,6 +247,7 @@ export class AudioRecorder {
     this.audioChunks = []
     this.mediaRecorder = null
     this.session = null
+    this.cleanupWaveformAnalysis()
     this.releaseStream()
   }
 
@@ -206,6 +260,7 @@ export class AudioRecorder {
 
   cleanup(): void {
     this.cancel()
+    this.cleanupWaveformAnalysis()
     this.releaseStream()
   }
 

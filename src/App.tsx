@@ -124,6 +124,26 @@ const createMixerAudioState = (
 const createMixerAudioSignature = (state: ReturnType<typeof createMixerStateFromTracks>): string =>
   JSON.stringify(createMixerAudioState(state))
 
+const RECORDING_WAVEFORM_HISTORY_SAMPLE_RATE = 60
+
+interface RecordingWaveformHistory {
+  samples: number[]
+  snapshot: Float32Array
+}
+
+const getSignedPeakAmplitude = (waveformData: Float32Array): number => {
+  let peak = 0
+
+  for (let index = 0; index < waveformData.length; index++) {
+    const sample = waveformData[index]
+    if (Math.abs(sample) > Math.abs(peak)) {
+      peak = sample
+    }
+  }
+
+  return Math.max(-1, Math.min(1, peak))
+}
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -228,7 +248,9 @@ function App() {
   const {
     recordingState,
     isRecording,
+    duration: recordingDuration,
     countdownValue,
+    getWaveformData,
     startRecording,
     stopRecording,
     cancelRecording,
@@ -236,8 +258,12 @@ function App() {
   const [recordingError, setRecordingError] = useState<string | null>(null)
   const [recordingTargetTrackIds, setRecordingTargetTrackIds] = useState<string[]>([])
   const recordStartSecondsRef = useRef(0)
+  const recordingPreviewClipIdsRef = useRef<string[]>([])
+  const recordingPreviewWaveformsRef = useRef<Map<string, Float32Array>>(new Map())
+  const recordingWaveformHistoryRef = useRef<Map<string, RecordingWaveformHistory>>(new Map())
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
+  const recordingDurationRef = useRef(recordingDuration)
   const previousRecordingStateRef = useRef(recordingState)
 
   const recordingTargetTracks = useMemo(
@@ -261,14 +287,151 @@ function App() {
     bpmRef.current = bpm
   }, [bpm])
   useEffect(() => {
+    recordingDurationRef.current = recordingDuration
+  }, [recordingDuration])
+
+  const removeRecordingPreviewClips = useCallback(() => {
+    const previewClipIds = recordingPreviewClipIdsRef.current
+    if (previewClipIds.length === 0) return
+
+    setTimeline((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.filter((clip) => !previewClipIds.includes(clip.id)),
+      })),
+    }))
+    recordingPreviewClipIdsRef.current = []
+    recordingPreviewWaveformsRef.current.clear()
+    recordingWaveformHistoryRef.current.clear()
+  }, [])
+
+  useEffect(() => {
     if (previousRecordingStateRef.current !== 'recording' && recordingState === 'recording') {
       recordStartSecondsRef.current = currentTimeRef.current
+      const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
+      const previewDuration = secondsToTimePosition(0.05, bpmRef.current)
+      const previewTargets = recordingTargetTrackIds.map((trackId) => ({
+        trackId,
+        clipId: crypto.randomUUID(),
+      }))
+      recordingPreviewClipIdsRef.current = previewTargets.map((target) => target.clipId)
+      recordingPreviewWaveformsRef.current.clear()
+      recordingWaveformHistoryRef.current.clear()
+
+      setTimeline((prev) => {
+        const validPreviewTargets = previewTargets.filter((target) =>
+          prev.tracks.some((track) => track.id === target.trackId)
+        )
+        if (validPreviewTargets.length === 0) {
+          recordingPreviewClipIdsRef.current = []
+          recordingPreviewWaveformsRef.current.clear()
+          recordingWaveformHistoryRef.current.clear()
+          return prev
+        }
+
+        const tracks = prev.tracks.map((track) => {
+          const previewTarget = validPreviewTargets.find((target) => target.trackId === track.id)
+          if (!previewTarget) return track
+
+          const previewClip = {
+            ...createClip(
+              previewTarget.clipId,
+              'Recording...',
+              startPos,
+              previewDuration,
+              '#ffadad'
+            ),
+            isRecordingPreview: true,
+          }
+
+          return {
+            ...track,
+            clips: [...track.clips, previewClip],
+          }
+        })
+
+        return { ...prev, tracks }
+      })
+
       console.log('[App] recording started', {
         startTime: recordStartSecondsRef.current,
       })
     }
+
+    if (recordingState === 'error') {
+      removeRecordingPreviewClips()
+      setRecordingTargetTrackIds([])
+    }
+
     previousRecordingStateRef.current = recordingState
-  }, [recordingState])
+  }, [recordingState, recordingTargetTrackIds, removeRecordingPreviewClips])
+
+  useEffect(() => {
+    if (recordingState !== 'recording') return
+
+    const previewClipIds = recordingPreviewClipIdsRef.current
+    if (previewClipIds.length === 0) return
+
+    const previewDuration = secondsToTimePosition(Math.max(recordingDuration, 0.05), bpmRef.current)
+
+    setTimeline((prev) => ({
+      ...prev,
+      tracks: prev.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) =>
+          previewClipIds.includes(clip.id) ? { ...clip, duration: previewDuration } : clip
+        ),
+      })),
+    }))
+  }, [recordingDuration, recordingState])
+
+  useEffect(() => {
+    if (recordingState !== 'recording') return
+
+    let animationFrameId = 0
+
+    const updateLiveWaveform = () => {
+      const previewClipIds = recordingPreviewClipIdsRef.current
+      if (previewClipIds.length > 0) {
+        const waveformData = getWaveformData()
+        if (waveformData.length > 0) {
+          const amplitude = getSignedPeakAmplitude(waveformData)
+          const maxSampleCount = Math.max(
+            RECORDING_WAVEFORM_HISTORY_SAMPLE_RATE,
+            Math.ceil(
+              Math.max(recordingDurationRef.current, 1) * RECORDING_WAVEFORM_HISTORY_SAMPLE_RATE
+            )
+          )
+
+          previewClipIds.forEach((clipId) => {
+            const history = recordingWaveformHistoryRef.current.get(clipId) ?? {
+              samples: [],
+              snapshot: new Float32Array(0),
+            }
+
+            history.samples.push(amplitude)
+
+            if (history.samples.length > maxSampleCount) {
+              history.samples.splice(0, history.samples.length - maxSampleCount)
+            }
+
+            history.snapshot = Float32Array.from(history.samples)
+            recordingWaveformHistoryRef.current.set(clipId, history)
+            recordingPreviewWaveformsRef.current.set(clipId, history.snapshot)
+          })
+        }
+      }
+
+      animationFrameId = requestAnimationFrame(updateLiveWaveform)
+    }
+
+    animationFrameId = requestAnimationFrame(updateLiveWaveform)
+
+    return () => {
+      cancelAnimationFrame(animationFrameId)
+    }
+  }, [getWaveformData, recordingState])
 
   // Stable project ID — generated once per browser session, persists in ref
   const projectIdRef = useRef(crypto.randomUUID())
@@ -346,6 +509,7 @@ function App() {
   const finishRecording = useCallback(async () => {
     const session = await stopRecording()
     if (!session?.audioBlob || session.duration <= 0) {
+      removeRecordingPreviewClips()
       setRecordingTargetTrackIds([])
       return
     }
@@ -363,18 +527,22 @@ function App() {
     const audioBufferId = URL.createObjectURL(session.audioBlob)
     const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
     const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
+    const previewClipIds = recordingPreviewClipIdsRef.current
+    recordingPreviewWaveformsRef.current.clear()
+    recordingWaveformHistoryRef.current.clear()
     setTimeline((prev) => {
       const targetTrackIds = recordingTargetTrackIds.filter((id) =>
         prev.tracks.some((track) => track.id === id)
       )
-      if (targetTrackIds.length === 0) return prev
 
-      const tracks = prev.tracks.map((t) =>
-        targetTrackIds.includes(t.id)
+      const tracks = prev.tracks.map((t) => {
+        const clipsWithoutPreview = t.clips.filter((clip) => !previewClipIds.includes(clip.id))
+
+        return targetTrackIds.includes(t.id)
           ? {
               ...t,
               clips: [
-                ...t.clips,
+                ...clipsWithoutPreview,
                 createClip(
                   crypto.randomUUID(),
                   'Recording',
@@ -386,12 +554,15 @@ function App() {
                 ),
               ],
             }
-          : t
-      )
+          : { ...t, clips: clipsWithoutPreview }
+      })
       return { ...prev, tracks }
     })
+    recordingPreviewClipIdsRef.current = []
+    recordingPreviewWaveformsRef.current.clear()
+    recordingWaveformHistoryRef.current.clear()
     setRecordingTargetTrackIds([])
-  }, [recordingTargetTrackIds, stopRecording])
+  }, [recordingTargetTrackIds, removeRecordingPreviewClips, stopRecording])
 
   const handleRecord = useCallback(async () => {
     if (recordingState === 'recording') {
@@ -882,6 +1053,7 @@ function App() {
                 playheadSeconds={currentTime}
                 onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}
+                recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
               />
             ) : activeTab === 'piano' ? (
               <PianoRoll />

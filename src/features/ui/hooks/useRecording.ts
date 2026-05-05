@@ -15,6 +15,8 @@ interface UseRecordingReturn {
   isPaused: boolean
   duration: number
   countdownValue: number | null
+  analyserNode: AnalyserNode | null
+  getWaveformData: () => Float32Array
   startRecording: () => Promise<boolean>
   stopRecording: () => Promise<RecordingSession | null>
   pauseRecording: () => void
@@ -60,6 +62,10 @@ export const useRecording = (): UseRecordingReturn => {
       const state = recorderRef.current.getState()
       setDuration(state.duration)
     }
+  }, [])
+
+  const getWaveformData = useCallback((): Float32Array => {
+    return recorderRef.current?.getWaveformData() ?? new Float32Array(0)
   }, [])
 
   const clearCountdown = useCallback(() => {
@@ -227,6 +233,8 @@ export const useRecording = (): UseRecordingReturn => {
     isPaused,
     duration,
     countdownValue,
+    analyserNode: recorderRef.current?.analyserNode ?? null,
+    getWaveformData,
     startRecording,
     stopRecording,
     pauseRecording,

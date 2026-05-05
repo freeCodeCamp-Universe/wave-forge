@@ -68,6 +68,7 @@ const createMockMediaRecorder = (): MockMediaRecorderInstance => {
 
 describe('useRecording countdown behavior', () => {
   const originalMediaRecorder = window.MediaRecorder
+  const originalAudioContext = window.AudioContext
   let mediaRecorderInstances: MockMediaRecorderInstance[]
   let streamInstances: MockStream[]
   let getUserMedia: ReturnType<typeof vi.fn>
@@ -82,6 +83,20 @@ describe('useRecording countdown behavior', () => {
       return Promise.resolve(stream)
     })
     navigator.mediaDevices.getUserMedia = getUserMedia
+    window.AudioContext = vi.fn(() => ({
+      state: 'running',
+      createMediaStreamSource: vi.fn(() => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      })),
+      createAnalyser: vi.fn(() => ({
+        fftSize: 0,
+        smoothingTimeConstant: 0,
+        disconnect: vi.fn(),
+        getFloatTimeDomainData: vi.fn(),
+      })),
+      close: vi.fn().mockResolvedValue(undefined),
+    })) as unknown as typeof AudioContext
     window.MediaRecorder = vi.fn(() => {
       const recorder = createMockMediaRecorder()
       mediaRecorderInstances.push(recorder)
@@ -92,6 +107,7 @@ describe('useRecording countdown behavior', () => {
   afterEach(() => {
     vi.useRealTimers()
     window.MediaRecorder = originalMediaRecorder
+    window.AudioContext = originalAudioContext
   })
 
   it('requests permission before showing 3, 2, 1 and then starts recording', async () => {

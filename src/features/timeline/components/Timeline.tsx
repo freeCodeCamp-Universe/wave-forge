@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, type RefObject } from 'react'
 import { TimelineCanvas, useTimelineScroll, getDefaultViewport } from './TimelineCanvas'
 import type { TimelineState, TimePosition } from '../types'
 import { moveClipInTrack, moveClipToTrack, resizeClipInTrack } from '../operations'
@@ -11,9 +11,17 @@ interface TimelineProps {
   onTimelineChange?: (timeline: TimelineState) => void
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
+  recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
 }
 
-export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onVolumeChange }: TimelineProps) => {
+export const Timeline = ({
+  timeline,
+  playheadBeat,
+  onTimelineChange,
+  onSeek,
+  onVolumeChange,
+  recordingPreviewWaveformsRef,
+}: TimelineProps) => {
   const { viewport, handleWheel, setZoom } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
@@ -45,9 +53,7 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onV
         const newTimeline = {
           ...timeline,
           tracks: timeline.tracks.map((track, i) =>
-            i === sourceTrackIndex
-              ? moveClipInTrack(track, clipId, newStartTime)
-              : track
+            i === sourceTrackIndex ? moveClipInTrack(track, clipId, newStartTime) : track
           ),
         }
         onTimelineChange(newTimeline)
@@ -90,11 +96,19 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onV
     <div className="timeline">
       <div className="timeline__toolbar">
         <span className="timeline__toolbar-label">Zoom:</span>
-        <button onClick={handleZoomOut} className="timeline__toolbar-btn">−</button>
+        <button onClick={handleZoomOut} className="timeline__toolbar-btn">
+          −
+        </button>
         <span className="timeline__toolbar-value">{Math.round(viewport.zoom * 100)}%</span>
-        <button onClick={handleZoomIn} className="timeline__toolbar-btn">+</button>
-        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">BPM: {timeline.bpm}</span>
-        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">Tracks: {timeline.tracks.length}</span>
+        <button onClick={handleZoomIn} className="timeline__toolbar-btn">
+          +
+        </button>
+        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
+          BPM: {timeline.bpm}
+        </span>
+        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
+          Tracks: {timeline.tracks.length}
+        </span>
       </div>
       <div className="timeline__canvas-area">
         <TimelineCanvas
@@ -110,6 +124,7 @@ export const Timeline = ({ timeline, playheadBeat, onTimelineChange, onSeek, onV
           onSeek={handleSeek}
           onVolumeChange={onVolumeChange}
           onSnapEnabled={true}
+          recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
         />
       </div>
     </div>
