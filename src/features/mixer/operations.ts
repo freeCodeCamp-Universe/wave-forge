@@ -1,6 +1,8 @@
 import type { Track } from '../timeline/types'
 import type { EffectType } from '../audio/effects/types'
 import {
+  createMixerAuxBusChannel,
+  createMixerSend,
   createMixerInsertSlots,
   createMixerMasterChannel,
   createMixerTrackChannel,
@@ -15,6 +17,10 @@ const MAX_PAN = 1
 const MIN_SEND_LEVEL = 0
 const MAX_SEND_LEVEL = 1
 const MASTER_CHANNEL_ID = 'master'
+const DEFAULT_AUX_BUSES = [
+  { id: 'aux-reverb', name: 'Reverb' },
+  { id: 'aux-delay', name: 'Delay' },
+]
 const DEFAULT_TRACK_COLOR = '#99c9ff'
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -46,7 +52,14 @@ export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
     muted: track.muted,
     soloed: track.solo,
     armed: track.isArmed,
+    sends: DEFAULT_AUX_BUSES.map((auxBus) =>
+      createMixerSend(`${track.id}-send-${auxBus.id}`, auxBus.id)
+    ),
     inserts: createMixerInsertSlots(track.id),
+  })),
+  auxBusChannels: DEFAULT_AUX_BUSES.map((auxBus) => ({
+    ...createMixerAuxBusChannel(auxBus.id, auxBus.name),
+    inserts: createMixerInsertSlots(auxBus.id),
   })),
   masterChannel: {
     ...createMixerMasterChannel(MASTER_CHANNEL_ID),
@@ -68,6 +81,21 @@ export const setChannelVolume = (
         ...state.masterChannel,
         volumeDb: nextVolumeDb,
       },
+    }
+  }
+
+  const auxBus = state.auxBusChannels.find((channel) => channel.id === channelId)
+  if (auxBus) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              volumeDb: nextVolumeDb,
+            }
+          : channel
+      ),
     }
   }
 
@@ -104,6 +132,20 @@ export const toggleChannelMute = (state: MixerState, channelId: string): MixerSt
         ...state.masterChannel,
         muted: !state.masterChannel.muted,
       },
+    }
+  }
+
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              muted: !channel.muted,
+            }
+          : channel
+      ),
     }
   }
 
@@ -152,6 +194,12 @@ export const setMasterVolume = (state: MixerState, volumeDb: number): MixerState
   },
 })
 
+export const setAuxBusVolume = (
+  state: MixerState,
+  channelId: string,
+  volumeDb: number
+): MixerState => setChannelVolume(state, channelId, volumeDb)
+
 export const setSendLevel = (
   state: MixerState,
   channelId: string,
@@ -191,6 +239,20 @@ export const toggleInsertEnabled = (
     }
   }
 
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              inserts: updateInsertSlots(channel.inserts, insertId),
+            }
+          : channel
+      ),
+    }
+  }
+
   return {
     ...state,
     trackChannels: state.trackChannels.map((channel) =>
@@ -220,6 +282,20 @@ export const setInsertEffect = (
     }
   }
 
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              inserts: setInsertSlotEffect(channel.inserts, insertId, effectType),
+            }
+          : channel
+      ),
+    }
+  }
+
   return {
     ...state,
     trackChannels: state.trackChannels.map((channel) =>
@@ -245,6 +321,20 @@ export const removeInsertEffect = (
         ...state.masterChannel,
         inserts: removeInsertSlotEffect(state.masterChannel.inserts, insertId),
       },
+    }
+  }
+
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              inserts: removeInsertSlotEffect(channel.inserts, insertId),
+            }
+          : channel
+      ),
     }
   }
 

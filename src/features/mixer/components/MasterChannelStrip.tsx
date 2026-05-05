@@ -1,18 +1,19 @@
 import { memo, type Dispatch } from 'react'
 import {
   removeInsertEffect,
+  setChannelVolume,
   setInsertEffect,
   setMasterVolume,
   toggleChannelMute,
   toggleInsertEnabled,
 } from '../operations'
-import type { MixerInsertSlot, MixerMasterChannel, MixerState } from '../types'
+import type { MixerAuxBusChannel, MixerInsertSlot, MixerMasterChannel, MixerState } from '../types'
 import type { EffectType } from '../../audio/effects/types'
 import { Fader } from './Fader'
 import { LevelMeter } from './LevelMeter'
 
 export interface MasterChannelStripProps {
-  channel: MixerMasterChannel
+  channel: MixerMasterChannel | MixerAuxBusChannel
   mixerState: MixerState
   onChangeMixerState: Dispatch<MixerState>
 }
@@ -112,9 +113,15 @@ export const MasterChannelStrip = memo(
           <LevelMeter value={channel.outputLevel} />
           <Fader
             valueDb={channel.volumeDb}
-            onChange={(volumeDb) => onChangeMixerState(setMasterVolume(mixerState, volumeDb))}
+            onChange={(volumeDb) =>
+              onChangeMixerState(
+                channel.id === mixerState.masterChannel.id
+                  ? setMasterVolume(mixerState, volumeDb)
+                  : setChannelVolume(mixerState, channel.id, volumeDb)
+              )
+            }
             className="mixer-volume-slider--master"
-            title={`Master volume: ${channel.volumeDb.toFixed(1)} dB`}
+            title={`${channel.name} volume: ${channel.volumeDb.toFixed(1)} dB`}
           />
         </div>
 

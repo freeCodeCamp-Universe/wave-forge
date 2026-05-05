@@ -3,6 +3,7 @@ import {
   createMixerInsertSlot,
   createMixerSend,
   createMixerState,
+  createMixerAuxBusChannel,
   createMixerTrackChannel,
   type MixerState,
 } from './types'
@@ -30,6 +31,12 @@ const createState = (): MixerState => ({
     },
     createMixerTrackChannel('track-2', 'track-2', 'Bass', '#acd157'),
   ],
+  auxBusChannels: [
+    {
+      ...createMixerAuxBusChannel('aux-reverb', 'Reverb'),
+      inserts: [createMixerInsertSlot('aux-reverb-insert-1', 'reverb')],
+    },
+  ],
   masterChannel: {
     ...createMixerState('master').masterChannel,
     inserts: [createMixerInsertSlot('master-insert-1', 'delay')],
@@ -56,6 +63,7 @@ describe('mixer operations', () => {
 
     expect(state.masterChannel.id).toBe('master')
     expect(state.masterChannel.inserts).toHaveLength(3)
+    expect(state.auxBusChannels.map((channel) => channel.name)).toEqual(['Reverb', 'Delay'])
     expect(state.trackChannels).toHaveLength(1)
     expect(state.trackChannels[0]).toMatchObject({
       id: 'track-1',
@@ -71,6 +79,10 @@ describe('mixer operations', () => {
       outputLevel: 0,
     })
     expect(state.trackChannels[0].inserts).toHaveLength(3)
+    expect(state.trackChannels[0].sends.map((send) => send.destinationChannelId)).toEqual([
+      'aux-reverb',
+      'aux-delay',
+    ])
   })
 
   it('sets channel volume immutably and clamps the value', () => {
@@ -92,6 +104,17 @@ describe('mixer operations', () => {
     expect(next.masterChannel).not.toBe(state.masterChannel)
     expect(next.masterChannel.volumeDb).toBe(-60)
     expect(state.masterChannel.volumeDb).toBe(0)
+  })
+
+  it('sets aux bus volume and mute immutably', () => {
+    const state = createState()
+    const volumeNext = setChannelVolume(state, 'aux-reverb', 4)
+    const muteNext = toggleChannelMute(state, 'aux-reverb')
+
+    expect(volumeNext.auxBusChannels[0].volumeDb).toBe(4)
+    expect(muteNext.auxBusChannels[0].muted).toBe(true)
+    expect(state.auxBusChannels[0].volumeDb).toBe(0)
+    expect(state.auxBusChannels[0].muted).toBe(false)
   })
 
   it('sets track pan immutably and clamps the value', () => {
@@ -137,9 +160,11 @@ describe('mixer operations', () => {
   it('toggles insert enabled for track and master channels', () => {
     const state = createState()
     const trackNext = toggleInsertEnabled(state, 'track-1', 'insert-1')
+    const auxNext = toggleInsertEnabled(state, 'aux-reverb', 'aux-reverb-insert-1')
     const masterNext = toggleInsertEnabled(state, 'master', 'master-insert-1')
 
     expect(trackNext.trackChannels[0].inserts[0].enabled).toBe(false)
+    expect(auxNext.auxBusChannels[0].inserts[0].enabled).toBe(false)
     expect(masterNext.masterChannel.inserts[0].enabled).toBe(false)
     expect(state.trackChannels[0].inserts[0].enabled).toBe(true)
     expect(state.masterChannel.inserts[0].enabled).toBe(true)

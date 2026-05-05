@@ -3,18 +3,33 @@ import type { TimelineState, Track } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 import { beatsToSeconds } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
-import type { MixerInsertSlot, MixerState, MixerTrackChannel } from '../../mixer/types'
+import type {
+  MixerAuxBusChannel,
+  MixerInsertSlot,
+  MixerSend,
+  MixerState,
+  MixerTrackChannel,
+} from '../../mixer/types'
 
 export interface TrackSignalChain {
   gain: Tone.Gain
   panner: Tone.Panner
   analyser: Tone.Analyser
   effectsChain: EffectsChain
+  sendGains: Map<string, Tone.Gain>
   track: Track
+}
+
+export interface AuxBusSignalChain {
+  input: Tone.Gain
+  gain: Tone.Gain
+  analyser: Tone.Analyser
+  effectsChain: EffectsChain
 }
 
 export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
+  private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
@@ -25,6 +40,7 @@ export class MultiTrackPlaybackEngine {
 
   initializeTracks(tracks: Track[], mixerState?: MixerState): void {
     this.disposeTrackChains()
+    this.disposeAuxBusChains()
     this.disposeMasterBus()
     this.mixerState = mixerState ?? null
 
@@ -36,6 +52,10 @@ export class MultiTrackPlaybackEngine {
     this.masterEffectsChain.connect(this.masterGain)
     this.masterGain.connect(this.masterAnalyser)
     this.masterAnalyser.toDestination()
+
+    for (const auxBus of this.mixerState?.auxBusChannels ?? []) {
+      this.createAuxBusChain(auxBus)
+    }
 
     for (const track of tracks) {
       const mixerChannel = this.getMixerChannelForTrack(track.id)
@@ -54,12 +74,14 @@ export class MultiTrackPlaybackEngine {
       effectsChain.connect(analyser)
       analyser.connect(panner)
       panner.connect(this.masterEffectsChain.inputNode)
+      const sendGains = this.createTrackSendGains(mixerChannel?.sends ?? [], panner)
 
       this.trackChains.set(track.id, {
         gain,
         panner,
         analyser,
         effectsChain,
+        sendGains,
         track,
       })
     }
@@ -105,6 +127,7 @@ export class MultiTrackPlaybackEngine {
     if (this.masterGain) {
       this.masterGain.gain.rampTo(this.getMasterGainValue(), 0.05)
     }
+    this.syncAuxBuses()
     this.syncMasterInserts()
 
     for (const [trackId, chain] of this.trackChains) {
@@ -112,6 +135,7 @@ export class MultiTrackPlaybackEngine {
       chain.gain.gain.rampTo(this.getTrackGainValue(chain.track, mixerChannel), 0.05)
       chain.panner.pan.rampTo(mixerChannel?.pan ?? chain.track.pan, 0.05)
       this.syncTrackInserts(trackId, chain.effectsChain)
+      this.syncTrackSends(chain, mixerChannel?.sends ?? [])
     }
   }
 
@@ -121,6 +145,10 @@ export class MultiTrackPlaybackEngine {
 
   getMasterEffectsChain(): EffectsChain | null {
     return this.masterEffectsChain
+  }
+
+  getAuxBusChain(auxBusId: string): AuxBusSignalChain | undefined {
+    return this.auxBusChains.get(auxBusId)
   }
 
   async scheduleClips(timeline: TimelineState, mixerState?: MixerState): Promise<void> {
@@ -269,9 +297,23 @@ export class MultiTrackPlaybackEngine {
 
   getTrackLevel(trackId: string): number {
     const chain = this.trackChains.get(trackId)
+    if (!chain) {
+      return this.getAuxBusLevel(trackId)
+    }
+
+    const waveform = chain.analyser.getValue() as Float32Array
+    return this.getScaledRmsLevel(waveform)
+  }
+
+  getAuxBusLevel(auxBusId: string): number {
+    const chain = this.auxBusChains.get(auxBusId)
     if (!chain) return 0
 
     const waveform = chain.analyser.getValue() as Float32Array
+    return this.getScaledRmsLevel(waveform)
+  }
+
+  private getScaledRmsLevel(waveform: Float32Array): number {
     let sum = 0
     for (let i = 0; i < waveform.length; i++) {
       sum += waveform[i] * waveform[i]
@@ -302,6 +344,10 @@ export class MultiTrackPlaybackEngine {
     return this.mixerState?.trackChannels.find((channel) => channel.trackId === trackId)
   }
 
+  private getMixerAuxBus(auxBusId: string): MixerAuxBusChannel | undefined {
+    return this.mixerState?.auxBusChannels.find((channel) => channel.id === auxBusId)
+  }
+
   private getTrackGainValue(track: Track, mixerChannel?: MixerTrackChannel): number {
     if (!mixerChannel) {
       return track.volume
@@ -325,6 +371,14 @@ export class MultiTrackPlaybackEngine {
     }
 
     return this.dbToGain(this.mixerState.masterChannel.volumeDb)
+  }
+
+  private getAuxBusGainValue(auxBus: MixerAuxBusChannel): number {
+    if (auxBus.muted) {
+      return 0
+    }
+
+    return this.dbToGain(auxBus.volumeDb)
   }
 
   private hasSoloedTrack(timeline: TimelineState): boolean {
@@ -366,6 +420,81 @@ export class MultiTrackPlaybackEngine {
     )
   }
 
+  private syncAuxBuses(): void {
+    for (const auxBus of this.mixerState?.auxBusChannels ?? []) {
+      const chain = this.auxBusChains.get(auxBus.id) ?? this.createAuxBusChain(auxBus)
+      chain.gain.gain.rampTo(this.getAuxBusGainValue(auxBus), 0.05)
+      this.syncInsertSlots(`aux:${auxBus.id}`, chain.effectsChain, auxBus.inserts)
+    }
+
+    for (const [auxBusId, chain] of this.auxBusChains) {
+      if (this.getMixerAuxBus(auxBusId)) continue
+      this.disposeAuxBusChain(auxBusId, chain)
+    }
+  }
+
+  private createAuxBusChain(auxBus: MixerAuxBusChannel): AuxBusSignalChain {
+    const input = new Tone.Gain(1)
+    const gain = new Tone.Gain(this.getAuxBusGainValue(auxBus))
+    const analyser = new Tone.Analyser('waveform', 256)
+    const effectsChain = new EffectsChain()
+
+    this.syncInsertSlots(`aux:${auxBus.id}`, effectsChain, auxBus.inserts)
+    input.connect(effectsChain.inputNode)
+    effectsChain.connect(gain)
+    gain.connect(analyser)
+    if (this.masterEffectsChain) {
+      analyser.connect(this.masterEffectsChain.inputNode)
+    }
+
+    const chain = { input, gain, analyser, effectsChain }
+    this.auxBusChains.set(auxBus.id, chain)
+    return chain
+  }
+
+  private createTrackSendGains(
+    sends: MixerSend[],
+    source: Tone.ToneAudioNode
+  ): Map<string, Tone.Gain> {
+    const sendGains = new Map<string, Tone.Gain>()
+    for (const send of sends) {
+      const destination = this.auxBusChains.get(send.destinationChannelId)
+      if (!destination) continue
+      const sendGain = new Tone.Gain(send.muted ? 0 : send.level)
+      source.connect(sendGain)
+      sendGain.connect(destination.input)
+      sendGains.set(send.id, sendGain)
+    }
+
+    return sendGains
+  }
+
+  private syncTrackSends(chain: TrackSignalChain, sends: MixerSend[]): void {
+    const activeSendIds = new Set<string>()
+
+    for (const send of sends) {
+      const destination = this.auxBusChains.get(send.destinationChannelId)
+      if (!destination) continue
+
+      activeSendIds.add(send.id)
+      let sendGain = chain.sendGains.get(send.id)
+      if (!sendGain) {
+        sendGain = new Tone.Gain(0)
+        chain.panner.connect(sendGain)
+        sendGain.connect(destination.input)
+        chain.sendGains.set(send.id, sendGain)
+      }
+      sendGain.gain.rampTo(send.muted ? 0 : send.level, 0.05)
+    }
+
+    for (const [sendId, sendGain] of chain.sendGains) {
+      if (activeSendIds.has(sendId)) continue
+      sendGain.disconnect()
+      sendGain.dispose()
+      chain.sendGains.delete(sendId)
+    }
+  }
+
   private syncInsertSlots(
     signatureKey: string,
     effectsChain: EffectsChain,
@@ -399,6 +528,9 @@ export class MultiTrackPlaybackEngine {
 
   private disposeTrackChains(): void {
     for (const chain of this.trackChains.values()) {
+      for (const sendGain of chain.sendGains.values()) {
+        sendGain.dispose()
+      }
       chain.gain.dispose()
       chain.analyser.dispose()
       chain.panner.dispose()
@@ -406,6 +538,21 @@ export class MultiTrackPlaybackEngine {
     }
     this.trackChains.clear()
     this.insertSignatures.clear()
+  }
+
+  private disposeAuxBusChain(auxBusId: string, chain: AuxBusSignalChain): void {
+    chain.input.dispose()
+    chain.gain.dispose()
+    chain.analyser.dispose()
+    chain.effectsChain.dispose()
+    this.auxBusChains.delete(auxBusId)
+    this.insertSignatures.delete(`aux:${auxBusId}`)
+  }
+
+  private disposeAuxBusChains(): void {
+    for (const [auxBusId, chain] of this.auxBusChains) {
+      this.disposeAuxBusChain(auxBusId, chain)
+    }
   }
 
   private disposeMasterBus(): void {
@@ -428,6 +575,7 @@ export class MultiTrackPlaybackEngine {
     this.stop()
     this.disposePlayers()
     this.disposeTrackChains()
+    this.disposeAuxBusChains()
     this.disposeMasterBus()
   }
 }

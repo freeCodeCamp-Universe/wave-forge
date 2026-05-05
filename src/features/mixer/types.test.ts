@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createMixerAuxBusChannel,
   createMixerInsertSlot,
   createMixerMasterChannel,
   createMixerSend,
@@ -41,6 +42,19 @@ describe('mixer types', () => {
     })
   })
 
+  it('creates an aux bus channel with safe defaults', () => {
+    const channel = createMixerAuxBusChannel('aux-reverb', 'Reverb')
+
+    expect(channel).toEqual({
+      id: 'aux-reverb',
+      name: 'Reverb',
+      volumeDb: 0,
+      muted: false,
+      outputLevel: 0,
+      inserts: [],
+    })
+  })
+
   it('creates sends and insert slots with safe defaults', () => {
     expect(createMixerSend('send-1', 'master')).toEqual({
       id: 'send-1',
@@ -60,6 +74,7 @@ describe('mixer types', () => {
     const state = createMixerState('master')
 
     expect(state.trackChannels).toHaveLength(0)
+    expect(state.auxBusChannels).toHaveLength(0)
     expect(state.masterChannel.id).toBe('master')
     expect(state.masterChannel.volumeDb).toBe(0)
   })

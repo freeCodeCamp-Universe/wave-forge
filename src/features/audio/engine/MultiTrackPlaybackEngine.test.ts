@@ -14,6 +14,7 @@ import {
   setChannelPan,
   setChannelVolume,
   setMasterVolume,
+  setSendLevel,
   toggleChannelMute,
   toggleChannelSolo,
 } from '../../mixer/operations'
@@ -139,6 +140,31 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
         ?.getEffects()
         .map((effect) => effect.type)
     ).toEqual(['reverb'])
+
+    engine.dispose()
+  })
+
+  it('routes track sends into aux bus returns before master', () => {
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setSendLevel(mixerState, 'track-1', 'track-1-send-aux-reverb', 0.75)
+    mixerState = setChannelVolume(mixerState, 'aux-reverb', -6)
+    mixerState = setInsertEffect(mixerState, 'aux-reverb', 'aux-reverb-insert-1', 'reverb')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    const track = engine.getTrackChain('track-1')
+    const auxBus = engine.getAuxBusChain('aux-reverb')
+
+    expect(track?.sendGains.get('track-1-send-aux-reverb')?.gain.value).toBe(0.75)
+    expect(auxBus?.gain.gain.value).toBeCloseTo(0.501, 2)
+    expect(auxBus?.effectsChain.getEffects().map((effect) => effect.type)).toEqual(['reverb'])
+
+    mixerState = setSendLevel(mixerState, 'track-1', 'track-1-send-aux-reverb', 0.25)
+    engine.updateMixerState(mixerState)
+
+    expect(track?.sendGains.get('track-1-send-aux-reverb')?.gain.value).toBe(0.25)
 
     engine.dispose()
   })

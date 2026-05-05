@@ -3,10 +3,13 @@ import type { EffectType } from '../../audio/effects/types'
 import type { MixerInsertSlot } from '../../mixer/types'
 
 interface MasterStripProps {
+  name?: string
   level: number
   volume: number
+  muted?: boolean
   inserts?: MixerInsertSlot[]
   onVolumeChange: (volume: number) => void
+  onToggleMute?: () => void
   onToggleInsertEnabled?: (insertId: string) => void
   onAddInsertEffect?: (insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (insertId: string) => void
@@ -19,10 +22,13 @@ const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
 ]
 
 export function MasterStrip({
+  name = 'Master',
   level,
   volume,
+  muted = false,
   inserts = [],
   onVolumeChange,
+  onToggleMute,
   onToggleInsertEnabled,
   onAddInsertEffect,
   onRemoveInsertEffect,
@@ -34,7 +40,7 @@ export function MasterStrip({
 
   return (
     <div className="master-strip">
-      <div className="master-strip__name">Master</div>
+      <div className="master-strip__name">{name}</div>
       <div className="master-strip__body">
         <div className="master-strip__meter">
           <MasterMeter level={level} />
@@ -103,6 +109,16 @@ export function MasterStrip({
             style={{ '--volume-percent': `${volume * 50}%` } as React.CSSProperties}
           />
         </div>
+        {onToggleMute && (
+          <button
+            className={`track-btn track-btn--mute${muted ? ' track-btn--active' : ''}`}
+            title="Mute"
+            type="button"
+            onClick={onToggleMute}
+          >
+            M
+          </button>
+        )}
       </div>
     </div>
   )

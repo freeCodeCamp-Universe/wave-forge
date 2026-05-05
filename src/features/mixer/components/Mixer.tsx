@@ -19,6 +19,14 @@ export const Mixer = memo(({ mixerState, onChangeMixerState }: MixerProps) => (
           onChangeMixerState={onChangeMixerState}
         />
       ))}
+      {mixerState.auxBusChannels.map((channel) => (
+        <MasterChannelStrip
+          channel={channel}
+          key={channel.id}
+          mixerState={mixerState}
+          onChangeMixerState={onChangeMixerState}
+        />
+      ))}
       <MasterChannelStrip
         channel={mixerState.masterChannel}
         mixerState={mixerState}

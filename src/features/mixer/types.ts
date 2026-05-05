@@ -34,6 +34,15 @@ export interface MixerTrackChannel {
   inserts: MixerInsertSlot[]
 }
 
+export interface MixerAuxBusChannel {
+  id: MixerChannelId
+  name: string
+  volumeDb: number
+  muted: boolean
+  outputLevel: number
+  inserts: MixerInsertSlot[]
+}
+
 export interface MixerMasterChannel {
   id: MixerChannelId
   name: string
@@ -43,10 +52,11 @@ export interface MixerMasterChannel {
   inserts: MixerInsertSlot[]
 }
 
-export type MixerChannel = MixerTrackChannel | MixerMasterChannel
+export type MixerChannel = MixerTrackChannel | MixerAuxBusChannel | MixerMasterChannel
 
 export interface MixerState {
   trackChannels: MixerTrackChannel[]
+  auxBusChannels: MixerAuxBusChannel[]
   masterChannel: MixerMasterChannel
 }
 
@@ -110,7 +120,17 @@ export const createMixerMasterChannel = (
   inserts: [],
 })
 
+export const createMixerAuxBusChannel = (id: MixerChannelId, name: string): MixerAuxBusChannel => ({
+  id,
+  name,
+  volumeDb: 0,
+  muted: false,
+  outputLevel: 0,
+  inserts: [],
+})
+
 export const createMixerState = (masterChannelId: MixerChannelId): MixerState => ({
   trackChannels: [],
+  auxBusChannels: [],
   masterChannel: createMixerMasterChannel(masterChannelId),
 })

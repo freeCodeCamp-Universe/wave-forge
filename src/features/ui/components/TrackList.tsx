@@ -48,6 +48,7 @@ export interface TrackListProps {
   onToggleInsertEnabled?: (trackId: string, insertId: string) => void
   onAddInsertEffect?: (trackId: string, insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (trackId: string, insertId: string) => void
+  onSendLevelChange?: (trackId: string, sendId: string, level: number) => void
 }
 
 export const TrackList = memo(
@@ -67,6 +68,7 @@ export const TrackList = memo(
     onToggleInsertEnabled,
     onAddInsertEffect,
     onRemoveInsertEffect,
+    onSendLevelChange,
   }: TrackListProps) => {
     const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const volume = parseFloat(e.target.value)
@@ -188,10 +190,21 @@ export const TrackList = memo(
                 <div className="mixer-channel__slot-label">Sends</div>
                 {track.sends && track.sends.length > 0 ? (
                   track.sends.map((send) => (
-                    <div className="mixer-send" key={send.id}>
+                    <label className="mixer-send" key={send.id}>
                       <span>{send.destinationChannelId}</span>
-                      <span className="track-strip__value">{Math.round(send.level * 100)}</span>
-                    </div>
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.01"
+                        value={send.level}
+                        title={`Send level: ${Math.round(send.level * 100)}%`}
+                        onClick={(event) => event.stopPropagation()}
+                        onChange={(event) =>
+                          onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
+                        }
+                      />
+                    </label>
                   ))
                 ) : (
                   <div className="mixer-slot mixer-slot--placeholder">None</div>
