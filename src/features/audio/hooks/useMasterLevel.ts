@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MultiTrackPlaybackEngine } from '../engine/MultiTrackPlaybackEngine'
 
-export function useMasterLevel(
-  engine: MultiTrackPlaybackEngine | null,
-  isPlaying: boolean
-): number {
+export interface MasterLevelSource {
+  getMasterLevel(): number
+}
+
+export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: boolean): number {
   const [level, setLevel] = useState(0)
   const prevLevel = useRef(0)
   const rafRef = useRef(0)
@@ -24,11 +24,12 @@ export function useMasterLevel(
       const rawLevel = engine.getMasterLevel()
       // Smoothing: 85% previous + 15% current
       const smoothed = prevLevel.current * 0.85 + rawLevel * 0.15
+      const previous = levelRef.current
       prevLevel.current = smoothed
       levelRef.current = smoothed
 
       // Only update state if change is significant
-      if (Math.abs(smoothed - levelRef.current) > 0.01) {
+      if (Math.abs(smoothed - previous) > 0.01) {
         setLevel(smoothed)
       }
 

@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import type { MultiTrackPlaybackEngine } from '../engine/MultiTrackPlaybackEngine'
+
+export interface TrackLevelSource {
+  getTrackLevel(trackId: string): number
+}
 
 export function useTrackLevels(
-  engine: MultiTrackPlaybackEngine | null,
+  engine: TrackLevelSource | null,
   trackIds: string[],
   isPlaying: boolean
 ): Record<string, number> {

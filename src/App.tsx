@@ -121,6 +121,38 @@ function App() {
   const masterLevel = useMasterLevel(engine ?? null, isPlaying)
   const [masterVolume, setMasterVolume] = useState(1)
 
+  useEffect(() => {
+    setMixerState((current) => {
+      let changed = false
+
+      const trackChannels = current.trackChannels.map((channel) => {
+        const outputLevel = trackLevels[channel.trackId] ?? 0
+        if (Math.abs(channel.outputLevel - outputLevel) <= 0.001) {
+          return channel
+        }
+
+        changed = true
+        return { ...channel, outputLevel }
+      })
+
+      let masterChannel = current.masterChannel
+      if (Math.abs(masterChannel.outputLevel - masterLevel) > 0.001) {
+        changed = true
+        masterChannel = { ...masterChannel, outputLevel: masterLevel }
+      }
+
+      return changed ? { ...current, trackChannels, masterChannel } : current
+    })
+  }, [masterLevel, trackLevels])
+
+  const mixerTrackLevels = useMemo(
+    () =>
+      Object.fromEntries(
+        mixerState.trackChannels.map((channel) => [channel.trackId, channel.outputLevel])
+      ),
+    [mixerState.trackChannels]
+  )
+
   const handleMasterVolumeChange = useCallback(
     (volume: number) => {
       setMasterVolume(volume)
@@ -591,7 +623,7 @@ function App() {
               <>
                 <TrackList
                   tracks={trackListItems}
-                  levels={trackLevels}
+                  levels={mixerTrackLevels}
                   selectedTrackId={selectedTrackId}
                   onSelectTrack={setSelectedTrackId}
                   onToggleMute={handleToggleMute}
@@ -604,7 +636,7 @@ function App() {
                   onEqHighChange={handleEqHighChange}
                 />
                 <MasterStrip
-                  level={masterLevel}
+                  level={mixerState.masterChannel.outputLevel}
                   volume={masterVolume}
                   onVolumeChange={handleMasterVolumeChange}
                 />
