@@ -3,7 +3,9 @@ import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TimelineState, TimePosition } from '../../timeline/types'
+import type { MixerState } from '../../mixer/types'
 
+/* eslint-disable no-unused-vars */
 interface UseTransportReturn {
   isPlaying: boolean
   currentTime: number
@@ -20,18 +22,21 @@ interface UseTransportReturn {
   toggleLoop: () => void
   seekTo: (time: TimePosition) => void
   seekToSeconds: (seconds: number) => void
-  updateTrackVolume: (trackId: string, volume: number) => void;
-  updateTrackPan: (trackId: string, pan: number) => void;
-  getTrackChain: (trackId: string) => TrackSignalChain | undefined;
+  updateTrackVolume: (trackId: string, volume: number) => void
+  updateTrackPan: (trackId: string, pan: number) => void
+  updateMixerState: (mixerState: MixerState) => void
+  getTrackChain: (trackId: string) => TrackSignalChain | undefined
 }
+/* eslint-enable no-unused-vars */
 
 interface UseTransportOptions {
   timeline: TimelineState
+  mixerState?: MixerState
   initialBpm?: number
 }
 
 export const useTransport = (options: UseTransportOptions): UseTransportReturn => {
-  const { timeline, initialBpm = 120 } = options
+  const { timeline, mixerState, initialBpm = 120 } = options
 
   const engineRef = useRef<MultiTrackPlaybackEngine | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
@@ -44,7 +49,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     if (engineRef.current || isInitialized) return
 
     const engine = new MultiTrackPlaybackEngine()
-    engine.initializeTracks(timeline.tracks)
+    engine.initializeTracks(timeline.tracks, mixerState)
     engine.setBpm(timeline.bpm)
     engineRef.current = engine
     setBpmState(timeline.bpm)
@@ -54,10 +59,16 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     console.log('[useTransport] initialized', {
       trackCount: timeline.tracks.length,
     })
-  }, [timeline, isInitialized])
+  }, [timeline, mixerState, isInitialized])
+
+  useEffect(() => {
+    if (!engineRef.current || !mixerState) return
+    engineRef.current.updateMixerState(mixerState)
+  }, [mixerState])
 
   const ensureAudioReady = useCallback(
-    async (_source: 'play' | 'record') => {
+    async (source: 'play' | 'record') => {
+      void source
       if (!engineRef.current) {
         await initialize()
       }
@@ -96,15 +107,15 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     await ensureAudioReady('play')
 
     const engine = engineRef.current!
-    engine.initializeTracks(timeline.tracks)
-    
+    engine.initializeTracks(timeline.tracks, mixerState)
+
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
-    
-    await engine.scheduleClips(timeline)
+
+    await engine.scheduleClips(timeline, mixerState)
     engine.play()
     setIsPlaying(true)
 
@@ -114,7 +125,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
     })
-  }, [ensureAudioReady, timeline])
+  }, [ensureAudioReady, timeline, mixerState])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return
@@ -144,16 +155,19 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     setLoopEnabled((prev) => !prev)
   }, [])
 
-  const seekTo = useCallback((time: TimePosition) => {
-    if (!engineRef.current) return
-    
-    const beatsPerBar = timeline.timeSignature[0]
-    const totalBeats = (time.bars - 1) * beatsPerBar + time.beats
-    const seconds = (totalBeats / timeline.bpm) * 60
-    
-    Tone.getTransport().seconds = seconds
-    setCurrentTime(seconds)
-  }, [timeline])
+  const seekTo = useCallback(
+    (time: TimePosition) => {
+      if (!engineRef.current) return
+
+      const beatsPerBar = timeline.timeSignature[0]
+      const totalBeats = (time.bars - 1) * beatsPerBar + time.beats
+      const seconds = (totalBeats / timeline.bpm) * 60
+
+      Tone.getTransport().seconds = seconds
+      setCurrentTime(seconds)
+    },
+    [timeline]
+  )
 
   const seekToSeconds = useCallback((seconds: number) => {
     Tone.getTransport().seconds = seconds
@@ -168,6 +182,11 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const updateTrackPan = useCallback((trackId: string, pan: number) => {
     if (!engineRef.current) return
     engineRef.current?.updateTrackPan(trackId, pan)
+  }, [])
+
+  const updateMixerState = useCallback((nextMixerState: MixerState) => {
+    if (!engineRef.current) return
+    engineRef.current.updateMixerState(nextMixerState)
   }, [])
 
   const getTrackChain = useCallback((trackId: string) => {
@@ -192,6 +211,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     seekToSeconds,
     updateTrackVolume,
     updateTrackPan,
+    updateMixerState,
     getTrackChain,
   }
 }

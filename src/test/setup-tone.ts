@@ -8,6 +8,7 @@ const mockTransport = {
   start: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
+  // eslint-disable-next-line no-unused-vars
   scheduleOnce: vi.fn((callback: (time: number) => void) => {
     callback(0)
     return 1
@@ -46,12 +47,36 @@ const mockPolySynth = vi.fn(() => ({
   releaseAll: vi.fn(),
   dispose: vi.fn(),
 }))
+const createSignalParam = (value: number) => {
+  const param = {
+    value,
+    rampTo: vi.fn((nextValue: number) => {
+      param.value = nextValue
+    }),
+  }
+
+  return param
+}
+
 const mockGain = vi.fn((value = 1) => ({
   value,
-  gain: { value, rampTo: vi.fn() },
+  gain: createSignalParam(value),
   dispose: vi.fn(),
   connect: vi.fn(),
   disconnect: vi.fn(),
+}))
+const mockPanner = vi.fn((pan = 0) => ({
+  pan: createSignalParam(pan),
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+}))
+const mockAnalyser = vi.fn(() => ({
+  getValue: vi.fn(() => new Float32Array(256)),
+  dispose: vi.fn(),
+  connect: vi.fn(),
+  disconnect: vi.fn(),
+  toDestination: vi.fn().mockReturnThis(),
 }))
 const mockFilter = vi.fn((frequency = 350, type = 'lowpass') => ({
   frequency: { value: frequency },
@@ -93,6 +118,7 @@ const mockPlayer = vi.fn((options?: { url?: string }) => ({
   url: options?.url,
   toDestination: vi.fn().mockReturnThis(),
   load: vi.fn().mockResolvedValue(undefined),
+  connect: vi.fn().mockReturnThis(),
   sync: vi.fn().mockReturnThis(),
   unsync: vi.fn().mockReturnThis(),
   start: vi.fn().mockReturnThis(),
@@ -112,6 +138,8 @@ vi.mock('tone', () => {
       PolySynth: mockPolySynth,
       Player: mockPlayer,
       Gain: mockGain,
+      Panner: mockPanner,
+      Analyser: mockAnalyser,
       Filter: mockFilter,
       Reverb: mockReverb,
       FeedbackDelay: mockFeedbackDelay,
@@ -129,6 +157,8 @@ vi.mock('tone', () => {
     PolySynth: mockPolySynth,
     Player: mockPlayer,
     Gain: mockGain,
+    Panner: mockPanner,
+    Analyser: mockAnalyser,
     Filter: mockFilter,
     Reverb: mockReverb,
     FeedbackDelay: mockFeedbackDelay,

@@ -3,6 +3,7 @@ import type { TimelineState, Track } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 import { beatsToSeconds } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
+import type { MixerState, MixerTrackChannel } from '../../mixer/types'
 
 export interface TrackSignalChain {
   gain: Tone.Gain
@@ -18,19 +19,22 @@ export class MultiTrackPlaybackEngine {
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
   private masterAnalyser: Tone.Analyser | null = null
+  private mixerState: MixerState | null = null
 
-  initializeTracks(tracks: Track[]): void {
+  initializeTracks(tracks: Track[], mixerState?: MixerState): void {
     this.disposeTrackChains()
+    this.mixerState = mixerState ?? null
 
     // Create master bus
-    this.masterGain = new Tone.Gain(1)
+    this.masterGain = new Tone.Gain(this.getMasterGainValue())
     this.masterAnalyser = new Tone.Analyser('waveform', 256)
     this.masterGain.connect(this.masterAnalyser)
     this.masterAnalyser.toDestination()
 
     for (const track of tracks) {
-      const gain = new Tone.Gain(track.volume)
-      const panner = new Tone.Panner(track.pan)
+      const mixerChannel = this.getMixerChannelForTrack(track.id)
+      const gain = new Tone.Gain(this.getTrackGainValue(track, mixerChannel))
+      const panner = new Tone.Panner(mixerChannel?.pan ?? track.pan)
       const analyser = new Tone.Analyser('waveform', 256)
       const effectsChain = new EffectsChain()
 
@@ -58,8 +62,9 @@ export class MultiTrackPlaybackEngine {
     const chain = this.trackChains.get(track.id)
     if (!chain) return
 
-    chain.gain.gain.rampTo(track.volume, 0.05)
-    chain.panner.pan.rampTo(track.pan, 0.05)
+    const mixerChannel = this.getMixerChannelForTrack(track.id)
+    chain.gain.gain.rampTo(this.getTrackGainValue(track, mixerChannel), 0.05)
+    chain.panner.pan.rampTo(mixerChannel?.pan ?? track.pan, 0.05)
     chain.effectsChain.setEqLow(track.eqLow)
     chain.effectsChain.setEqMid(track.eqMid)
     chain.effectsChain.setEqHigh(track.eqHigh)
@@ -69,7 +74,8 @@ export class MultiTrackPlaybackEngine {
   updateTrackVolume(trackId: string, volume: number): void {
     const chain = this.trackChains.get(trackId)
     if (!chain) return
-    chain.gain.gain.rampTo(volume, 0.05)
+    const mixerChannel = this.getMixerChannelForTrack(trackId)
+    chain.gain.gain.rampTo(this.getTrackGainValue({ ...chain.track, volume }, mixerChannel), 0.05)
     if (chain.track) {
       chain.track.volume = volume
     }
@@ -78,9 +84,24 @@ export class MultiTrackPlaybackEngine {
   updateTrackPan(trackId: string, pan: number): void {
     const chain = this.trackChains.get(trackId)
     if (!chain) return
-    chain.panner.pan.rampTo(pan, 0.05)
+    const mixerChannel = this.getMixerChannelForTrack(trackId)
+    chain.panner.pan.rampTo(mixerChannel?.pan ?? pan, 0.05)
     if (chain.track) {
       chain.track.pan = pan
+    }
+  }
+
+  updateMixerState(mixerState: MixerState): void {
+    this.mixerState = mixerState
+
+    if (this.masterGain) {
+      this.masterGain.gain.rampTo(this.getMasterGainValue(), 0.05)
+    }
+
+    for (const [trackId, chain] of this.trackChains) {
+      const mixerChannel = this.getMixerChannelForTrack(trackId)
+      chain.gain.gain.rampTo(this.getTrackGainValue(chain.track, mixerChannel), 0.05)
+      chain.panner.pan.rampTo(mixerChannel?.pan ?? chain.track.pan, 0.05)
     }
   }
 
@@ -88,10 +109,13 @@ export class MultiTrackPlaybackEngine {
     return this.trackChains.get(trackId)
   }
 
-  async scheduleClips(timeline: TimelineState): Promise<void> {
+  async scheduleClips(timeline: TimelineState, mixerState?: MixerState): Promise<void> {
     this.disposePlayers()
+    if (mixerState) {
+      this.updateMixerState(mixerState)
+    }
 
-    const hasSolo = timeline.tracks.some(t => t.solo)
+    const hasSolo = this.hasSoloedTrack(timeline)
     let scheduledCount = 0
     const loadPromises: Promise<void>[] = []
 
@@ -99,8 +123,8 @@ export class MultiTrackPlaybackEngine {
     console.log('[MultiTrackPlaybackEngine] scheduleClips called', {
       trackCount: timeline.tracks.length,
       hasSolo,
-      soloTracks: timeline.tracks.filter(t => t.solo).map(t => t.name),
-      nonMutedTracks: timeline.tracks.filter(t => !t.muted).map(t => t.name),
+      soloTracks: timeline.tracks.filter((t) => t.solo).map((t) => t.name),
+      nonMutedTracks: timeline.tracks.filter((t) => !t.muted).map((t) => t.name),
     })
 
     // First pass: create players and start loading audio
@@ -112,7 +136,7 @@ export class MultiTrackPlaybackEngine {
         continue
       }
 
-      const shouldPlay = hasSolo ? track.solo : !track.muted
+      const shouldPlay = this.shouldPlayTrack(track, hasSolo)
       if (!shouldPlay) {
         // eslint-disable-next-line no-console
         console.log('[MultiTrackPlaybackEngine] skipping track', {
@@ -153,20 +177,23 @@ export class MultiTrackPlaybackEngine {
 
         const player = new Tone.Player()
         const loadPromise = new Promise<void>((resolve) => {
-          player.load(clip.audioBufferId!).then(() => {
-            // eslint-disable-next-line no-console
-            console.log('[MultiTrackPlaybackEngine] clip loaded', {
-              clipId: clip.id,
-              trackId: track.id,
+          player
+            .load(clip.audioBufferId!)
+            .then(() => {
+              // eslint-disable-next-line no-console
+              console.log('[MultiTrackPlaybackEngine] clip loaded', {
+                clipId: clip.id,
+                trackId: track.id,
+              })
+              resolve()
             })
-            resolve()
-          }).catch((err) => {
-            console.error('[MultiTrackPlaybackEngine] failed to load clip', {
-              clipId: clip.id,
-              error: err,
+            .catch((err) => {
+              console.error('[MultiTrackPlaybackEngine] failed to load clip', {
+                clipId: clip.id,
+                error: err,
+              })
+              resolve() // Resolve anyway to not block other clips
             })
-            resolve() // Resolve anyway to not block other clips
-          })
         })
 
         loadPromises.push(loadPromise)
@@ -222,10 +249,8 @@ export class MultiTrackPlaybackEngine {
   }
 
   getActiveTrackNames(timeline: TimelineState): string[] {
-    const hasSolo = timeline.tracks.some(t => t.solo)
-    return timeline.tracks
-      .filter(t => hasSolo ? t.solo : !t.muted)
-      .map(t => t.name)
+    const hasSolo = this.hasSoloedTrack(timeline)
+    return timeline.tracks.filter((t) => this.shouldPlayTrack(t, hasSolo)).map((t) => t.name)
   }
 
   getTrackLevel(trackId: string): number {
@@ -257,6 +282,60 @@ export class MultiTrackPlaybackEngine {
     if (this.masterGain) {
       this.masterGain.gain.rampTo(volume, 0.05)
     }
+  }
+
+  private getMixerChannelForTrack(trackId: string): MixerTrackChannel | undefined {
+    return this.mixerState?.trackChannels.find((channel) => channel.trackId === trackId)
+  }
+
+  private getTrackGainValue(track: Track, mixerChannel?: MixerTrackChannel): number {
+    if (!mixerChannel) {
+      return track.volume
+    }
+
+    const hasSolo = this.mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
+    if (mixerChannel.muted || (hasSolo && !mixerChannel.soloed)) {
+      return 0
+    }
+
+    return this.dbToGain(mixerChannel.volumeDb)
+  }
+
+  private getMasterGainValue(): number {
+    if (!this.mixerState) {
+      return 1
+    }
+
+    if (this.mixerState.masterChannel.muted) {
+      return 0
+    }
+
+    return this.dbToGain(this.mixerState.masterChannel.volumeDb)
+  }
+
+  private hasSoloedTrack(timeline: TimelineState): boolean {
+    if (this.mixerState) {
+      return this.mixerState.trackChannels.some((channel) => channel.soloed)
+    }
+
+    return timeline.tracks.some((track) => track.solo)
+  }
+
+  private shouldPlayTrack(track: Track, hasSolo: boolean): boolean {
+    const mixerChannel = this.getMixerChannelForTrack(track.id)
+    if (!mixerChannel) {
+      return hasSolo ? track.solo : !track.muted
+    }
+
+    return hasSolo ? mixerChannel.soloed : !mixerChannel.muted
+  }
+
+  private dbToGain(volumeDb: number): number {
+    if (volumeDb <= -60) {
+      return 0
+    }
+
+    return 10 ** (volumeDb / 20)
   }
 
   private disposePlayers(): void {

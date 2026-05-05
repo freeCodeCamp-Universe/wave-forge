@@ -14,6 +14,14 @@ import {
 import TrackInspector from './features/ui/components/TrackInspector'
 import PianoRoll from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
+import {
+  setChannelPan,
+  setChannelVolume,
+  setMasterVolume as setMixerMasterVolume,
+  toggleChannelArm,
+  toggleChannelMute,
+  toggleChannelSolo,
+} from './features/mixer/operations'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { extractWaveformData } from './features/audio/recording'
@@ -72,6 +80,14 @@ const initialTimeline: TimelineState = {
   loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
 }
 
+const linearGainToDb = (gain: number): number => {
+  if (gain <= 0) {
+    return -60
+  }
+
+  return Math.max(-60, Math.min(6, 20 * Math.log10(gain)))
+}
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -96,6 +112,7 @@ function App() {
     seekToSeconds,
   } = useTransport({
     timeline,
+    mixerState,
     initialBpm: timeline.bpm,
   })
 
@@ -107,6 +124,7 @@ function App() {
   const handleMasterVolumeChange = useCallback(
     (volume: number) => {
       setMasterVolume(volume)
+      setMixerState((current) => setMixerMasterVolume(current, linearGainToDb(volume)))
       if (engine) {
         engine.setMasterVolume(volume)
       }
@@ -306,6 +324,10 @@ function App() {
   })
 
   const handleToggleMute = useCallback((trackId: string) => {
+    setMixerState((current) => {
+      const channel = current.trackChannels.find((item) => item.trackId === trackId)
+      return channel ? toggleChannelMute(current, channel.id) : current
+    })
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
@@ -317,6 +339,10 @@ function App() {
   }, [])
 
   const handleToggleSolo = useCallback((trackId: string) => {
+    setMixerState((current) => {
+      const channel = current.trackChannels.find((item) => item.trackId === trackId)
+      return channel ? toggleChannelSolo(current, channel.id) : current
+    })
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
@@ -328,6 +354,10 @@ function App() {
   }, [])
 
   const handleToggleArm = useCallback((trackId: string) => {
+    setMixerState((current) => {
+      const channel = current.trackChannels.find((item) => item.trackId === trackId)
+      return channel ? toggleChannelArm(current, channel.id) : current
+    })
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) => ({
@@ -339,6 +369,10 @@ function App() {
 
   const handleVolumeChange = useCallback(
     (trackId: string, volume: number) => {
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? setChannelVolume(current, channel.id, linearGainToDb(volume)) : current
+      })
       setTimeline((current) => ({
         ...current,
         tracks: current.tracks.map((track) =>
@@ -352,6 +386,10 @@ function App() {
 
   const handlePanChange = useCallback(
     (trackId: string, pan: number) => {
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? setChannelPan(current, channel.id, pan) : current
+      })
       setTimeline((current) => ({
         ...current,
         tracks: current.tracks.map((track) => (track.id === trackId ? { ...track, pan } : track)),
