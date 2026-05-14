@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { createTimePosition, createClip, createTrack, createTimelineState } from './types'
+import {
+  createTimePosition,
+  createClip,
+  createMidiClip,
+  createTrack,
+  createTimelineState,
+  type MidiNote,
+} from './types'
 import {
   timePositionToBeats,
   beatsToTimePosition,
@@ -151,6 +158,45 @@ describe('Clip', () => {
       expect(clip.id).toBe('clip-1')
       expect(clip.name).toBe('Test')
       expect(clip.color).toBe('#99c9ff')
+    })
+
+    it('keeps legacy audio clips backward-compatible without a type', () => {
+      const clip = createClip(
+        'clip-1',
+        'Audio',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0),
+        '#99c9ff',
+        'audio-buffer-1',
+        [0.1, 0.3]
+      )
+
+      expect(clip.type).toBeUndefined()
+      expect(clip.audioBufferId).toBe('audio-buffer-1')
+      expect(clip.waveformData).toEqual([0.1, 0.3])
+    })
+
+    it('creates MIDI clips with notes', () => {
+      const note: MidiNote = {
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0,
+        durationBeats: 1,
+        velocity: 0.8,
+      }
+      const clip = createMidiClip(
+        'clip-1',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [note]
+      )
+
+      expect(clip.type).toBe('midi')
+      expect(clip.notes).toEqual([note])
+      expect(clip.audioBufferId).toBeUndefined()
+      expect(clip.waveformData).toBeUndefined()
     })
   })
 

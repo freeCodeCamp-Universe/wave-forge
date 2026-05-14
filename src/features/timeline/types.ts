@@ -12,15 +12,25 @@ export interface TimeRange {
 export type ClipId = string
 export type TrackId = string
 
+export interface MidiNote {
+  id: string
+  pitch: number
+  startBeat: number
+  durationBeats: number
+  velocity: number
+}
+
 export interface Clip {
   id: ClipId
   name: string
   startTime: TimePosition
   duration: TimePosition
   color: string
+  type?: 'audio' | 'midi'
   audioBufferId?: string
   waveformData?: number[]
   isRecordingPreview?: boolean
+  notes?: MidiNote[]
 }
 
 export interface Track {
@@ -69,6 +79,23 @@ export const createClip = (
   color,
   audioBufferId,
   waveformData,
+})
+
+export const createMidiClip = (
+  id: ClipId,
+  name: string,
+  startTime: TimePosition,
+  duration: TimePosition,
+  color = '#dbb8ff',
+  notes: MidiNote[] = []
+): Clip => ({
+  id,
+  name,
+  startTime,
+  duration,
+  color,
+  type: 'midi',
+  notes,
 })
 
 export const createTrack = (id: TrackId, name: string): Track => ({
