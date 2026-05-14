@@ -17,7 +17,10 @@ const DEFAULT_BEATS_PER_BAR = 4
 interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
+  selectedClipId: string | null
+  onSelectedClipChange: (clipId: string | null) => void
   onTimelineChange?: (timeline: TimelineState) => void
+  onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSelectTrack?: (trackId: string) => void
@@ -33,7 +36,10 @@ interface TimelineProps {
 export const Timeline = ({
   timeline,
   playheadBeat,
+  selectedClipId,
+  onSelectedClipChange,
   onTimelineChange,
+  onCreateMidiClip,
   onSeek,
   onVolumeChange,
   onSelectTrack,
@@ -48,7 +54,6 @@ export const Timeline = ({
   const { viewport, handleWheel, setZoom } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
-  const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
 
@@ -60,9 +65,12 @@ export const Timeline = ({
     setZoom(viewport.zoom / 1.25)
   }, [viewport.zoom, setZoom])
 
-  const handleClipSelect = useCallback((clipId: string | null) => {
-    setSelectedClipId(clipId)
-  }, [])
+  const handleClipSelect = useCallback(
+    (clipId: string | null) => {
+      onSelectedClipChange(clipId)
+    },
+    [onSelectedClipChange]
+  )
 
   const handleTrackSelect = useCallback(
     (trackId: string) => {
@@ -141,6 +149,9 @@ export const Timeline = ({
         <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
           Tracks: {timeline.tracks.length}
         </span>
+        <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
+          New MIDI Clip
+        </button>
       </div>
       <div className="timeline__canvas-area">
         <div className="timeline-track-controls" aria-label="Timeline track controls">

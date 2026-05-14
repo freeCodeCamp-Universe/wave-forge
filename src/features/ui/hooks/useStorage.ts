@@ -48,14 +48,14 @@ export const useStorage = (): UseStorageReturn => {
         const service = await getService()
         const existing = await service.loadProject(projectId).catch(() => null)
         const now = Date.now()
-        const project: Project = {
+        const project: Project = normalizeProject({
           id: projectId,
           name,
           timeline,
           mixerState,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
-        }
+        })
         await service.saveProject(project)
 
         // Also offer a JSON download for portability

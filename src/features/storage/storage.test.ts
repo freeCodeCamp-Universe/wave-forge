@@ -126,6 +126,127 @@ describe('StorageService', () => {
       expect(project.mixerState.trackChannels[0].sends[0].level).toBe(0.5)
       expect(project.mixerState.trackChannels[1].volumeDb).toBe(0)
     })
+
+    it('migrates old clips without a type to audio clips', () => {
+      const timeline = createMockTimeline(['track-1'])
+      timeline.tracks[0].clips = [
+        {
+          id: 'legacy-clip',
+          name: 'Legacy Audio',
+          startTime: { bars: 1, beats: 0, sixteenths: 0 },
+          duration: { bars: 1, beats: 0, sixteenths: 0 },
+          color: '#99c9ff',
+          audioBufferId: 'audio-buffer-1',
+          waveformData: [0.1, -0.2],
+        },
+      ]
+
+      const project = normalizeProject({
+        id: 'legacy-id',
+        name: 'Legacy Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.tracks[0].clips[0]).toEqual(
+        expect.objectContaining({
+          id: 'legacy-clip',
+          type: 'audio',
+          audioBufferId: 'audio-buffer-1',
+          waveformData: [0.1, -0.2],
+        })
+      )
+    })
+
+    it('preserves MIDI clip notes when normalizing loaded projects', () => {
+      const timeline = createMockTimeline(['track-1'])
+      timeline.tracks[0].clips = [
+        {
+          id: 'midi-clip',
+          name: 'MIDI Clip',
+          startTime: { bars: 1, beats: 0, sixteenths: 0 },
+          duration: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#dbb8ff',
+          type: 'midi',
+          notes: [
+            {
+              id: 'note-1',
+              pitch: 60,
+              startBeat: 0,
+              durationBeats: 1,
+              velocity: 0.8,
+            },
+          ],
+        },
+      ]
+
+      const project = normalizeProject({
+        id: 'midi-id',
+        name: 'MIDI Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.tracks[0].clips[0]).toEqual(
+        expect.objectContaining({
+          type: 'midi',
+          notes: [
+            {
+              id: 'note-1',
+              pitch: 60,
+              startBeat: 0,
+              durationBeats: 1,
+              velocity: 0.8,
+            },
+          ],
+        })
+      )
+    })
+
+    it('preserves MIDI clips through a JSON save/load round trip', () => {
+      const timeline = createMockTimeline(['track-1'])
+      timeline.tracks[0].clips = [
+        {
+          id: 'midi-clip',
+          name: 'MIDI Clip',
+          startTime: { bars: 1, beats: 0, sixteenths: 0 },
+          duration: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#dbb8ff',
+          type: 'midi',
+          notes: [
+            {
+              id: 'note-1',
+              pitch: 72,
+              startBeat: 2,
+              durationBeats: 1.5,
+              velocity: 0.65,
+            },
+          ],
+        },
+      ]
+
+      const savedProject = createProject('midi-id', 'MIDI Project', timeline)
+      const loadedProject = normalizeProject(JSON.parse(JSON.stringify(savedProject)))
+
+      expect(loadedProject.timeline.tracks[0].clips[0]).toEqual(
+        expect.objectContaining({
+          id: 'midi-clip',
+          name: 'MIDI Clip',
+          type: 'midi',
+          notes: [
+            {
+              id: 'note-1',
+              pitch: 72,
+              startBeat: 2,
+              durationBeats: 1.5,
+              velocity: 0.65,
+            },
+          ],
+        })
+      )
+    })
   })
 
   describe('createProjectListItem', () => {

@@ -1051,6 +1051,29 @@ button.mixer-slot {
   background: var(--gray-75);
 }
 
+.timeline__toolbar-command {
+  margin-left: auto;
+  background: var(--tertiary-background);
+  border: 1px solid var(--border-color);
+  color: var(--secondary-color);
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 3px;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.timeline__toolbar-command:hover {
+  background: var(--gray-75);
+  border-color: var(--accent-blue, #99c9ff);
+  color: var(--primary-color);
+}
+
 .timeline__canvas-area {
   flex: 1;
   position: relative;
@@ -1979,6 +2002,18 @@ button.mixer-slot {
   font-family: var(--font-mono);
   font-size: 0.6rem;
   color: var(--muted-color);
+}
+
+.piano-roll__empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  padding: 1rem;
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  color: var(--muted-color);
+  text-align: center;
 }
 
 .piano-roll__container {

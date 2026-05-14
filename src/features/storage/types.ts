@@ -1,4 +1,4 @@
-import type { TimelineState } from '../timeline/types'
+import type { Clip, TimelineState } from '../timeline/types'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
 
@@ -51,14 +51,39 @@ export const createProject = (
 ): Project => ({
   id,
   name,
-  timeline,
+  timeline: normalizeTimeline(timeline),
   mixerState: reconcileMixerStateWithTracks(timeline.tracks, mixerState),
   createdAt: Date.now(),
   updatedAt: Date.now(),
 })
 
+export const normalizeClip = (clip: Clip): Clip => {
+  if (clip.type === 'midi') {
+    return {
+      ...clip,
+      type: 'midi',
+      notes: clip.notes ?? [],
+    }
+  }
+
+  return {
+    ...clip,
+    type: 'audio',
+    notes: undefined,
+  }
+}
+
+export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
+  ...timeline,
+  tracks: timeline.tracks.map((track) => ({
+    ...track,
+    clips: track.clips.map(normalizeClip),
+  })),
+})
+
 export const normalizeProject = (project: PersistedProject): Project => ({
   ...project,
+  timeline: normalizeTimeline(project.timeline),
   mixerState: reconcileMixerStateWithTracks(project.timeline.tracks, project.mixerState),
 })
 

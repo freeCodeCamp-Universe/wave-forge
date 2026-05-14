@@ -29,6 +29,14 @@ interface ClipOverlapVisual {
   hasOverlap: boolean
 }
 
+interface MidiNotePreviewRect {
+  id: string
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
 export const getDefaultViewport = (beatsPerBar = 4): TimelineViewport => ({
   scrollX: 0,
   zoom: 1,
@@ -306,7 +314,22 @@ const drawClip = (
     return
   }
 
-  drawStandardClip(ctx, clip, x, y, width, height, isSelected, overlapVisual.hasOverlap)
+  if (clip.type === 'midi') {
+    drawMidiClip(
+      ctx,
+      clip,
+      x,
+      y,
+      width,
+      height,
+      isSelected,
+      overlapVisual.hasOverlap,
+      viewport.beatsPerBar
+    )
+    return
+  }
+
+  drawAudioClip(ctx, clip, x, y, width, height, isSelected, overlapVisual.hasOverlap)
 }
 
 const drawClipWaveform = (
@@ -512,7 +535,163 @@ const drawRecordingPreviewClip = (
   ctx.restore()
 }
 
-const drawStandardClip = (
+export const getMidiNotePreviewRects = (
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  beatsPerBar: number
+): MidiNotePreviewRect[] => {
+  const notes = clip.notes ?? []
+  if (notes.length === 0 || width <= 16 || height <= 24) return []
+
+  const clipDurationBeats = Math.max(0.25, timePositionToBeats(clip.duration, [beatsPerBar, 4]))
+  const drawableLeft = x + 8
+  const drawableTop = y + 24
+  const drawableWidth = Math.max(1, width - 16)
+  const drawableHeight = Math.max(8, height - 30)
+  const minPitch = Math.min(...notes.map((note) => note.pitch))
+  const maxPitch = Math.max(...notes.map((note) => note.pitch))
+  const pitchRange = Math.max(1, maxPitch - minPitch + 1)
+  const rowHeight = Math.max(3, Math.min(8, drawableHeight / pitchRange))
+
+  return notes
+    .filter((note) => note.durationBeats > 0)
+    .map((note) => {
+      const noteStartRatio = note.startBeat / clipDurationBeats
+      const noteEndRatio = (note.startBeat + note.durationBeats) / clipDurationBeats
+      const noteX = drawableLeft + noteStartRatio * drawableWidth
+      const noteWidth = Math.max(3, (noteEndRatio - noteStartRatio) * drawableWidth)
+      const pitchOffset = maxPitch - note.pitch
+      const noteY =
+        drawableTop + (pitchOffset / pitchRange) * Math.max(1, drawableHeight - rowHeight)
+
+      return {
+        id: note.id,
+        x: Math.max(drawableLeft, noteX),
+        y: noteY,
+        width: Math.min(noteWidth, drawableLeft + drawableWidth - noteX),
+        height: rowHeight,
+      }
+    })
+    .filter((rect) => rect.width > 0)
+}
+
+const drawMidiClipPreview = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  beatsPerBar: number
+): void => {
+  const noteRects = getMidiNotePreviewRects(clip, x, y, width, height, beatsPerBar)
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.clip()
+
+  if (noteRects.length === 0) {
+    ctx.strokeStyle = 'rgba(219, 184, 255, 0.28)'
+    ctx.lineWidth = 1
+    ctx.setLineDash([3, 5])
+    const centerY = y + height / 2
+    ctx.beginPath()
+    ctx.moveTo(x + 8, centerY)
+    ctx.lineTo(x + width - 8, centerY)
+    ctx.stroke()
+    ctx.restore()
+    return
+  }
+
+  ctx.fillStyle = 'rgba(219, 184, 255, 0.78)'
+  noteRects.forEach((rect) => {
+    ctx.globalAlpha =
+      0.45 +
+      Math.min(0.45, (clip.notes?.find((note) => note.id === rect.id)?.velocity ?? 0.8) * 0.45)
+    ctx.beginPath()
+    ctx.roundRect(rect.x, rect.y, rect.width, rect.height, 2)
+    ctx.fill()
+  })
+
+  ctx.restore()
+}
+
+const drawMidiClip = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  isSelected: boolean,
+  hasOverlap: boolean,
+  beatsPerBar: number
+): void => {
+  ctx.save()
+  if (hasOverlap) {
+    ctx.shadowColor = 'rgba(219, 184, 255, 0.38)'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 2
+  }
+
+  const fillGradient = ctx.createLinearGradient(0, y, 0, y + height)
+  fillGradient.addColorStop(0, 'rgba(219, 184, 255, 0.24)')
+  fillGradient.addColorStop(1, 'rgba(90, 1, 167, 0.22)')
+
+  ctx.fillStyle = fillGradient
+  ctx.strokeStyle = isSelected ? '#ffffff' : '#dbb8ff'
+  ctx.lineWidth = isSelected || hasOverlap ? 2 : 1.25
+
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
+
+  drawMidiClipPreview(ctx, clip, x, y, width, height, beatsPerBar)
+
+  if (width > 54) {
+    ctx.fillStyle = 'rgba(10, 10, 35, 0.78)'
+    ctx.fillRect(x + 6, y + 6, 30, 14)
+    ctx.strokeStyle = 'rgba(219, 184, 255, 0.75)'
+    ctx.lineWidth = 1
+    ctx.strokeRect(x + 6, y + 6, 30, 14)
+
+    ctx.fillStyle = '#dbb8ff'
+    ctx.font = '9px "Fira Mono", monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText('MIDI', x + 9, y + 16)
+  }
+
+  if (width > 92) {
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '12px "Fira Mono", monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(clip.name, x + 42, y + 18)
+  } else if (width > 40) {
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '12px "Fira Mono", monospace'
+    ctx.textAlign = 'left'
+    ctx.fillText(clip.name, x + 6, y + 36)
+  }
+
+  if (hasOverlap && width > 24) {
+    ctx.fillStyle = 'rgba(219, 184, 255, 0.75)'
+    ctx.fillRect(x + 4, y + 4, Math.min(28, width - 8), 2)
+  }
+
+  if (isSelected && width > 20) {
+    ctx.fillStyle = '#ffffff80'
+    ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
+    ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
+  }
+}
+
+const drawAudioClip = (
   ctx: CanvasRenderingContext2D,
   clip: Clip,
   x: number,

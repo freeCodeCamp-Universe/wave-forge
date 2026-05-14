@@ -9,6 +9,9 @@ export interface TimelineContainerProps {
   emptyHint?: string
   /** Live playhead position in seconds from the audio transport */
   playheadSeconds?: number
+  selectedClipId: string | null
+  onSelectedClipChange: (clipId: string | null) => void
+  onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
@@ -26,6 +29,9 @@ export const TimelineContainer = ({
   onTimelineChange,
   emptyHint = 'Add tracks to begin',
   playheadSeconds,
+  selectedClipId,
+  onSelectedClipChange,
+  onCreateMidiClip,
   onSeek,
   onVolumeChange,
   selectedTrackId,
@@ -55,6 +61,9 @@ export const TimelineContainer = ({
       <Timeline
         timeline={timeline}
         playheadBeat={playheadBeat}
+        selectedClipId={selectedClipId}
+        onSelectedClipChange={onSelectedClipChange}
+        onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}
         onVolumeChange={onVolumeChange}

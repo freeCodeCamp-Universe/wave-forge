@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
 import type { TimelineState } from '../types'
+import { createClip } from '../types'
 
 const createTimeline = (): TimelineState => ({
   bpm: 120,
@@ -70,6 +71,8 @@ describe('Timeline track controls', () => {
     render(
       <Timeline
         timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}
@@ -86,7 +89,9 @@ describe('Timeline track controls', () => {
   })
 
   it('renders timeline controls from the same track state as mixer controls', () => {
-    render(<Timeline timeline={createTimeline()} />)
+    render(
+      <Timeline timeline={createTimeline()} selectedClipId={null} onSelectedClipChange={vi.fn()} />
+    )
 
     expect(
       screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
@@ -102,5 +107,51 @@ describe('Timeline track controls', () => {
       'aria-pressed',
       'true'
     )
+  })
+
+  it('exposes a command for creating a MIDI clip', () => {
+    const onCreateMidiClip = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onCreateMidiClip={onCreateMidiClip}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+
+    expect(onCreateMidiClip).toHaveBeenCalledTimes(1)
+  })
+
+  it('delegates clip selection changes to the parent', () => {
+    const onSelectedClipChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 1, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={onSelectedClipChange}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 205,
+      clientY: 45,
+    })
+
+    expect(onSelectedClipChange).toHaveBeenCalledWith('clip-1')
   })
 })

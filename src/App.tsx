@@ -1,8 +1,12 @@
 import './App.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { TimelineState } from './features/timeline/types'
-import { createClip } from './features/timeline/types'
-import { secondsToTimePosition, toggleTrackArmInTimeline } from './features/timeline/operations'
+import type { Clip, MidiNote, TimelineState } from './features/timeline/types'
+import { createClip, createMidiClip } from './features/timeline/types'
+import {
+  beatsToTimePosition,
+  secondsToTimePosition,
+  toggleTrackArmInTimeline,
+} from './features/timeline/operations'
 import {
   TopBar,
   AppHeader,
@@ -129,6 +133,7 @@ function App() {
   )
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
+  const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const mixerAudioSignature = useMemo(() => createMixerAudioSignature(mixerState), [mixerState])
   const mixerAudioState = useMemo(
@@ -269,6 +274,16 @@ function App() {
     () => getRecordingTargetLabel(armedRecordingTargetTrackIds),
     [armedRecordingTargetTrackIds, getRecordingTargetLabel]
   )
+  const selectedClip = useMemo<Clip | null>(() => {
+    if (!selectedClipId) return null
+
+    for (const track of timeline.tracks) {
+      const clip = track.clips.find((item) => item.id === selectedClipId)
+      if (clip) return clip
+    }
+
+    return null
+  }, [selectedClipId, timeline.tracks])
   const recordingTargetLabel = useMemo(
     () => getRecordingTargetLabel(recordingTargetTrackIds),
     [getRecordingTargetLabel, recordingTargetTrackIds]
@@ -645,6 +660,52 @@ function App() {
     setTimeline((current) => toggleTrackArmInTimeline(current, trackId))
   }, [])
 
+  const handleUpdateMidiNotes = useCallback(
+    (notes: MidiNote[]) => {
+      if (!selectedClipId) return
+
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === selectedClipId && clip.type === 'midi' ? { ...clip, notes } : clip
+          ),
+        })),
+      }))
+    },
+    [selectedClipId]
+  )
+
+  const handleCreateMidiClip = useCallback(() => {
+    const selectedTrack = selectedTrackId
+      ? timeline.tracks.find((track) => track.id === selectedTrackId)
+      : null
+    const targetTrack = selectedTrack ?? timeline.tracks.find((track) => track.isArmed)
+
+    if (!targetTrack) {
+      setPlaybackMessage('Select or arm a track before creating a MIDI clip.')
+      return
+    }
+
+    const clipId = crypto.randomUUID()
+    const startTime = secondsToTimePosition(currentTime, bpm)
+    const fourBarDuration = beatsToTimePosition(
+      timeline.timeSignature[0] * 4,
+      timeline.timeSignature
+    )
+    const midiClip = createMidiClip(clipId, 'MIDI Clip', startTime, fourBarDuration, '#dbb8ff', [])
+
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === targetTrack.id ? { ...track, clips: [...track.clips, midiClip] } : track
+      ),
+    }))
+    setSelectedClipId(clipId)
+    setPlaybackMessage(null)
+  }, [bpm, currentTime, selectedTrackId, timeline.timeSignature, timeline.tracks])
+
   const handleVolumeChange = useCallback(
     (trackId: string, volume: number) => {
       setMixerState((current) => {
@@ -976,6 +1037,9 @@ function App() {
                 timeline={timeline}
                 onTimelineChange={setTimeline}
                 playheadSeconds={currentTime}
+                selectedClipId={selectedClipId}
+                onSelectedClipChange={setSelectedClipId}
+                onCreateMidiClip={handleCreateMidiClip}
                 onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}
                 selectedTrackId={selectedTrackId}
@@ -987,7 +1051,7 @@ function App() {
                 mediaRecorder={mediaRecorder}
               />
             ) : activeTab === 'piano' ? (
-              <PianoRoll />
+              <PianoRoll selectedClip={selectedClip} onUpdateMidiNotes={handleUpdateMidiNotes} />
             ) : (
               <>
                 <div className="mixer-tab-scroll" aria-label="Mixer channels">

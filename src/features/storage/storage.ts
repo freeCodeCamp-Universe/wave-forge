@@ -71,10 +71,10 @@ export class StorageService {
     return new Promise((resolve, reject) => {
       const transaction = this.db!.transaction([STORES.PROJECTS], 'readwrite')
       const store = transaction.objectStore(STORES.PROJECTS)
-      const updatedProject = {
+      const updatedProject = normalizeProject({
         ...project,
         updatedAt: Date.now(),
-      }
+      })
       const request = store.put(updatedProject)
 
       request.onerror = () => {

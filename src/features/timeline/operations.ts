@@ -1,4 +1,4 @@
-import type { TimePosition, Clip, Track, TimelineState } from './types'
+import type { TimePosition, Clip, Track, TimelineState, MidiNote } from './types'
 
 export const timePositionToBeats = (
   time: TimePosition,
@@ -187,6 +187,71 @@ export const removeClipFromTrack = (track: Track, clipId: string): Track => ({
   ...track,
   clips: track.clips.filter((c) => c.id !== clipId),
 })
+
+const updateMidiClipInTimeline = (
+  timeline: TimelineState,
+  clipId: string,
+  updater: (clip: Clip) => Clip
+): TimelineState => {
+  let changed = false
+
+  const tracks = timeline.tracks.map((track) => {
+    let trackChanged = false
+    const clips = track.clips.map((clip) => {
+      if (clip.id !== clipId || clip.type !== 'midi') return clip
+
+      const updatedClip = updater(clip)
+      if (updatedClip === clip) return clip
+
+      trackChanged = true
+      changed = true
+      return updatedClip
+    })
+
+    return trackChanged ? { ...track, clips } : track
+  })
+
+  return changed ? { ...timeline, tracks } : timeline
+}
+
+export const addMidiNoteToClip = (
+  timeline: TimelineState,
+  clipId: string,
+  note: MidiNote
+): TimelineState =>
+  updateMidiClipInTimeline(timeline, clipId, (clip) => ({
+    ...clip,
+    notes: [...(clip.notes ?? []), note],
+  }))
+
+export const updateMidiNoteInClip = (
+  timeline: TimelineState,
+  clipId: string,
+  noteId: string,
+  patch: Partial<MidiNote>
+): TimelineState =>
+  updateMidiClipInTimeline(timeline, clipId, (clip) => {
+    if (!(clip.notes ?? []).some((note) => note.id === noteId)) return clip
+
+    return {
+      ...clip,
+      notes: (clip.notes ?? []).map((note) => (note.id === noteId ? { ...note, ...patch } : note)),
+    }
+  })
+
+export const removeMidiNoteFromClip = (
+  timeline: TimelineState,
+  clipId: string,
+  noteId: string
+): TimelineState =>
+  updateMidiClipInTimeline(timeline, clipId, (clip) => {
+    if (!(clip.notes ?? []).some((note) => note.id === noteId)) return clip
+
+    return {
+      ...clip,
+      notes: (clip.notes ?? []).filter((note) => note.id !== noteId),
+    }
+  })
 
 export const addTrackToTimeline = (timeline: TimelineState, track: Track): TimelineState => ({
   ...timeline,

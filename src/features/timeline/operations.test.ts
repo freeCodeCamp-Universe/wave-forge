@@ -24,6 +24,9 @@ import {
   splitClipInTrack,
   addClipToTrack,
   removeClipFromTrack,
+  addMidiNoteToClip,
+  updateMidiNoteInClip,
+  removeMidiNoteFromClip,
   addTrackToTimeline,
   updateTrackInTimeline,
   toggleTrackArmInTimeline,
@@ -325,6 +328,107 @@ describe('Track', () => {
       track = addClipToTrack(track, clip)
       track = removeClipFromTrack(track, 'clip-1')
       expect(track.clips).toHaveLength(0)
+    })
+  })
+
+  describe('MIDI note operations', () => {
+    const note: MidiNote = {
+      id: 'note-1',
+      pitch: 60,
+      startBeat: 0,
+      durationBeats: 1,
+      velocity: 0.8,
+    }
+
+    const createTimelineWithClips = () => {
+      const midiClip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [note]
+      )
+      const audioClip = createClip(
+        'audio-clip',
+        'Audio',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
+
+      return {
+        ...createTimelineState(),
+        tracks: [
+          {
+            ...createTrack('track-1', 'Track 1'),
+            clips: [midiClip, audioClip],
+          },
+          createTrack('track-2', 'Track 2'),
+        ],
+      }
+    }
+
+    it('adds a MIDI note to a MIDI clip immutably', () => {
+      const timeline = createTimelineWithClips()
+      const addedNote: MidiNote = {
+        id: 'note-2',
+        pitch: 64,
+        startBeat: 1,
+        durationBeats: 2,
+        velocity: 0.7,
+      }
+
+      const result = addMidiNoteToClip(timeline, 'midi-clip', addedNote)
+
+      expect(result).not.toBe(timeline)
+      expect(result.tracks[0]).not.toBe(timeline.tracks[0])
+      expect(result.tracks[1]).toBe(timeline.tracks[1])
+      expect(result.tracks[0].clips[0].notes).toEqual([note, addedNote])
+      expect(timeline.tracks[0].clips[0].notes).toEqual([note])
+    })
+
+    it('updates a MIDI note in a MIDI clip immutably', () => {
+      const timeline = createTimelineWithClips()
+
+      const result = updateMidiNoteInClip(timeline, 'midi-clip', 'note-1', {
+        pitch: 72,
+        velocity: 0.5,
+      })
+
+      expect(result).not.toBe(timeline)
+      expect(result.tracks[0].clips[0].notes?.[0]).toEqual({
+        ...note,
+        pitch: 72,
+        velocity: 0.5,
+      })
+      expect(timeline.tracks[0].clips[0].notes?.[0]).toEqual(note)
+    })
+
+    it('removes a MIDI note from a MIDI clip immutably', () => {
+      const timeline = createTimelineWithClips()
+
+      const result = removeMidiNoteFromClip(timeline, 'midi-clip', 'note-1')
+
+      expect(result).not.toBe(timeline)
+      expect(result.tracks[0].clips[0].notes).toEqual([])
+      expect(timeline.tracks[0].clips[0].notes).toEqual([note])
+    })
+
+    it('leaves audio clips unchanged', () => {
+      const timeline = createTimelineWithClips()
+      const addedNote: MidiNote = {
+        id: 'note-2',
+        pitch: 64,
+        startBeat: 1,
+        durationBeats: 2,
+        velocity: 0.7,
+      }
+
+      const result = addMidiNoteToClip(timeline, 'audio-clip', addedNote)
+
+      expect(result).toBe(timeline)
+      expect(result.tracks[0].clips[1]).toBe(timeline.tracks[0].clips[1])
+      expect(result.tracks[0].clips[1].notes).toBeUndefined()
     })
   })
 
