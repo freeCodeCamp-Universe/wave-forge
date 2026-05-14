@@ -162,6 +162,10 @@ export class AudioRecorder {
     return waveformData
   }
 
+  getMediaRecorder(): MediaRecorder | null {
+    return this.mediaRecorder
+  }
+
   async start(): Promise<RecordingSession> {
     if (!this.hasActiveStream()) {
       const hasPermission = await this.ensureStream()

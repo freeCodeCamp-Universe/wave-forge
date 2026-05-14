@@ -16,6 +16,7 @@ interface UseRecordingReturn {
   duration: number
   countdownValue: number | null
   analyserNode: AnalyserNode | null
+  mediaRecorder: MediaRecorder | null
   getWaveformData: () => Float32Array
   startRecording: () => Promise<boolean>
   stopRecording: () => Promise<RecordingSession | null>
@@ -36,6 +37,7 @@ export const useRecording = (): UseRecordingReturn => {
   const [isPaused, setIsPaused] = useState(false)
   const [duration, setDuration] = useState(0)
   const [countdownValue, setCountdownValue] = useState<number | null>(null)
+  const [mediaRecorder, setMediaRecorder] = useState<MediaRecorder | null>(null)
 
   const durationIntervalRef = useRef<number | null>(null)
   const countdownIntervalRef = useRef<number | null>(null)
@@ -89,6 +91,7 @@ export const useRecording = (): UseRecordingReturn => {
     try {
       await recorderRef.current.start()
       if (!isMountedRef.current) return
+      setMediaRecorder(recorderRef.current.getMediaRecorder())
       setRecordingState('recording')
       setIsPaused(false)
       setDuration(0)
@@ -96,6 +99,7 @@ export const useRecording = (): UseRecordingReturn => {
     } catch (error) {
       if (!isMountedRef.current) return
       console.error('Failed to start recording:', error)
+      setMediaRecorder(null)
       setRecordingState('error')
       setIsPaused(false)
       setDuration(0)
@@ -158,6 +162,7 @@ export const useRecording = (): UseRecordingReturn => {
       setRecordingState('idle')
       setIsPaused(false)
       setDuration(0)
+      setMediaRecorder(null)
       return null
     }
 
@@ -171,6 +176,7 @@ export const useRecording = (): UseRecordingReturn => {
       const session = await recorderRef.current.stop()
       stopInProgressRef.current = false
       if (!isMountedRef.current) return session
+      setMediaRecorder(null)
       setRecordingState('idle')
       setIsPaused(false)
       setDuration(0)
@@ -180,6 +186,7 @@ export const useRecording = (): UseRecordingReturn => {
       stopInProgressRef.current = false
       if (!isMountedRef.current) return null
       console.error('Failed to stop recording:', error)
+      setMediaRecorder(null)
       setRecordingState('error')
       setIsPaused(false)
       return null
@@ -212,6 +219,7 @@ export const useRecording = (): UseRecordingReturn => {
 
     recorderRef.current.cancel()
     stopInProgressRef.current = false
+    setMediaRecorder(null)
     setRecordingState('idle')
     setIsPaused(false)
     setDuration(0)
@@ -223,6 +231,7 @@ export const useRecording = (): UseRecordingReturn => {
     if (recorderRef.current) {
       recorderRef.current.cleanup()
     }
+    setMediaRecorder(null)
   }, [clearCountdown, clearDurationTimer])
 
   const isRecording = recordingState === 'recording' || recordingState === 'stopping'
@@ -234,6 +243,7 @@ export const useRecording = (): UseRecordingReturn => {
     duration,
     countdownValue,
     analyserNode: recorderRef.current?.analyserNode ?? null,
+    mediaRecorder,
     getWaveformData,
     startRecording,
     stopRecording,

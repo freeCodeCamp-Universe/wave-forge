@@ -1006,6 +1006,25 @@ button.mixer-slot {
   position: relative;
 }
 
+.recording-waveform-preview-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.recording-waveform-preview {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 4px;
+}
+
+.recording-waveform-preview canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
 .daw-timeline-panel {
   flex: 1;
   min-height: 0;

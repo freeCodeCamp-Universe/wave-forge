@@ -121,6 +121,7 @@ describe('AudioRecorder', () => {
       const session = await recorder.start()
 
       expect(session.id).toBeDefined()
+      expect(recorder.getMediaRecorder()).toBe(mockMediaRecorder)
 
       navigator.mediaDevices.getUserMedia = originalGetUserMedia
       window.MediaRecorder = originalMediaRecorder

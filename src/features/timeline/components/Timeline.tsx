@@ -1,7 +1,9 @@
 import { useState, useCallback, type RefObject } from 'react'
 import { TimelineCanvas, useTimelineScroll, getDefaultViewport } from './TimelineCanvas'
+import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { TimelineState, TimePosition } from '../types'
 import { moveClipInTrack, moveClipToTrack, resizeClipInTrack } from '../operations'
+import type { RecordingStateName } from '../../ui/hooks/useRecording'
 
 const DEFAULT_BEATS_PER_BAR = 4
 
@@ -12,6 +14,8 @@ interface TimelineProps {
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
+  recordingState?: RecordingStateName
+  mediaRecorder?: MediaRecorder | null
 }
 
 export const Timeline = ({
@@ -21,6 +25,8 @@ export const Timeline = ({
   onSeek,
   onVolumeChange,
   recordingPreviewWaveformsRef,
+  recordingState = 'idle',
+  mediaRecorder = null,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
@@ -125,6 +131,12 @@ export const Timeline = ({
           onVolumeChange={onVolumeChange}
           onSnapEnabled={true}
           recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
+        />
+        <RecordingWaveformPreview
+          timeline={timeline}
+          viewport={viewport}
+          recordingState={recordingState}
+          mediaRecorder={mediaRecorder}
         />
       </div>
     </div>

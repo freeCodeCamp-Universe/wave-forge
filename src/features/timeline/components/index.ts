@@ -1,5 +1,6 @@
 export { Timeline } from './Timeline'
 export type { TimelineProps } from './Timeline'
+export { RecordingWaveformPreview } from './RecordingWaveformPreview'
 export {
   TimelineCanvas,
   useTimelineScroll,

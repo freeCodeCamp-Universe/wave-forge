@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RecordingSession } from '../../audio/recording'
 import { useRecording } from './useRecording'
 
 type MockMediaRecorderInstance = {
@@ -138,6 +139,7 @@ describe('useRecording countdown behavior', () => {
 
     expect(result.current.recordingState).toBe('recording')
     expect(result.current.countdownValue).toBeNull()
+    expect(result.current.mediaRecorder).toBe(mediaRecorderInstances[0])
     expect(mediaRecorderInstances[0].start).toHaveBeenCalledTimes(1)
   })
 
@@ -202,6 +204,34 @@ describe('useRecording countdown behavior', () => {
     expect(mediaRecorderInstances[0].stop).toHaveBeenCalledTimes(1)
     expect(streamInstances[0].tracks[0].stop).toHaveBeenCalledTimes(1)
     expect(streamInstances[0].tracks[0].readyState).toBe('ended')
+    expect(result.current.recordingState).toBe('idle')
+    expect(result.current.mediaRecorder).toBeNull()
+  })
+
+  it('returns the finalized recording session when stopped', async () => {
+    const { result } = renderHook(() => useRecording())
+
+    await act(async () => {
+      await result.current.startRecording()
+    })
+
+    await act(async () => {
+      vi.advanceTimersByTime(3000)
+      await Promise.resolve()
+    })
+
+    const sessions: RecordingSession[] = []
+    await act(async () => {
+      const stoppedSession = await result.current.stopRecording()
+      if (stoppedSession) {
+        sessions.push(stoppedSession)
+      }
+    })
+
+    expect(sessions[0]?.audioBlob).toBeInstanceOf(Blob)
+    expect(sessions[0]?.audioBlob?.size).toBeGreaterThan(0)
+    expect(sessions[0]?.duration).toBeGreaterThanOrEqual(0)
+    expect(mediaRecorderInstances[0].stop).toHaveBeenCalledTimes(1)
     expect(result.current.recordingState).toBe('idle')
   })
 

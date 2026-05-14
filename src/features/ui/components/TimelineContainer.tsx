@@ -1,6 +1,7 @@
 import type { RefObject } from 'react'
 import type { TimelineState } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
+import type { RecordingStateName } from '../hooks/useRecording'
 
 export interface TimelineContainerProps {
   timeline: TimelineState
@@ -11,6 +12,8 @@ export interface TimelineContainerProps {
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
+  recordingState?: RecordingStateName
+  mediaRecorder?: MediaRecorder | null
 }
 
 export const TimelineContainer = ({
@@ -21,6 +24,8 @@ export const TimelineContainer = ({
   onSeek,
   onVolumeChange,
   recordingPreviewWaveformsRef,
+  recordingState,
+  mediaRecorder,
 }: TimelineContainerProps) => {
   const playheadBeat =
     playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
@@ -44,6 +49,8 @@ export const TimelineContainer = ({
         onSeek={onSeek}
         onVolumeChange={onVolumeChange}
         recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
+        recordingState={recordingState}
+        mediaRecorder={mediaRecorder}
       />
     </div>
   )
