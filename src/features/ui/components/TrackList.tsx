@@ -54,6 +54,62 @@ export interface TrackListProps {
   onSendLevelChange?: (trackId: string, sendId: string, level: number) => void
 }
 
+export interface TrackControlButtonsProps {
+  track: Pick<TrackListItem, 'id' | 'name' | 'muted' | 'solo' | 'isArmed'>
+  onToggleArm?: (trackId: string) => void
+  onToggleMute?: (trackId: string) => void
+  onToggleSolo?: (trackId: string) => void
+}
+
+export const TrackControlButtons = ({
+  track,
+  onToggleArm,
+  onToggleMute,
+  onToggleSolo,
+}: TrackControlButtonsProps) => {
+  const handleButtonClick =
+    (handler: ((trackId: string) => void) | undefined) =>
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation()
+      handler?.(track.id)
+    }
+
+  return (
+    <div className="track-strip__buttons">
+      <button
+        className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
+        title="Arm track for recording"
+        aria-label={`Arm track for recording: ${track.name}`}
+        aria-pressed={track.isArmed}
+        onClick={handleButtonClick(onToggleArm)}
+        type="button"
+      >
+        R
+      </button>
+      <button
+        className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
+        title="Mute"
+        aria-label={`Mute ${track.name}`}
+        aria-pressed={track.muted}
+        onClick={handleButtonClick(onToggleMute)}
+        type="button"
+      >
+        M
+      </button>
+      <button
+        className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
+        title="Solo"
+        aria-label={`Solo ${track.name}`}
+        aria-pressed={track.solo}
+        onClick={handleButtonClick(onToggleSolo)}
+        type="button"
+      >
+        S
+      </button>
+    </div>
+  )
+}
+
 export const TrackList = memo(
   ({
     tracks,
@@ -312,35 +368,12 @@ export const TrackList = memo(
                 </div>
               </div>
 
-              <div className="track-strip__buttons">
-                <button
-                  className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
-                  title="Arm for Recording"
-                  aria-label={`Arm ${track.name} for recording`}
-                  aria-pressed={track.isArmed}
-                  onClick={() => onToggleArm?.(track.id)}
-                >
-                  R
-                </button>
-                <button
-                  className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
-                  title="Mute"
-                  aria-label={`Mute ${track.name}`}
-                  aria-pressed={track.muted}
-                  onClick={() => onToggleMute?.(track.id)}
-                >
-                  M
-                </button>
-                <button
-                  className={`track-btn track-btn--solo${track.solo ? ' track-btn--active' : ''}`}
-                  title="Solo"
-                  aria-label={`Solo ${track.name}`}
-                  aria-pressed={track.solo}
-                  onClick={() => onToggleSolo?.(track.id)}
-                >
-                  S
-                </button>
-              </div>
+              <TrackControlButtons
+                track={track}
+                onToggleArm={onToggleArm}
+                onToggleMute={onToggleMute}
+                onToggleSolo={onToggleSolo}
+              />
             </div>
           </div>
         ))}

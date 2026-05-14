@@ -2,7 +2,7 @@ import './App.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TimelineState } from './features/timeline/types'
 import { createClip } from './features/timeline/types'
-import { secondsToTimePosition } from './features/timeline/operations'
+import { secondsToTimePosition, toggleTrackArmInTimeline } from './features/timeline/operations'
 import {
   TopBar,
   AppHeader,
@@ -22,9 +22,7 @@ import {
   setInsertEffect,
   setMasterVolume as setMixerMasterVolume,
   setSendLevel,
-  toggleChannelArm,
   toggleChannelMute,
-  toggleChannelSolo,
   toggleInsertEnabled,
 } from './features/mixer/operations'
 import type { EffectType } from './features/audio/effects/types'
@@ -45,7 +43,7 @@ const initialTimeline: TimelineState = {
       pan: 0,
       muted: false,
       solo: false,
-      isArmed: true,
+      isArmed: false,
       clips: [],
       eqLow: 0,
       eqMid: 0,
@@ -244,19 +242,54 @@ function App() {
   const recordingDurationRef = useRef(recordingDuration)
   const previousRecordingStateRef = useRef(recordingState)
 
-  const recordingTargetTracks = useMemo(
-    () =>
-      recordingTargetTrackIds
-        .map((id) => timeline.tracks.find((track) => track.id === id))
-        .filter((track): track is TimelineState['tracks'][number] => Boolean(track)),
-    [recordingTargetTrackIds, timeline.tracks]
-  )
-  const recordingTargetLabel = useMemo(() => {
-    if (recordingTargetTracks.length === 0) return ''
-    if (recordingTargetTracks.length === 1) return recordingTargetTracks[0].name
+  const resolveRecordingTargetTrackIds = useCallback((): string[] => {
+    const armedTrackIds = timeline.tracks.filter((track) => track.isArmed).map((track) => track.id)
+    return armedTrackIds
+  }, [timeline.tracks])
 
-    return recordingTargetTracks.map((track) => track.name).join(', ')
-  }, [recordingTargetTracks])
+  const getRecordingTargetLabel = useCallback(
+    (trackIds: string[]): string => {
+      const tracks = trackIds
+        .map((id) => timeline.tracks.find((track) => track.id === id))
+        .filter((track): track is TimelineState['tracks'][number] => Boolean(track))
+
+      if (tracks.length === 0) return ''
+      if (tracks.length === 1) return tracks[0].name
+
+      return tracks.map((track) => track.name).join(', ')
+    },
+    [timeline.tracks]
+  )
+
+  const armedRecordingTargetTrackIds = useMemo(
+    () => resolveRecordingTargetTrackIds(),
+    [resolveRecordingTargetTrackIds]
+  )
+  const armedRecordingTargetLabel = useMemo(
+    () => getRecordingTargetLabel(armedRecordingTargetTrackIds),
+    [armedRecordingTargetTrackIds, getRecordingTargetLabel]
+  )
+  const recordingTargetLabel = useMemo(
+    () => getRecordingTargetLabel(recordingTargetTrackIds),
+    [getRecordingTargetLabel, recordingTargetTrackIds]
+  )
+  const recordingDestinationLabel = useMemo(() => {
+    if (recordingState === 'countdown') {
+      return recordingTargetLabel
+        ? `Recording to: ${recordingTargetLabel}`
+        : 'No track armed for recording.'
+    }
+
+    if (recordingState === 'recording' || recordingState === 'stopping') {
+      return recordingTargetLabel
+        ? `Recording to: ${recordingTargetLabel}`
+        : 'No track armed for recording.'
+    }
+
+    return armedRecordingTargetLabel
+      ? `Ready to record: ${armedRecordingTargetLabel}`
+      : 'No track armed. Click R on a track to arm it.'
+  }, [armedRecordingTargetLabel, recordingState, recordingTargetLabel])
 
   useEffect(() => {
     currentTimeRef.current = currentTime
@@ -419,18 +452,6 @@ function App() {
     await exportWAV(timeline, blobMap, 'waveforge-export.wav')
   }, [exportWAV, timeline])
 
-  const resolveRecordingTargetTrackIds = useCallback((): string[] => {
-    const armedTrackIds = timeline.tracks.filter((track) => track.isArmed).map((track) => track.id)
-    if (armedTrackIds.length > 0) return armedTrackIds
-
-    if (selectedTrackId && timeline.tracks.some((track) => track.id === selectedTrackId)) {
-      return [selectedTrackId]
-    }
-
-    const firstTrack = timeline.tracks[0]
-    return firstTrack ? [firstTrack.id] : []
-  }, [selectedTrackId, timeline.tracks])
-
   const finishRecording = useCallback(async () => {
     const session = await stopRecording()
     if (!session?.audioBlob || session.duration <= 0) {
@@ -502,7 +523,7 @@ function App() {
 
     const targetTrackIds = resolveRecordingTargetTrackIds()
     if (targetTrackIds.length === 0) {
-      setRecordingError('Add a track or select a recording target before recording.')
+      setRecordingError('No track armed for recording.')
       return
     }
 
@@ -599,10 +620,6 @@ function App() {
   })
 
   const handleToggleMute = useCallback((trackId: string) => {
-    setMixerState((current) => {
-      const channel = current.trackChannels.find((item) => item.trackId === trackId)
-      return channel ? toggleChannelMute(current, channel.id) : current
-    })
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
@@ -614,10 +631,6 @@ function App() {
   }, [])
 
   const handleToggleSolo = useCallback((trackId: string) => {
-    setMixerState((current) => {
-      const channel = current.trackChannels.find((item) => item.trackId === trackId)
-      return channel ? toggleChannelSolo(current, channel.id) : current
-    })
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
@@ -629,17 +642,7 @@ function App() {
   }, [])
 
   const handleToggleArm = useCallback((trackId: string) => {
-    setMixerState((current) => {
-      const channel = current.trackChannels.find((item) => item.trackId === trackId)
-      return channel ? toggleChannelArm(current, channel.id) : current
-    })
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) => ({
-        ...track,
-        isArmed: track.id === trackId ? !track.isArmed : false,
-      })),
-    }))
+    setTimeline((current) => toggleTrackArmInTimeline(current, trackId))
   }, [])
 
   const handleVolumeChange = useCallback(
@@ -821,6 +824,7 @@ function App() {
             isRecording={isRecording}
             recordingState={recordingState}
             countdownValue={countdownValue}
+            recordingDestinationLabel={recordingDestinationLabel}
             currentTime={currentTime}
             bpm={bpm}
             onPlay={() => {
@@ -974,6 +978,11 @@ function App() {
                 playheadSeconds={currentTime}
                 onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={setSelectedTrackId}
+                onToggleArm={handleToggleArm}
+                onToggleMute={handleToggleMute}
+                onToggleSolo={handleToggleSolo}
                 recordingState={recordingState}
                 mediaRecorder={mediaRecorder}
               />

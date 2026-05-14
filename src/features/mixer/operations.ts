@@ -92,6 +92,9 @@ export const reconcileMixerStateWithTracks = (
       id: defaultChannel.id,
       trackId: defaultChannel.trackId,
       name: defaultChannel.name,
+      muted: defaultChannel.muted,
+      soloed: defaultChannel.soloed,
+      armed: defaultChannel.armed,
       sends: defaultChannel.sends.map((defaultSend) => {
         const existingSend = existing.sends.find(
           (send) => send.destinationChannelId === defaultSend.destinationChannelId

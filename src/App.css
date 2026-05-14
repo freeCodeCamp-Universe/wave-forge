@@ -378,6 +378,7 @@
   flex-direction: column;
   overflow: hidden;
   transition:
+    background 0.2s ease,
     border-color 0.2s ease,
     box-shadow 0.2s ease;
   box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
@@ -394,16 +395,32 @@
 }
 
 .track-strip--armed {
-  border-color: rgba(255, 107, 107, 0.6);
+  background: linear-gradient(180deg, rgba(255, 173, 173, 0.18), rgba(42, 42, 64, 0.96));
+  border-color: var(--danger-color, #ffadad);
   box-shadow:
-    0 0 12px rgba(255, 107, 107, 0.2),
-    inset 0 1px 0 rgba(255, 255, 255, 0.03);
+    0 0 0 1px rgba(255, 173, 173, 0.36),
+    0 0 18px rgba(255, 173, 173, 0.3),
+    inset 4px 0 0 var(--danger-color, #ffadad);
   animation: armPulse 2s ease-in-out infinite;
+}
+
+.track-strip--armed:hover {
+  background: linear-gradient(180deg, rgba(255, 173, 173, 0.24), rgba(59, 59, 79, 0.96));
+  border-color: var(--danger-color, #ffadad);
 }
 
 .track-strip--selected {
   border-color: var(--accent-blue, #99c9ff);
   box-shadow: 0 0 8px rgba(153, 201, 255, 0.3);
+}
+
+.track-strip--armed.track-strip--selected {
+  border-color: var(--danger-color, #ffadad);
+  box-shadow:
+    0 0 0 1px rgba(255, 173, 173, 0.42),
+    0 0 18px rgba(255, 173, 173, 0.36),
+    0 0 8px rgba(153, 201, 255, 0.28),
+    inset 4px 0 0 var(--danger-color, #ffadad);
 }
 
 .track-strip[role='button'] {
@@ -414,14 +431,31 @@
   0%,
   100% {
     box-shadow:
-      0 0 12px rgba(255, 107, 107, 0.2),
-      inset 0 1px 0 rgba(255, 255, 255, 0.03);
+      0 0 0 1px rgba(255, 173, 173, 0.32),
+      0 0 14px rgba(255, 173, 173, 0.22),
+      inset 4px 0 0 var(--danger-color, #ffadad);
   }
   50% {
     box-shadow:
-      0 0 16px rgba(255, 107, 107, 0.35),
-      inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      0 0 0 1px rgba(255, 173, 173, 0.48),
+      0 0 22px rgba(255, 173, 173, 0.4),
+      inset 4px 0 0 var(--danger-color, #ffadad);
   }
+}
+
+.track-strip--armed .track-strip__name,
+.track-strip--armed .track-strip__buttons {
+  background: rgba(133, 0, 0, 0.28);
+  border-color: rgba(255, 173, 173, 0.4);
+}
+
+.track-strip--armed .track-strip__name {
+  color: var(--danger-color, #ffadad);
+}
+
+.track-strip--armed .track-strip__color-bar {
+  background-color: var(--danger-color, #ffadad) !important;
+  box-shadow: 0 0 10px rgba(255, 173, 173, 0.55);
 }
 
 .track-strip__name {
@@ -509,6 +543,19 @@
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
 }
 
+.track-btn--arm {
+  width: 34px;
+  border-color: rgba(153, 201, 255, 0.3);
+  color: rgba(102, 102, 102, 0.9);
+}
+
+.track-btn--arm:hover {
+  background: var(--secondary-color);
+  border-color: rgba(153, 201, 255, 0.5);
+  color: var(--gray-90);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+
 .track-btn:hover {
   background: var(--secondary-color);
   color: var(--gray-90);
@@ -532,6 +579,9 @@
   background: var(--danger-color, #ffadad);
   border-color: var(--danger-color, #ffadad);
   color: var(--gray-90);
+  box-shadow:
+    0 0 0 2px rgba(255, 173, 173, 0.26),
+    0 0 16px rgba(255, 173, 173, 0.48);
 }
 
 .track-btn--mute.track-btn--active {
@@ -1006,6 +1056,61 @@ button.mixer-slot {
   position: relative;
 }
 
+.timeline-track-controls {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 180px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.timeline-track-controls__row {
+  position: absolute;
+  left: 0;
+  width: 180px;
+  height: 80px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-start;
+  padding: 0 8px 8px;
+  border-right: 1px solid rgba(59, 59, 79, 0.78);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.timeline-track-controls__row .track-strip__buttons {
+  margin: 0;
+  padding: 4px;
+  gap: 4px;
+  border-width: 1px;
+  background: rgba(10, 10, 35, 0.78);
+}
+
+.timeline-track-controls__row .track-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  font-size: 0.58rem;
+}
+
+.timeline-track-controls__row .track-btn--arm {
+  width: 28px;
+}
+
+.timeline-track-controls__row--armed {
+  box-shadow: inset 4px 0 0 var(--danger-color, #ffadad);
+}
+
+.timeline-track-controls__row--armed .track-strip__buttons {
+  border-color: rgba(255, 173, 173, 0.5);
+  background: rgba(133, 0, 0, 0.28);
+}
+
+.timeline-track-controls__row--selected {
+  outline: 1px solid rgba(153, 201, 255, 0.62);
+  outline-offset: -2px;
+}
+
 .recording-waveform-preview-layer {
   position: absolute;
   inset: 0;
@@ -1137,6 +1242,27 @@ button.mixer-slot {
 
 .transport-btn.recording:hover {
   background: rgba(255, 173, 173, 0.15);
+}
+
+.recording-destination {
+  min-width: 0;
+  max-width: min(520px, 42vw);
+  padding: 0.28rem 0.55rem;
+  border: 1px solid rgba(255, 173, 173, 0.42);
+  border-radius: 4px;
+  background: rgba(255, 173, 173, 0.1);
+  color: var(--danger-color, #ffadad);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: normal;
+}
+
+.recording-destination--empty {
+  border-color: rgba(133, 133, 145, 0.45);
+  background: rgba(42, 42, 64, 0.75);
+  color: var(--muted-color, #858591);
 }
 
 .recording-error {

@@ -8,6 +8,8 @@ const MIN_ZOOM = 0.1
 const MAX_ZOOM = 10
 const RESIZE_HANDLE_WIDTH = 8
 const SNAP_RESOLUTION = 0.25
+const CLIP_OVERLAP_LANE_OFFSET = 7
+const MAX_CLIP_OVERLAP_LANES = 3
 
 export interface TimelineViewport {
   scrollX: number
@@ -20,6 +22,11 @@ export interface ClipHitResult {
   clip: Clip
   trackIndex: number
   edge: 'left' | 'right' | 'body' | null
+}
+
+interface ClipOverlapVisual {
+  lane: number
+  hasOverlap: boolean
 }
 
 export const getDefaultViewport = (beatsPerBar = 4): TimelineViewport => ({
@@ -62,6 +69,73 @@ const beatsToTimePosition = (beats: number, timeSignature: [number, number]): Ti
   return { bars: fullBars, beats: remainingBeats, sixteenths }
 }
 
+const getClipBeatRange = (
+  clip: Clip,
+  beatsPerBar: number
+): { startBeat: number; endBeat: number } => {
+  const startBeat = timePositionToBeats(clip.startTime, [beatsPerBar, 4])
+  const durationBeats = timePositionToBeats(clip.duration, [beatsPerBar, 4])
+
+  return {
+    startBeat,
+    endBeat: startBeat + durationBeats,
+  }
+}
+
+const clipsOverlap = (
+  first: { startBeat: number; endBeat: number },
+  second: { startBeat: number; endBeat: number }
+): boolean => first.startBeat < second.endBeat && second.startBeat < first.endBeat
+
+const getClipOverlapVisuals = (
+  clips: Clip[],
+  beatsPerBar: number
+): Map<string, ClipOverlapVisual> => {
+  const visuals = new Map<string, ClipOverlapVisual>()
+  const ranges = clips.map((clip, index) => ({
+    clip,
+    index,
+    ...getClipBeatRange(clip, beatsPerBar),
+  }))
+
+  const activeLaneEndBeats: number[] = []
+
+  ranges
+    .slice()
+    .sort((a, b) => a.startBeat - b.startBeat || a.index - b.index)
+    .forEach(({ clip, startBeat, endBeat }) => {
+      let lane = activeLaneEndBeats.findIndex((laneEndBeat) => laneEndBeat <= startBeat)
+
+      if (lane === -1) {
+        lane = activeLaneEndBeats.length
+      }
+
+      activeLaneEndBeats[lane] = endBeat
+      visuals.set(clip.id, {
+        lane: Math.min(lane, MAX_CLIP_OVERLAP_LANES - 1),
+        hasOverlap: false,
+      })
+    })
+
+  for (let index = 0; index < ranges.length; index++) {
+    for (let compareIndex = index + 1; compareIndex < ranges.length; compareIndex++) {
+      if (!clipsOverlap(ranges[index], ranges[compareIndex])) continue
+
+      const firstVisual = visuals.get(ranges[index].clip.id)
+      const secondVisual = visuals.get(ranges[compareIndex].clip.id)
+
+      if (firstVisual) {
+        firstVisual.hasOverlap = true
+      }
+      if (secondVisual) {
+        secondVisual.hasOverlap = true
+      }
+    }
+  }
+
+  return visuals
+}
+
 export const hitTestClip = (
   x: number,
   y: number,
@@ -83,18 +157,22 @@ export const hitTestClip = (
     return { clip: track.clips[0], trackIndex, edge: null }
   }
 
-  for (const clip of track.clips) {
-    const clipStartBeats =
-      (clip.startTime.bars - 1) * viewport.beatsPerBar +
-      clip.startTime.beats +
-      clip.startTime.sixteenths / 4
-    const clipDurationBeats =
-      (clip.duration.bars - 1) * viewport.beatsPerBar +
-      clip.duration.beats +
-      clip.duration.sixteenths / 4
+  const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.beatsPerBar)
+  const clipsByVisualStack = track.clips
+    .map((clip, index) => ({ clip, index, visual: overlapVisuals.get(clip.id) }))
+    .sort((a, b) => (b.visual?.lane ?? 0) - (a.visual?.lane ?? 0) || b.index - a.index)
+
+  for (const { clip, visual } of clipsByVisualStack) {
+    const { startBeat: clipStartBeats } = getClipBeatRange(clip, viewport.beatsPerBar)
+    const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
 
     const clipX = (clipStartBeats - startBeat) * pixelsPerBeat
     const clipWidth = clipDurationBeats * pixelsPerBeat
+    const laneOffset = (visual?.lane ?? 0) * CLIP_OVERLAP_LANE_OFFSET
+    const clipY = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+    const clipHeight = TRACK_HEIGHT - 8 - laneOffset
+
+    if (y < clipY || y > clipY + clipHeight) continue
 
     if (xInTimeline >= clipX && xInTimeline <= clipX + clipWidth) {
       let edge: 'left' | 'right' | 'body' | null = 'body'
@@ -190,6 +268,7 @@ const drawClip = (
   startBeat: number,
   isSelected: boolean,
   dragState: DragState | null,
+  overlapVisual: ClipOverlapVisual,
   liveWaveformData?: Float32Array
 ): void => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
@@ -203,20 +282,31 @@ const drawClip = (
   const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
 
   const x = (clipStartBeats - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
-  const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4
+  const laneOffset = overlapVisual.lane * CLIP_OVERLAP_LANE_OFFSET
+  const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
   const width = clipDurationBeats * pixelsPerBeat
-  const height = TRACK_HEIGHT - 8
+  const height = TRACK_HEIGHT - 8 - laneOffset
 
   if (x + width < TRACK_HEADER_WIDTH && x < TRACK_HEADER_WIDTH) return
 
   const isRecordingPreview = clip.isRecordingPreview === true
 
   if (isRecordingPreview) {
-    drawRecordingPreviewClip(ctx, clip, x, y, width, height, isSelected, liveWaveformData)
+    drawRecordingPreviewClip(
+      ctx,
+      clip,
+      x,
+      y,
+      width,
+      height,
+      isSelected,
+      overlapVisual.hasOverlap,
+      liveWaveformData
+    )
     return
   }
 
-  drawStandardClip(ctx, clip, x, y, width, height, isSelected)
+  drawStandardClip(ctx, clip, x, y, width, height, isSelected, overlapVisual.hasOverlap)
 }
 
 const drawClipWaveform = (
@@ -373,17 +463,28 @@ const drawRecordingPreviewClip = (
   width: number,
   height: number,
   isSelected: boolean,
+  hasOverlap: boolean,
   liveWaveformData?: Float32Array
 ): void => {
+  ctx.save()
+  if (hasOverlap) {
+    ctx.shadowColor = 'rgba(255, 173, 173, 0.42)'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 2
+  }
+
   ctx.fillStyle = 'rgba(255, 173, 173, 0.18)'
   ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
-  ctx.lineWidth = 2
+  ctx.lineWidth = hasOverlap || isSelected ? 2 : 1.5
   ctx.setLineDash([6, 4])
 
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 4)
   ctx.fill()
   ctx.stroke()
+  ctx.restore()
+
+  ctx.save()
   ctx.setLineDash([])
 
   const waveformData = liveWaveformData ?? clip.waveformData
@@ -407,6 +508,8 @@ const drawRecordingPreviewClip = (
     ctx.textAlign = 'left'
     ctx.fillText(clip.name, x + 6, y + 20)
   }
+
+  ctx.restore()
 }
 
 const drawStandardClip = (
@@ -416,19 +519,33 @@ const drawStandardClip = (
   y: number,
   width: number,
   height: number,
-  isSelected: boolean
+  isSelected: boolean,
+  hasOverlap: boolean
 ): void => {
+  ctx.save()
+  if (hasOverlap) {
+    ctx.shadowColor = 'rgba(153, 201, 255, 0.34)'
+    ctx.shadowBlur = 10
+    ctx.shadowOffsetY = 2
+  }
+
   ctx.fillStyle = '#ffffff20'
-  ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
-  ctx.lineWidth = isSelected ? 2 : 1
+  ctx.strokeStyle = isSelected ? '#ffffff' : hasOverlap ? '#99c9ff' : clip.color
+  ctx.lineWidth = isSelected || hasOverlap ? 2 : 1
 
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 4)
   ctx.fill()
   ctx.stroke()
+  ctx.restore()
 
   if (clip.waveformData && clip.waveformData.length > 0) {
     drawClipWaveform(ctx, clip.waveformData, x, y, width, height, '#f5f6f7')
+  }
+
+  if (hasOverlap && width > 24) {
+    ctx.fillStyle = 'rgba(153, 201, 255, 0.75)'
+    ctx.fillRect(x + 4, y + 4, Math.min(28, width - 8), 2)
   }
 
   if (width > 40) {
@@ -495,6 +612,7 @@ const drawTracks = (
 
   tracks.forEach((track, index) => {
     const y = index * TRACK_HEIGHT + HEADER_HEIGHT + TRACK_HEIGHT
+    const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.beatsPerBar)
 
     ctx.strokeStyle = '#3b3b4f'
     ctx.lineWidth = 1
@@ -503,21 +621,34 @@ const drawTracks = (
     ctx.lineTo(ctx.canvas.width, y)
     ctx.stroke()
 
-    track.clips.forEach((clip) => {
-      const isDragging = dragState?.clipId === clip.id
-      const displayTrackIndex = isDragging ? dragState.currentTrackIndex : index
-
-      drawClip(
-        ctx,
+    track.clips
+      .map((clip, clipIndex) => ({
         clip,
-        displayTrackIndex,
-        viewport,
-        startBeat,
-        clip.id === selectedClipId,
-        dragState,
-        recordingPreviewWaveforms?.get(clip.id)
+        clipIndex,
+        overlapVisual: overlapVisuals.get(clip.id) ?? { lane: 0, hasOverlap: false },
+      }))
+      .sort(
+        (a, b) =>
+          a.overlapVisual.lane - b.overlapVisual.lane ||
+          Number(a.overlapVisual.hasOverlap) - Number(b.overlapVisual.hasOverlap) ||
+          a.clipIndex - b.clipIndex
       )
-    })
+      .forEach(({ clip, overlapVisual }) => {
+        const isDragging = dragState?.clipId === clip.id
+        const displayTrackIndex = isDragging ? dragState.currentTrackIndex : index
+
+        drawClip(
+          ctx,
+          clip,
+          displayTrackIndex,
+          viewport,
+          startBeat,
+          clip.id === selectedClipId,
+          dragState,
+          overlapVisual,
+          recordingPreviewWaveforms?.get(clip.id)
+        )
+      })
   })
 }
 

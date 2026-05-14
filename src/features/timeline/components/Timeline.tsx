@@ -1,9 +1,16 @@
 import { useState, useCallback, type RefObject } from 'react'
-import { TimelineCanvas, useTimelineScroll, getDefaultViewport } from './TimelineCanvas'
+import {
+  HEADER_HEIGHT,
+  TimelineCanvas,
+  TRACK_HEIGHT,
+  useTimelineScroll,
+  getDefaultViewport,
+} from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { TimelineState, TimePosition } from '../types'
 import { moveClipInTrack, moveClipToTrack, resizeClipInTrack } from '../operations'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
+import { TrackControlButtons } from '../../ui/components/TrackList'
 
 const DEFAULT_BEATS_PER_BAR = 4
 
@@ -13,6 +20,11 @@ interface TimelineProps {
   onTimelineChange?: (timeline: TimelineState) => void
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
+  onSelectTrack?: (trackId: string) => void
+  onToggleArm?: (trackId: string) => void
+  onToggleMute?: (trackId: string) => void
+  onToggleSolo?: (trackId: string) => void
+  selectedTrackId?: string | null
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
@@ -24,6 +36,11 @@ export const Timeline = ({
   onTimelineChange,
   onSeek,
   onVolumeChange,
+  onSelectTrack,
+  onToggleArm,
+  onToggleMute,
+  onToggleSolo,
+  selectedTrackId: externalSelectedTrackId,
   recordingPreviewWaveformsRef,
   recordingState = 'idle',
   mediaRecorder = null,
@@ -32,7 +49,8 @@ export const Timeline = ({
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
-  const [selectedTrackId] = useState<string | null>(null)
+  const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
+  const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -45,6 +63,14 @@ export const Timeline = ({
   const handleClipSelect = useCallback((clipId: string | null) => {
     setSelectedClipId(clipId)
   }, [])
+
+  const handleTrackSelect = useCallback(
+    (trackId: string) => {
+      setLocalSelectedTrackId(trackId)
+      onSelectTrack?.(trackId)
+    },
+    [onSelectTrack]
+  )
 
   const handleClipMove = useCallback(
     (clipId: string, newStartTime: TimePosition, trackIndex: number) => {
@@ -117,6 +143,31 @@ export const Timeline = ({
         </span>
       </div>
       <div className="timeline__canvas-area">
+        <div className="timeline-track-controls" aria-label="Timeline track controls">
+          {timeline.tracks.map((track, index) => (
+            <div
+              className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
+              key={track.id}
+              style={{ top: HEADER_HEIGHT + index * TRACK_HEIGHT }}
+              onClick={() => handleTrackSelect(track.id)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  handleTrackSelect(track.id)
+                }
+              }}
+            >
+              <TrackControlButtons
+                track={track}
+                onToggleArm={onToggleArm}
+                onToggleMute={onToggleMute}
+                onToggleSolo={onToggleSolo}
+              />
+            </div>
+          ))}
+        </div>
         <TimelineCanvas
           timeline={timeline}
           viewport={viewport}

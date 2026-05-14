@@ -1,0 +1,88 @@
+import { fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { TrackControlButtons, TrackList, type TrackListItem } from './TrackList'
+
+const createTrack = (overrides: Partial<TrackListItem> = {}): TrackListItem => ({
+  id: 'track-1',
+  name: 'Track 1',
+  volume: 1,
+  volumeDb: 0,
+  pan: 0,
+  muted: false,
+  solo: false,
+  isArmed: false,
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
+  inserts: [],
+  sends: [],
+  ...overrides,
+})
+
+describe('TrackControlButtons', () => {
+  it('uses the shared R, M, and S handlers', () => {
+    const onToggleArm = vi.fn()
+    const onToggleMute = vi.fn()
+    const onToggleSolo = vi.fn()
+    const track = createTrack({ id: 'track-2', name: 'Track 2' })
+
+    render(
+      <TrackControlButtons
+        track={track}
+        onToggleArm={onToggleArm}
+        onToggleMute={onToggleMute}
+        onToggleSolo={onToggleSolo}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arm track for recording: Track 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mute Track 2' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Solo Track 2' }))
+
+    expect(onToggleArm).toHaveBeenCalledWith('track-2')
+    expect(onToggleMute).toHaveBeenCalledWith('track-2')
+    expect(onToggleSolo).toHaveBeenCalledWith('track-2')
+  })
+
+  it('reflects active arm, mute, and solo state from track props', () => {
+    render(<TrackControlButtons track={createTrack({ isArmed: true, muted: true, solo: true })} />)
+
+    expect(
+      screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Mute Track 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Solo Track 1' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+})
+
+describe('TrackList', () => {
+  it('renders mixer controls from the same track state used by timeline controls', () => {
+    const tracks = [
+      createTrack({ id: 'track-1', name: 'Track 1', isArmed: true }),
+      createTrack({ id: 'track-2', name: 'Track 2', muted: true, solo: true }),
+    ]
+
+    render(<TrackList tracks={tracks} />)
+
+    expect(
+      screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      screen.getByRole('button', { name: 'Arm track for recording: Track 2' })
+    ).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('button', { name: 'Mute Track 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'Solo Track 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+})

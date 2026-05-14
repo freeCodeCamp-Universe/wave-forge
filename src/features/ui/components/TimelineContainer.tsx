@@ -11,6 +11,11 @@ export interface TimelineContainerProps {
   playheadSeconds?: number
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
+  selectedTrackId?: string | null
+  onSelectTrack?: (trackId: string) => void
+  onToggleArm?: (trackId: string) => void
+  onToggleMute?: (trackId: string) => void
+  onToggleSolo?: (trackId: string) => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
@@ -23,6 +28,11 @@ export const TimelineContainer = ({
   playheadSeconds,
   onSeek,
   onVolumeChange,
+  selectedTrackId,
+  onSelectTrack,
+  onToggleArm,
+  onToggleMute,
+  onToggleSolo,
   recordingPreviewWaveformsRef,
   recordingState,
   mediaRecorder,
@@ -48,6 +58,11 @@ export const TimelineContainer = ({
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}
         onVolumeChange={onVolumeChange}
+        selectedTrackId={selectedTrackId}
+        onSelectTrack={onSelectTrack}
+        onToggleArm={onToggleArm}
+        onToggleMute={onToggleMute}
+        onToggleSolo={onToggleSolo}
         recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
         recordingState={recordingState}
         mediaRecorder={mediaRecorder}

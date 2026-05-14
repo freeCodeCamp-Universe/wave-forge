@@ -9,6 +9,7 @@ import {
 } from './types'
 import {
   createMixerStateFromTracks,
+  reconcileMixerStateWithTracks,
   removeInsertEffect,
   setChannelPan,
   setChannelVolume,
@@ -83,6 +84,41 @@ describe('mixer operations', () => {
       'aux-reverb',
       'aux-delay',
     ])
+  })
+
+  it('mirrors timeline arm, mute, and solo flags when reconciling tracks', () => {
+    const staleMixerState = createState()
+    staleMixerState.trackChannels[0] = {
+      ...staleMixerState.trackChannels[0],
+      armed: true,
+      muted: false,
+      soloed: false,
+      volumeDb: -6,
+    }
+
+    const next = reconcileMixerStateWithTracks(
+      [
+        {
+          id: 'track-1',
+          name: 'Lead',
+          volume: 1,
+          pan: 0,
+          muted: true,
+          solo: true,
+          isArmed: false,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+      ],
+      staleMixerState
+    )
+
+    expect(next.trackChannels[0].armed).toBe(false)
+    expect(next.trackChannels[0].muted).toBe(true)
+    expect(next.trackChannels[0].soloed).toBe(true)
+    expect(next.trackChannels[0].volumeDb).toBe(-6)
   })
 
   it('sets channel volume immutably and clamps the value', () => {

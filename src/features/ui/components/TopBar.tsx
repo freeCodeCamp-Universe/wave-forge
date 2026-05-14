@@ -11,6 +11,7 @@ export interface TopBarProps {
     | 'stopping'
     | 'error'
   countdownValue?: number | null
+  recordingDestinationLabel?: string
   currentTime: number
   onPlay: () => void
   onPause: () => void
@@ -34,6 +35,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     isRecording,
     recordingState,
     countdownValue,
+    recordingDestinationLabel,
     currentTime,
     onPlay,
     onPause,
@@ -57,6 +59,15 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onRecord={onRecord}
         onBpmChange={onBpmChange}
       />
+      {recordingDestinationLabel && (
+        <div
+          className={`recording-destination${recordingDestinationLabel.startsWith('No track armed') ? ' recording-destination--empty' : ''}`}
+          role="status"
+          aria-live="polite"
+        >
+          {recordingDestinationLabel}
+        </div>
+      )}
     </div>
   )
 }

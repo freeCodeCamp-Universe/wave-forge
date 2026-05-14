@@ -1,11 +1,17 @@
 import type { TimePosition, Clip, Track, TimelineState } from './types'
 
-export const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
+export const timePositionToBeats = (
+  time: TimePosition,
+  timeSignature: [number, number]
+): number => {
   const beatsPerBar = timeSignature[0]
   return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
 }
 
-export const beatsToTimePosition = (beats: number, timeSignature: [number, number]): TimePosition => {
+export const beatsToTimePosition = (
+  beats: number,
+  timeSignature: [number, number]
+): TimePosition => {
   const beatsPerBar = timeSignature[0]
   const fullBars = Math.floor(beats / beatsPerBar) + 1
   const remainingBeats = Math.floor(beats % beatsPerBar)
@@ -101,11 +107,13 @@ export const splitClip = (clip: Clip, splitTime: TimePosition): [Clip, Clip] | n
   return [leftClip, rightClip]
 }
 
-export const moveClipInTrack = (track: Track, clipId: string, newStartTime: TimePosition): Track => ({
+export const moveClipInTrack = (
+  track: Track,
+  clipId: string,
+  newStartTime: TimePosition
+): Track => ({
   ...track,
-  clips: track.clips.map(clip =>
-    clip.id === clipId ? moveClip(clip, newStartTime) : clip
-  ),
+  clips: track.clips.map((clip) => (clip.id === clipId ? moveClip(clip, newStartTime) : clip)),
 })
 
 export const moveClipToTrack = (
@@ -114,14 +122,16 @@ export const moveClipToTrack = (
   newStartTime: TimePosition,
   targetTrackIndex: number
 ): TimelineState => {
-  const sourceTrackIndex = timeline.tracks.findIndex(t =>
-    t.clips.some(c => c.id === clipId)
-  )
-  if (sourceTrackIndex === -1 || targetTrackIndex < 0 || targetTrackIndex >= timeline.tracks.length) {
+  const sourceTrackIndex = timeline.tracks.findIndex((t) => t.clips.some((c) => c.id === clipId))
+  if (
+    sourceTrackIndex === -1 ||
+    targetTrackIndex < 0 ||
+    targetTrackIndex >= timeline.tracks.length
+  ) {
     return timeline
   }
 
-  const clip = timeline.tracks[sourceTrackIndex].clips.find(c => c.id === clipId)
+  const clip = timeline.tracks[sourceTrackIndex].clips.find((c) => c.id === clipId)
   if (!clip) return timeline
 
   const updatedClip = moveClip(clip, newStartTime)
@@ -130,7 +140,7 @@ export const moveClipToTrack = (
     ...timeline,
     tracks: timeline.tracks.map((track, index) => {
       if (index === sourceTrackIndex) {
-        return { ...track, clips: track.clips.filter(c => c.id !== clipId) }
+        return { ...track, clips: track.clips.filter((c) => c.id !== clipId) }
       }
       if (index === targetTrackIndex) {
         return { ...track, clips: [...track.clips, updatedClip] }
@@ -140,15 +150,21 @@ export const moveClipToTrack = (
   }
 }
 
-export const resizeClipInTrack = (track: Track, clipId: string, newDuration: TimePosition): Track => ({
+export const resizeClipInTrack = (
+  track: Track,
+  clipId: string,
+  newDuration: TimePosition
+): Track => ({
   ...track,
-  clips: track.clips.map(clip =>
-    clip.id === clipId ? resizeClip(clip, newDuration) : clip
-  ),
+  clips: track.clips.map((clip) => (clip.id === clipId ? resizeClip(clip, newDuration) : clip)),
 })
 
-export const splitClipInTrack = (track: Track, clipId: string, splitTime: TimePosition): Track | null => {
-  const clip = track.clips.find(c => c.id === clipId)
+export const splitClipInTrack = (
+  track: Track,
+  clipId: string,
+  splitTime: TimePosition
+): Track | null => {
+  const clip = track.clips.find((c) => c.id === clipId)
   if (!clip) return null
 
   const splitResult = splitClip(clip, splitTime)
@@ -158,7 +174,7 @@ export const splitClipInTrack = (track: Track, clipId: string, splitTime: TimePo
 
   return {
     ...track,
-    clips: track.clips.flatMap(c => (c.id === clipId ? [leftClip, rightClip] : [c])),
+    clips: track.clips.flatMap((c) => (c.id === clipId ? [leftClip, rightClip] : [c])),
   }
 }
 
@@ -169,7 +185,7 @@ export const addClipToTrack = (track: Track, clip: Clip): Track => ({
 
 export const removeClipFromTrack = (track: Track, clipId: string): Track => ({
   ...track,
-  clips: track.clips.filter(c => c.id !== clipId),
+  clips: track.clips.filter((c) => c.id !== clipId),
 })
 
 export const addTrackToTimeline = (timeline: TimelineState, track: Track): TimelineState => ({
@@ -177,16 +193,32 @@ export const addTrackToTimeline = (timeline: TimelineState, track: Track): Timel
   tracks: [...timeline.tracks, track],
 })
 
-export const updateTrackInTimeline = (timeline: TimelineState, trackId: string, updater: (track: Track) => Track): TimelineState => ({
+export const updateTrackInTimeline = (
+  timeline: TimelineState,
+  trackId: string,
+  updater: (track: Track) => Track
+): TimelineState => ({
   ...timeline,
-  tracks: timeline.tracks.map(track =>
-    track.id === trackId ? updater(track) : track
-  ),
+  tracks: timeline.tracks.map((track) => (track.id === trackId ? updater(track) : track)),
 })
 
-export const removeTrackFromTimeline = (timeline: TimelineState, trackId: string): TimelineState => ({
+export const toggleTrackArmInTimeline = (
+  timeline: TimelineState,
+  trackId: string
+): TimelineState => ({
   ...timeline,
-  tracks: timeline.tracks.filter(track => track.id !== trackId),
+  tracks: timeline.tracks.map((track) => ({
+    ...track,
+    isArmed: track.id === trackId ? !track.isArmed : false,
+  })),
+})
+
+export const removeTrackFromTimeline = (
+  timeline: TimelineState,
+  trackId: string
+): TimelineState => ({
+  ...timeline,
+  tracks: timeline.tracks.filter((track) => track.id !== trackId),
 })
 
 export const setCurrentTime = (timeline: TimelineState, time: TimePosition): TimelineState => ({

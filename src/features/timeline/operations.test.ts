@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createTimePosition,
-  createClip,
-  createTrack,
-  createTimelineState,
-} from './types'
+import { createTimePosition, createClip, createTrack, createTimelineState } from './types'
 import {
   timePositionToBeats,
   beatsToTimePosition,
@@ -24,6 +19,7 @@ import {
   removeClipFromTrack,
   addTrackToTimeline,
   updateTrackInTimeline,
+  toggleTrackArmInTimeline,
   removeTrackFromTimeline,
   setCurrentTime,
   setBpm,
@@ -130,11 +126,15 @@ describe('TimePosition', () => {
 
   describe('isTimePositionAfter', () => {
     it('returns true when time is after compareTo', () => {
-      expect(isTimePositionAfter(createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))).toBe(true)
+      expect(isTimePositionAfter(createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))).toBe(
+        true
+      )
     })
 
     it('returns false when time is before compareTo', () => {
-      expect(isTimePositionAfter(createTimePosition(1, 0, 0), createTimePosition(2, 0, 0))).toBe(false)
+      expect(isTimePositionAfter(createTimePosition(1, 0, 0), createTimePosition(2, 0, 0))).toBe(
+        false
+      )
     })
   })
 })
@@ -142,7 +142,12 @@ describe('TimePosition', () => {
 describe('Clip', () => {
   describe('createClip', () => {
     it('creates clip with defaults', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       expect(clip.id).toBe('clip-1')
       expect(clip.name).toBe('Test')
       expect(clip.color).toBe('#99c9ff')
@@ -151,7 +156,12 @@ describe('Clip', () => {
 
   describe('clipEndTime', () => {
     it('calculates end time correctly', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 2, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 2, 0)
+      )
       const endTime = clipEndTime(clip)
       expect(endTime).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
     })
@@ -159,7 +169,12 @@ describe('Clip', () => {
 
   describe('moveClip', () => {
     it('moves clip to new start time', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const moved = moveClip(clip, createTimePosition(2, 0, 0))
       expect(moved.startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
       expect(moved.id).toBe('clip-1')
@@ -168,7 +183,12 @@ describe('Clip', () => {
 
   describe('resizeClip', () => {
     it('resizes clip duration', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const resized = resizeClip(clip, createTimePosition(0, 2, 0))
       expect(resized.duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
     })
@@ -176,28 +196,43 @@ describe('Clip', () => {
 
   describe('splitClip', () => {
     it('splits clip at valid position', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const result = splitClip(clip, createTimePosition(1, 2, 0))
-      
+
       expect(result).not.toBeNull()
       const [left, right] = result!
-      
+
       expect(left.id).toBe('clip-1-left')
       expect(left.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
-      
+
       expect(right.id).toBe('clip-1-right')
       expect(right.startTime).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
       expect(right.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
     })
 
     it('returns null for split before clip start', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const result = splitClip(clip, createTimePosition(0, 2, 0))
       expect(result).toBeNull()
     })
 
     it('returns null for split after clip end', () => {
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const result = splitClip(clip, createTimePosition(2, 0, 0))
       expect(result).toBeNull()
     })
@@ -221,7 +256,12 @@ describe('Track', () => {
   describe('addClipToTrack', () => {
     it('adds clip to track', () => {
       const track = createTrack('track-1', 'Test')
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       const result = addClipToTrack(track, clip)
       expect(result.clips).toHaveLength(1)
     })
@@ -230,7 +270,12 @@ describe('Track', () => {
   describe('removeClipFromTrack', () => {
     it('removes clip from track', () => {
       let track = createTrack('track-1', 'Test')
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       track = addClipToTrack(track, clip)
       track = removeClipFromTrack(track, 'clip-1')
       expect(track.clips).toHaveLength(0)
@@ -240,7 +285,12 @@ describe('Track', () => {
   describe('moveClipInTrack', () => {
     it('moves clip within track', () => {
       let track = createTrack('track-1', 'Test')
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       track = addClipToTrack(track, clip)
       track = moveClipInTrack(track, 'clip-1', createTimePosition(3, 0, 0))
       expect(track.clips[0].startTime).toEqual({ bars: 3, beats: 0, sixteenths: 0 })
@@ -250,7 +300,12 @@ describe('Track', () => {
   describe('resizeClipInTrack', () => {
     it('resizes clip within track', () => {
       let track = createTrack('track-1', 'Test')
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       track = addClipToTrack(track, clip)
       track = resizeClipInTrack(track, 'clip-1', createTimePosition(0, 2, 0))
       expect(track.clips[0].duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
@@ -260,7 +315,12 @@ describe('Track', () => {
   describe('splitClipInTrack', () => {
     it('splits clip within track', () => {
       let track = createTrack('track-1', 'Test')
-      const clip = createClip('clip-1', 'Test', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0))
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
       track = addClipToTrack(track, clip)
       track = splitClipInTrack(track, 'clip-1', createTimePosition(1, 2, 0))!
       expect(track.clips).toHaveLength(2)
@@ -298,8 +358,30 @@ describe('TimelineState', () => {
     it('updates track in timeline', () => {
       let state = createTimelineState()
       state = addTrackToTimeline(state, createTrack('track-1', 'Old Name'))
-      state = updateTrackInTimeline(state, 'track-1', track => ({ ...track, name: 'New Name' }))
+      state = updateTrackInTimeline(state, 'track-1', (track) => ({ ...track, name: 'New Name' }))
       expect(state.tracks[0].name).toBe('New Name')
+    })
+  })
+
+  describe('toggleTrackArmInTimeline', () => {
+    it('arms one track and disarms the others', () => {
+      let state = createTimelineState()
+      state = addTrackToTimeline(state, { ...createTrack('track-1', 'Track 1'), isArmed: true })
+      state = addTrackToTimeline(state, createTrack('track-2', 'Track 2'))
+
+      const result = toggleTrackArmInTimeline(state, 'track-2')
+
+      expect(result.tracks[0].isArmed).toBe(false)
+      expect(result.tracks[1].isArmed).toBe(true)
+    })
+
+    it('disarms an already armed track', () => {
+      let state = createTimelineState()
+      state = addTrackToTimeline(state, { ...createTrack('track-1', 'Track 1'), isArmed: true })
+
+      const result = toggleTrackArmInTimeline(state, 'track-1')
+
+      expect(result.tracks[0].isArmed).toBe(false)
     })
   })
 
