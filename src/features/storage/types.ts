@@ -100,6 +100,12 @@ export const createProjectListItem = (project: Project): ProjectListItem => ({
 export const serializeProjectToJson = (project: Project): string => JSON.stringify(project, null, 2)
 
 export const getProjectJsonFilename = (name: string): string => {
-  const safeName = (name.trim() || 'Untitled Project').replace(/[^a-z0-9]/gi, '_').toLowerCase()
-  return `${safeName}.json`
+  const safeName =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'untitled-project'
+
+  return `${safeName}.waveforge.json`
 }

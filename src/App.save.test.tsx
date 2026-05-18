@@ -32,6 +32,26 @@ describe('App file menu save with playable project content', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save ⌘S' }))
   }
 
+  const clickSaveAs = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Save As…' }))
+  }
+
+  const saveAs = async (name: string, downloadJson = false) => {
+    clickSaveAs()
+
+    const input = screen.getByLabelText('Project name')
+    fireEvent.change(input, { target: { value: name } })
+
+    if (downloadJson) {
+      fireEvent.click(screen.getByLabelText('Download JSON copy'))
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
+
+    await screen.findByText(/^Saved at /)
+  }
+
   const makeProjectDirty = () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
   }
@@ -89,5 +109,99 @@ describe('App file menu save with playable project content', () => {
     expect(await screen.findByText(/^Saved at /)).toBeInTheDocument()
     expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
     expect(screen.getByText('Untitled Project')).toBeInTheDocument()
+  })
+
+  it('creates a new project id from Save As', async () => {
+    render(<App />)
+    makeProjectDirty()
+    clickSave()
+
+    await screen.findByText(/^Saved at /)
+    const originalProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[0][0]
+
+    await saveAs('Session Copy')
+
+    const copiedProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[1][0]
+    expect(copiedProject.id).not.toBe(originalProject.id)
+    expect(copiedProject.name).toBe('Session Copy')
+
+    makeProjectDirty()
+    clickSave()
+
+    await screen.findByText(/^Saved at /)
+    const savedAfterCopy = vi.mocked(StorageService.prototype.saveProject).mock.calls[2][0]
+    expect(savedAfterCopy.id).toBe(copiedProject.id)
+  })
+
+  it('does not overwrite the previous project when using Save As', async () => {
+    render(<App />)
+    makeProjectDirty()
+    clickSave()
+
+    await screen.findByText(/^Saved at /)
+    const originalProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[0][0]
+
+    await saveAs('Separate Copy')
+
+    expect(StorageService.prototype.saveProject).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ id: originalProject.id })
+    )
+    expect(StorageService.prototype.saveProject).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        id: expect.not.stringMatching(originalProject.id),
+        name: 'Separate Copy',
+      })
+    )
+  })
+
+  it('updates the current project name after Save As', async () => {
+    render(<App />)
+    makeProjectDirty()
+
+    await saveAs('Renamed Copy')
+
+    expect(screen.getByText('Renamed Copy')).toBeInTheDocument()
+    expect(screen.queryByText('Renamed Copy *')).not.toBeInTheDocument()
+  })
+
+  it('downloads a JSON copy only when selected', async () => {
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const createdAnchors: HTMLAnchorElement[] = []
+    const createObjectURL = vi.fn(() => 'blob:waveforge-json')
+    const revokeObjectURL = vi.fn()
+    const realCreateElement = document.createElement.bind(document)
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName, options) => {
+      const element = realCreateElement(tagName, options)
+      if (tagName === 'a') {
+        createdAnchors.push(element as HTMLAnchorElement)
+      }
+      return element
+    })
+
+    render(<App />)
+    makeProjectDirty()
+
+    await saveAs('No Download')
+
+    expect(anchorClick).not.toHaveBeenCalled()
+    expect(createObjectURL).not.toHaveBeenCalled()
+
+    await saveAs('My Song / Final?', true)
+
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:waveforge-json')
+    expect(createdAnchors[0].download).toBe('my-song-final.waveforge.json')
   })
 })

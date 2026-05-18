@@ -155,6 +155,10 @@ function App() {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
+  const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
+  const [saveAsName, setSaveAsName] = useState('Untitled Project')
+  const [saveAsError, setSaveAsError] = useState<string | null>(null)
+  const [shouldDownloadSaveAsJson, setShouldDownloadSaveAsJson] = useState(false)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
@@ -441,6 +445,7 @@ function App() {
     error: storageError,
     clearError: clearStorageError,
     saveProject,
+    downloadProjectJson,
     loadProjectFromFile,
   } = useStorage()
 
@@ -459,7 +464,7 @@ function App() {
 
     setProjectId(nextProjectId)
     setProjectName(nextProjectName)
-    setLastSavedAt(Date.now())
+    setLastSavedAt(saved.updatedAt)
     setIsDirty(false)
   }, [mixerState, projectId, projectName, saveProject, timeline])
 
@@ -470,7 +475,42 @@ function App() {
     }
 
     setPlaybackMessage(null)
-  }, [timeline])
+    setSaveAsName(projectName.trim() || 'Untitled Project')
+    setSaveAsError(null)
+    setShouldDownloadSaveAsJson(false)
+    setIsSaveAsOpen(true)
+  }, [projectName, timeline])
+
+  const cancelSaveAs = useCallback(() => {
+    setIsSaveAsOpen(false)
+    setSaveAsError(null)
+  }, [])
+
+  const confirmSaveAs = useCallback(async () => {
+    const nextProjectName = saveAsName.trim()
+
+    if (!nextProjectName) {
+      setSaveAsError('Enter a project name.')
+      return
+    }
+
+    const nextProjectId = crypto.randomUUID()
+    const saved = await saveProject(nextProjectId, nextProjectName, timeline, mixerState)
+
+    if (!saved) return
+
+    if (shouldDownloadSaveAsJson) {
+      downloadProjectJson(saved)
+    }
+
+    setProjectId(nextProjectId)
+    setProjectName(nextProjectName)
+    setLastSavedAt(saved.updatedAt)
+    setIsDirty(false)
+    setIsSaveAsOpen(false)
+    setSaveAsError(null)
+    setPlaybackMessage(null)
+  }, [downloadProjectJson, mixerState, saveAsName, saveProject, shouldDownloadSaveAsJson, timeline])
 
   const handleLoad = useCallback(async () => {
     const loaded = await loadProjectFromFile()
@@ -513,6 +553,10 @@ function App() {
     setRecordingTargetTrackIds([])
     setRecordingError(null)
     setPlaybackMessage(null)
+    setIsSaveAsOpen(false)
+    setSaveAsName('Untitled Project')
+    setSaveAsError(null)
+    setShouldDownloadSaveAsJson(false)
     setProjectId(null)
     setProjectName('Untitled Project')
     setLastSavedAt(null)
@@ -1113,6 +1157,60 @@ function App() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+        {isSaveAsOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <form
+              className="app-confirm-modal app-save-as-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="save-as-title"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void confirmSaveAs()
+              }}
+            >
+              <h2 id="save-as-title" className="app-confirm-modal__title">
+                Save project copy
+              </h2>
+              <label className="app-save-as-modal__field">
+                <span className="app-save-as-modal__label">Project name</span>
+                <input
+                  className="app-save-as-modal__input"
+                  value={saveAsName}
+                  onChange={(event) => {
+                    setSaveAsName(event.target.value)
+                    setSaveAsError(null)
+                  }}
+                  autoFocus
+                />
+              </label>
+              {saveAsError && (
+                <p className="app-save-as-modal__error" role="alert">
+                  {saveAsError}
+                </p>
+              )}
+              <label className="app-save-as-modal__checkbox">
+                <input
+                  type="checkbox"
+                  checked={shouldDownloadSaveAsJson}
+                  onChange={(event) => setShouldDownloadSaveAsJson(event.target.checked)}
+                />
+                <span>Download JSON copy</span>
+              </label>
+              <div className="app-confirm-modal__actions">
+                <button type="button" className="app-confirm-modal__btn" onClick={cancelSaveAs}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                >
+                  Save Copy
+                </button>
+              </div>
+            </form>
           </div>
         )}
         <div className="daw-container">

@@ -21,7 +21,7 @@ interface UseStorageReturn {
     name: string,
     timeline: TimelineState,
     mixerState: MixerState
-  ) => Promise<boolean>
+  ) => Promise<Project | null>
   downloadProjectJson: (project: Project) => void
   loadProjectFromFile: () => Promise<Project | null>
 }
@@ -57,7 +57,7 @@ export const useStorage = (): UseStorageReturn => {
       name: string,
       timeline: TimelineState,
       mixerState: MixerState
-    ): Promise<boolean> => {
+    ): Promise<Project | null> => {
       setStatus('saving')
       setError(null)
       try {
@@ -76,12 +76,12 @@ export const useStorage = (): UseStorageReturn => {
 
         setLastSaved(now)
         setStatus('idle')
-        return true
+        return project
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to save project'
         setError(msg)
         setStatus('error')
-        return false
+        return null
       }
     },
     [getService]

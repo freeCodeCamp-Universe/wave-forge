@@ -330,8 +330,8 @@ describe('StorageService', () => {
     })
 
     it('creates safe project JSON filenames', () => {
-      expect(getProjectJsonFilename('My Project!')).toBe('my_project_.json')
-      expect(getProjectJsonFilename('   ')).toBe('untitled_project.json')
+      expect(getProjectJsonFilename('My Project!')).toBe('my-project.waveforge.json')
+      expect(getProjectJsonFilename('   ')).toBe('untitled-project.waveforge.json')
     })
   })
 
