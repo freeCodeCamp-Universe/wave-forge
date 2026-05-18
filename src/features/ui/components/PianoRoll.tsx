@@ -5,6 +5,7 @@ import { timePositionToBeats } from '../../timeline/operations'
 interface PianoRollProps {
   selectedClip: Clip | null
   onUpdateMidiNotes: (notes: MidiNote[]) => void
+  onBeginMidiEdit?: () => void
 }
 
 const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -264,7 +265,7 @@ const getNumericInputValue = (value: string, fallback: number): number => {
   return Number.isFinite(numericValue) ? numericValue : fallback
 }
 
-const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
+const PianoRoll = ({ selectedClip, onUpdateMidiNotes, onBeginMidiEdit }: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const velocityLaneRef = useRef<HTMLDivElement>(null)
@@ -283,6 +284,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
   const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
+  const hasRecordedEditHistoryRef = useRef(false)
   notesRef.current = notes
   const rawClipDurationBeats =
     selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
@@ -461,21 +463,23 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       if (!point) return
 
       event.preventDefault()
+      onBeginMidiEdit?.()
       rootRef.current?.focus()
       editStateRef.current = null
       velocityPaintStateRef.current = { points: [point] }
       updateVelocityTooltip(event, point.velocity, true)
       applyVelocityPaint([point])
     },
-    [applyVelocityPaint, getVelocityPaintPoint, updateVelocityTooltip]
+    [applyVelocityPaint, getVelocityPaintPoint, onBeginMidiEdit, updateVelocityTooltip]
   )
 
   const updateSelectedNote = useCallback(
     (patch: Partial<MidiNote>) => {
       if (!selectedNoteId) return
+      onBeginMidiEdit?.()
       updateNote(selectedNoteId, patch)
     },
-    [selectedNoteId, updateNote]
+    [onBeginMidiEdit, selectedNoteId, updateNote]
   )
 
   const handleInspectorPitchChange = useCallback(
@@ -528,6 +532,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const handleHumanizeVelocity = useCallback(() => {
     if (notesRef.current.length === 0) return
 
+    onBeginMidiEdit?.()
     updateNotes(
       humanizeMidiNoteVelocities(
         notesRef.current,
@@ -535,7 +540,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         selectedNote ? [selectedNote.id] : null
       )
     )
-  }, [humanizeVelocityAmount, selectedNote, updateNotes])
+  }, [humanizeVelocityAmount, onBeginMidiEdit, selectedNote, updateNotes])
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -546,6 +551,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         ? snapPitchToScale(pos.pitch, scaleRoot, scaleType)
         : pos.pitch
 
+      onBeginMidiEdit?.()
       const newNote: MidiNote = {
         id: crypto.randomUUID(),
         pitch,
@@ -568,12 +574,21 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalVelocity: getMidiVelocityValue(newNote.velocity),
       }
     },
-    [clipDurationBeats, isScaleSnapEnabled, scaleRoot, scaleType, snapIncrement, updateNotes]
+    [
+      clipDurationBeats,
+      isScaleSnapEnabled,
+      onBeginMidiEdit,
+      scaleRoot,
+      scaleType,
+      snapIncrement,
+      updateNotes,
+    ]
   )
 
   const handleNoteMouseDown = useCallback(
     (note: MidiNote, mode: 'move' | 'resize') => (e: React.MouseEvent) => {
       e.stopPropagation()
+      hasRecordedEditHistoryRef.current = false
       setSelectedNoteId(note.id)
       rootRef.current?.focus()
       editStateRef.current = {
@@ -599,6 +614,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       }
 
       const velocity = getMidiVelocityValue(note.velocity)
+      hasRecordedEditHistoryRef.current = false
       setSelectedNoteId(note.id)
       rootRef.current?.focus()
       editStateRef.current = {
@@ -636,6 +652,11 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       const currentNotes = notesRef.current
       const editedNote = currentNotes.find((note) => note.id === editState.noteId)
       if (!editedNote) return
+
+      if (!hasRecordedEditHistoryRef.current && editState.mode !== 'draw') {
+        onBeginMidiEdit?.()
+        hasRecordedEditHistoryRef.current = true
+      }
 
       const deltaBeats = snapBeat((e.clientX - editState.startClientX) / BEAT_WIDTH, snapIncrement)
       const deltaPitches = Math.round((editState.startClientY - e.clientY) / PITCH_HEIGHT)
@@ -684,6 +705,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       applyVelocityPaint,
       clipDurationBeats,
       getVelocityPaintPoint,
+      onBeginMidiEdit,
       snapIncrement,
       updateNote,
       updateVelocityTooltip,
@@ -699,6 +721,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     }
     editStateRef.current = null
     velocityPaintStateRef.current = null
+    hasRecordedEditHistoryRef.current = false
     setPaintedVelocityNoteIds([])
   }, [hideVelocityTooltip])
 
@@ -712,11 +735,12 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
   const handleDeleteNote = useCallback(
     (noteId: string) => {
+      onBeginMidiEdit?.()
       updateNotes(notesRef.current.filter((note) => note.id !== noteId))
       setSelectedNoteId((current) => (current === noteId ? null : current))
       setHoveredVelocityNoteId((current) => (current === noteId ? null : current))
     },
-    [updateNotes]
+    [onBeginMidiEdit, updateNotes]
   )
 
   const handleClearNotes = useCallback(() => {
@@ -725,12 +749,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   }, [])
 
   const confirmClearNotes = useCallback(() => {
+    onBeginMidiEdit?.()
     updateNotes([])
     setSelectedNoteId(null)
     setIsClearConfirmOpen(false)
     hideVelocityTooltip()
     rootRef.current?.focus()
-  }, [hideVelocityTooltip, updateNotes])
+  }, [hideVelocityTooltip, onBeginMidiEdit, updateNotes])
 
   const cancelClearNotes = useCallback(() => {
     setIsClearConfirmOpen(false)

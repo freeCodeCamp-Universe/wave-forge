@@ -5,6 +5,9 @@ export interface AppHeaderProps {
   projectName?: string
   isDirty?: boolean
   onAddTrack?: () => void
+  onAddMidiTrack?: () => void
+  onDuplicateTrack?: () => void
+  onDeleteTrack?: () => void
   onNewProject?: () => void
   onSaveProject?: () => void
   onSaveAsProject?: () => void
@@ -13,6 +16,10 @@ export interface AppHeaderProps {
   onExportProjectFile?: () => void
   onExportWAV?: () => void
   onProjectNameChange?: (name: string) => void
+  onUndo?: () => void
+  onRedo?: () => void
+  canUndo?: boolean
+  canRedo?: boolean
 }
 
 interface DropdownItemProps {
@@ -44,6 +51,9 @@ export function AppHeader({
   projectName = 'Untitled Project',
   isDirty = false,
   onAddTrack,
+  onAddMidiTrack,
+  onDuplicateTrack,
+  onDeleteTrack,
   onNewProject,
   onSaveProject,
   onSaveAsProject,
@@ -52,6 +62,10 @@ export function AppHeader({
   onExportProjectFile,
   onExportWAV,
   onProjectNameChange,
+  onUndo,
+  onRedo,
+  canUndo = false,
+  canRedo = false,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
@@ -189,8 +203,18 @@ export function AppHeader({
             </button>
             {openMenu === 'edit' && (
               <div className="app-header__dropdown">
-                <DropdownItem label="Undo" shortcut="⌘Z" />
-                <DropdownItem label="Redo" shortcut="⌘⇧Z" />
+                <DropdownItem
+                  label="Undo"
+                  shortcut="⌘Z"
+                  onClick={() => handleItem(onUndo)}
+                  disabled={!canUndo}
+                />
+                <DropdownItem
+                  label="Redo"
+                  shortcut="⌘⇧Z"
+                  onClick={() => handleItem(onRedo)}
+                  disabled={!canRedo}
+                />
                 <DropdownSeparator />
                 <DropdownItem label="Cut" shortcut="⌘X" />
                 <DropdownItem label="Copy" shortcut="⌘C" />
@@ -232,11 +256,19 @@ export function AppHeader({
             {openMenu === 'track' && (
               <div className="app-header__dropdown">
                 <DropdownItem label="Add Audio Track" onClick={() => handleItem(onAddTrack)} />
-                <DropdownItem label="Add MIDI Track" />
+                <DropdownItem label="Add MIDI Track" onClick={() => handleItem(onAddMidiTrack)} />
                 <DropdownItem label="Add Bus Track" />
                 <DropdownSeparator />
-                <DropdownItem label="Duplicate Track" />
-                <DropdownItem label="Delete Track" />
+                <DropdownItem
+                  label="Duplicate Track"
+                  onClick={() => handleItem(onDuplicateTrack)}
+                  disabled={!onDuplicateTrack}
+                />
+                <DropdownItem
+                  label="Delete Track"
+                  onClick={() => handleItem(onDeleteTrack)}
+                  disabled={!onDeleteTrack}
+                />
               </div>
             )}
           </div>

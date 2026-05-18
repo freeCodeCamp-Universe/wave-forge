@@ -10,6 +10,7 @@ import {
   createClip,
   createDefaultInstrumentSettings,
   createMidiClip,
+  createTrack,
 } from './features/timeline/types'
 import {
   beatsToTimePosition,
@@ -164,6 +165,32 @@ const getProjectWavFilename = (name: string): string => {
   return `${safeName}.wav`
 }
 
+interface UndoableProjectSnapshot {
+  timeline: TimelineState
+  mixerState: ReturnType<typeof createMixerStateFromTracks>
+  projectName: string
+  masterVolume: number
+}
+
+const HISTORY_LIMIT = 100
+
+const cloneUndoableSnapshot = (snapshot: UndoableProjectSnapshot): UndoableProjectSnapshot =>
+  JSON.parse(JSON.stringify(snapshot)) as UndoableProjectSnapshot
+
+const normalizeTimelineForHistory = (timeline: TimelineState): TimelineState => ({
+  ...timeline,
+  currentTime: initialTimeline.currentTime,
+  tracks: timeline.tracks.map((track) => ({
+    ...track,
+    clips: track.clips.filter((clip) => !clip.isRecordingPreview),
+  })),
+})
+
+const areSnapshotsEqual = (
+  first: UndoableProjectSnapshot,
+  second: UndoableProjectSnapshot
+): boolean => JSON.stringify(first) === JSON.stringify(second)
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -223,6 +250,80 @@ function App() {
   const auxBusLevels = useTrackLevels(engine ?? null, auxBusIds, isPlaying)
   const masterLevel = useMasterLevel(engine ?? null, isPlaying)
   const [masterVolume, setMasterVolume] = useState(1)
+  const historyRef = useRef<{
+    past: UndoableProjectSnapshot[]
+    future: UndoableProjectSnapshot[]
+  }>({ past: [], future: [] })
+  const [, setHistoryVersion] = useState(0)
+
+  const createUndoSnapshot = useCallback(
+    (): UndoableProjectSnapshot =>
+      cloneUndoableSnapshot({
+        timeline: normalizeTimelineForHistory(timeline),
+        mixerState: createMixerAudioState(mixerState),
+        projectName,
+        masterVolume,
+      }),
+    [masterVolume, mixerState, projectName, timeline]
+  )
+
+  const refreshHistoryState = useCallback(() => {
+    setHistoryVersion((version) => version + 1)
+  }, [])
+
+  const recordUndoSnapshot = useCallback(() => {
+    const currentSnapshot = createUndoSnapshot()
+    const history = historyRef.current
+    const previousSnapshot = history.past[history.past.length - 1]
+
+    if (previousSnapshot && areSnapshotsEqual(previousSnapshot, currentSnapshot)) {
+      return
+    }
+
+    history.past = [...history.past, currentSnapshot].slice(-HISTORY_LIMIT)
+    history.future = []
+    refreshHistoryState()
+  }, [createUndoSnapshot, refreshHistoryState])
+
+  const applyUndoSnapshot = useCallback((snapshot: UndoableProjectSnapshot) => {
+    const nextSnapshot = cloneUndoableSnapshot(snapshot)
+
+    setTimeline((current) => ({
+      ...nextSnapshot.timeline,
+      currentTime: current.currentTime,
+    }))
+    setMixerState(nextSnapshot.mixerState)
+    setProjectName(nextSnapshot.projectName)
+    setMasterVolume(nextSnapshot.masterVolume)
+    setIsDirty(true)
+  }, [])
+
+  const handleUndo = useCallback(() => {
+    const history = historyRef.current
+    const previousSnapshot = history.past[history.past.length - 1]
+    if (!previousSnapshot) return
+
+    const currentSnapshot = createUndoSnapshot()
+    history.past = history.past.slice(0, -1)
+    history.future = [currentSnapshot, ...history.future].slice(0, HISTORY_LIMIT)
+    applyUndoSnapshot(previousSnapshot)
+    refreshHistoryState()
+  }, [applyUndoSnapshot, createUndoSnapshot, refreshHistoryState])
+
+  const handleRedo = useCallback(() => {
+    const history = historyRef.current
+    const nextSnapshot = history.future[0]
+    if (!nextSnapshot) return
+
+    const currentSnapshot = createUndoSnapshot()
+    history.past = [...history.past, currentSnapshot].slice(-HISTORY_LIMIT)
+    history.future = history.future.slice(1)
+    applyUndoSnapshot(nextSnapshot)
+    refreshHistoryState()
+  }, [applyUndoSnapshot, createUndoSnapshot, refreshHistoryState])
+
+  const canUndo = historyRef.current.past.length > 0
+  const canRedo = historyRef.current.future.length > 0
 
   const markProjectDirty = useCallback(() => {
     setIsDirty(true)
@@ -230,12 +331,12 @@ function App() {
 
   const handleProjectNameChange = useCallback((nextName: string) => {
     const safeName = nextName.trim() || 'Untitled Project'
-    setProjectName((currentName) => {
-      if (currentName === safeName) return currentName
-      setIsDirty(true)
-      return safeName
-    })
-  }, [])
+    if (projectName === safeName) return
+
+    recordUndoSnapshot()
+    setProjectName(safeName)
+    setIsDirty(true)
+  }, [projectName, recordUndoSnapshot])
 
   useEffect(() => {
     setMixerState((current) => reconcileMixerStateWithTracks(timeline.tracks, current))
@@ -285,6 +386,7 @@ function App() {
 
   const handleMasterVolumeChange = useCallback(
     (volume: number) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMasterVolume(volume)
       setMixerState((current) => setMixerMasterVolume(current, linearGainToDb(volume)))
@@ -292,7 +394,7 @@ function App() {
         engine.setMasterVolume(volume)
       }
     },
-    [engine, markProjectDirty]
+    [engine, markProjectDirty, recordUndoSnapshot]
   )
 
   const {
@@ -487,6 +589,8 @@ function App() {
   const applyLoadedProject = useCallback(
     (loaded: Project, nextProjectId: string | null) => {
       stop()
+      historyRef.current = { past: [], future: [] }
+      refreshHistoryState()
       setProjectId(nextProjectId)
       setProjectName(loaded.name?.trim() || 'Untitled Project')
       setLastSavedAt(loaded.updatedAt ?? null)
@@ -497,7 +601,7 @@ function App() {
       setTimeline(loaded.timeline)
       setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
     },
-    [stop]
+    [refreshHistoryState, stop]
   )
 
   const handleSave = useCallback(async () => {
@@ -689,9 +793,11 @@ function App() {
     setLastSavedAt(null)
     setIsDirty(false)
     setIsNewProjectConfirmOpen(false)
+    historyRef.current = { past: [], future: [] }
+    refreshHistoryState()
     recordingPreviewClipIdsRef.current = []
     recordStartSecondsRef.current = 0
-  }, [cancelRecording, removeRecordingPreviewClips, resetExport, stop])
+  }, [cancelRecording, refreshHistoryState, removeRecordingPreviewClips, resetExport, stop])
 
   const handleNewProject = useCallback(() => {
     if (isDirty) {
@@ -709,6 +815,24 @@ function App() {
       if (isEditableTransportShortcutTarget(event.target)) return
 
       const key = event.key.toLowerCase()
+
+      if (key === 'z' && event.shiftKey) {
+        event.preventDefault()
+        handleRedo()
+        return
+      }
+
+      if (key === 'z') {
+        event.preventDefault()
+        handleUndo()
+        return
+      }
+
+      if (key === 'y') {
+        event.preventDefault()
+        handleRedo()
+        return
+      }
 
       if (key === 'n') {
         event.preventDefault()
@@ -739,7 +863,7 @@ function App() {
     return () => {
       window.removeEventListener('keydown', handleFileShortcut)
     }
-  }, [handleLoad, handleNewProject, handleSave, handleSaveAs])
+  }, [handleLoad, handleNewProject, handleRedo, handleSave, handleSaveAs, handleUndo])
 
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
@@ -941,10 +1065,11 @@ function App() {
 
   const handleTimelineChange = useCallback(
     (nextTimeline: TimelineState) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline(nextTimeline)
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => {
@@ -969,6 +1094,7 @@ function App() {
 
   const handleToggleMute = useCallback(
     (trackId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -979,11 +1105,12 @@ function App() {
         ),
       }))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleToggleSolo = useCallback(
     (trackId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -994,19 +1121,21 @@ function App() {
         ),
       }))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleToggleArm = useCallback(
     (trackId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => toggleTrackArmInTimeline(current, trackId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleInstrumentChange = useCallback(
     (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -1023,7 +1152,7 @@ function App() {
         ),
       }))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleUpdateMidiNotes = useCallback(
@@ -1044,6 +1173,11 @@ function App() {
     [markProjectDirty, selectedClipId]
   )
 
+  const handleBeginMidiEdit = useCallback(() => {
+    if (!selectedClipId) return
+    recordUndoSnapshot()
+  }, [recordUndoSnapshot, selectedClipId])
+
   const handleCreateMidiClip = useCallback(() => {
     const selectedTrack = selectedTrackId
       ? timeline.tracks.find((track) => track.id === selectedTrackId)
@@ -1063,6 +1197,7 @@ function App() {
     )
     const midiClip = createMidiClip(clipId, 'MIDI Clip', startTime, fourBarDuration, '#dbb8ff', [])
 
+    recordUndoSnapshot()
     markProjectDirty()
     setTimeline((current) => ({
       ...current,
@@ -1072,10 +1207,86 @@ function App() {
     }))
     setSelectedClipId(clipId)
     setPlaybackMessage(null)
-  }, [bpm, currentTime, markProjectDirty, selectedTrackId, timeline.timeSignature, timeline.tracks])
+  }, [
+    bpm,
+    currentTime,
+    markProjectDirty,
+    recordUndoSnapshot,
+    selectedTrackId,
+    timeline.timeSignature,
+    timeline.tracks,
+  ])
+
+  const handleAddTrack = useCallback(
+    (kind: 'audio' | 'midi') => {
+      const trackNumber = timeline.tracks.length + 1
+      const trackName = kind === 'midi' ? `MIDI Track ${trackNumber}` : `Track ${trackNumber}`
+      const track = createTrack(crypto.randomUUID(), trackName)
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: [...current.tracks, track],
+      }))
+      setSelectedTrackId(track.id)
+      setPlaybackMessage(null)
+    },
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks.length]
+  )
+
+  const handleDuplicateSelectedTrack = useCallback(() => {
+    if (!selectedTrackId) return
+
+    const sourceTrack = timeline.tracks.find((track) => track.id === selectedTrackId)
+    if (!sourceTrack) return
+
+    const duplicateTrack = {
+      ...sourceTrack,
+      id: crypto.randomUUID(),
+      name: `${sourceTrack.name} Copy`,
+      clips: sourceTrack.clips.map((clip) => ({
+        ...clip,
+        id: crypto.randomUUID(),
+        notes: clip.notes?.map((note) => ({ ...note, id: crypto.randomUUID() })),
+      })),
+    }
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => {
+      const sourceIndex = current.tracks.findIndex((track) => track.id === selectedTrackId)
+      if (sourceIndex === -1) return current
+
+      return {
+        ...current,
+        tracks: [
+          ...current.tracks.slice(0, sourceIndex + 1),
+          duplicateTrack,
+          ...current.tracks.slice(sourceIndex + 1),
+        ],
+      }
+    })
+    setSelectedTrackId(duplicateTrack.id)
+    setSelectedClipId(null)
+  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks])
+
+  const handleDeleteSelectedTrack = useCallback(() => {
+    if (!selectedTrackId || timeline.tracks.length <= 1) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.filter((track) => track.id !== selectedTrackId),
+    }))
+    setSelectedTrackId(null)
+    setSelectedClipId(null)
+  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks.length])
 
   const handleVolumeChange = useCallback(
     (trackId: string, volume: number) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
@@ -1089,11 +1300,12 @@ function App() {
       }))
       updateTrackVolume(trackId, volume)
     },
-    [markProjectDirty, updateTrackVolume]
+    [markProjectDirty, recordUndoSnapshot, updateTrackVolume]
   )
 
   const handlePanChange = useCallback(
     (trackId: string, pan: number) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
@@ -1105,123 +1317,136 @@ function App() {
       }))
       updateTrackPan(trackId, pan)
     },
-    [markProjectDirty, updateTrackPan]
+    [markProjectDirty, recordUndoSnapshot, updateTrackPan]
   )
 
   const handleToggleInsertEnabled = useCallback(
     (trackId: string, insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
         return channel ? toggleInsertEnabled(current, channel.id, insertId) : current
       })
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleAddInsertEffect = useCallback(
     (trackId: string, insertId: string, effectType: EffectType) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
         return channel ? setInsertEffect(current, channel.id, insertId, effectType) : current
       })
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleRemoveInsertEffect = useCallback(
     (trackId: string, insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
         return channel ? removeInsertEffect(current, channel.id, insertId) : current
       })
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleSendLevelChange = useCallback(
     (trackId: string, sendId: string, level: number) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => {
         const channel = current.trackChannels.find((item) => item.trackId === trackId)
         return channel ? setSendLevel(current, channel.id, sendId, level) : current
       })
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleAuxVolumeChange = useCallback(
     (channelId: string, volume: number) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => setChannelVolume(current, channelId, linearGainToDb(volume)))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleToggleAuxMute = useCallback(
     (channelId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => toggleChannelMute(current, channelId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleToggleAuxInsertEnabled = useCallback(
     (channelId: string, insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => toggleInsertEnabled(current, channelId, insertId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleAddAuxInsertEffect = useCallback(
     (channelId: string, insertId: string, effectType: EffectType) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => setInsertEffect(current, channelId, insertId, effectType))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleRemoveAuxInsertEffect = useCallback(
     (channelId: string, insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => removeInsertEffect(current, channelId, insertId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleToggleMasterInsertEnabled = useCallback(
     (insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => toggleInsertEnabled(current, current.masterChannel.id, insertId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleAddMasterInsertEffect = useCallback(
     (insertId: string, effectType: EffectType) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) =>
         setInsertEffect(current, current.masterChannel.id, insertId, effectType)
       )
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleRemoveMasterInsertEffect = useCallback(
     (insertId: string) => {
+      recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => removeInsertEffect(current, current.masterChannel.id, insertId))
     },
-    [markProjectDirty]
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleEqLowChange = useCallback(
     (trackId: string, value: number) => {
       // eslint-disable-next-line no-console
       console.log('[App] EQ Low changed', { trackId, value })
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -1236,13 +1461,14 @@ function App() {
         }
       }
     },
-    [engine, markProjectDirty]
+    [engine, markProjectDirty, recordUndoSnapshot]
   )
 
   const handleEqMidChange = useCallback(
     (trackId: string, value: number) => {
       // eslint-disable-next-line no-console
       console.log('[App] EQ Mid changed', { trackId, value })
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -1257,13 +1483,14 @@ function App() {
         }
       }
     },
-    [engine, markProjectDirty]
+    [engine, markProjectDirty, recordUndoSnapshot]
   )
 
   const handleEqHighChange = useCallback(
     (trackId: string, value: number) => {
       // eslint-disable-next-line no-console
       console.log('[App] EQ High changed', { trackId, value })
+      recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
@@ -1278,7 +1505,7 @@ function App() {
         }
       }
     },
-    [engine, markProjectDirty]
+    [engine, markProjectDirty, recordUndoSnapshot]
   )
 
   return (
@@ -1288,6 +1515,10 @@ function App() {
         projectName={projectName}
         isDirty={isDirty}
         onProjectNameChange={handleProjectNameChange}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        canUndo={canUndo}
+        canRedo={canRedo}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
         onSaveAsProject={handleSaveAs}
@@ -1301,6 +1532,12 @@ function App() {
         onExportWAV={() => {
           void handleExport()
         }}
+        onAddTrack={() => handleAddTrack('audio')}
+        onAddMidiTrack={() => handleAddTrack('midi')}
+        onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
+        onDeleteTrack={
+          selectedTrackId && timeline.tracks.length > 1 ? handleDeleteSelectedTrack : undefined
+        }
       />
       <main className="app-main">
         {isNewProjectConfirmOpen && (
@@ -1634,7 +1871,11 @@ function App() {
                 mediaRecorder={mediaRecorder}
               />
             ) : activeTab === 'piano' ? (
-              <PianoRoll selectedClip={selectedClip} onUpdateMidiNotes={handleUpdateMidiNotes} />
+              <PianoRoll
+                selectedClip={selectedClip}
+                onUpdateMidiNotes={handleUpdateMidiNotes}
+                onBeginMidiEdit={handleBeginMidiEdit}
+              />
             ) : (
               <>
                 <div className="mixer-tab-scroll" aria-label="Mixer channels">
