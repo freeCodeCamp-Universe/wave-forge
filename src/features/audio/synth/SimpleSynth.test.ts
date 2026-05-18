@@ -84,6 +84,8 @@ describe('SimpleSynth', () => {
       context: context as unknown as AudioContext,
       waveform: 'triangle',
       attackSeconds: 0.02,
+      decaySeconds: 0.05,
+      sustainLevel: 0.8,
     })
 
     synth.noteOn(69, 1, 0.7)
@@ -95,6 +97,10 @@ describe('SimpleSynth', () => {
     expect(oscillator.frequency.setValueAtTime).toHaveBeenCalledWith(440, 1)
     expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 1)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(normalizeVelocity(0.7), 1.0208)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      normalizeVelocity(0.7) * 0.8,
+      1.0708
+    )
     expect(oscillator.connect).toHaveBeenCalledWith(gain)
     expect(gain.connect).toHaveBeenCalledWith(context.gains[0])
     expect(oscillator.start).toHaveBeenCalledWith(1)
@@ -115,16 +121,19 @@ describe('SimpleSynth', () => {
     const gain = context.gains[1]
 
     expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(2)
+    expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(normalizeVelocity(0.8) * 0.8, 2)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.1)
     expect(oscillator.stop).toHaveBeenCalledWith(2.1)
   })
 
-  it('triggers a note with noteOn and noteOff timing', () => {
+  it('triggers a note with note duration followed by release timing', () => {
     const context = new FakeAudioContext()
     const synth = new SimpleSynth({
       context: context as unknown as AudioContext,
       attackSeconds: 0.01,
-      releaseSeconds: 0.08,
+      decaySeconds: 0.05,
+      sustainLevel: 0.8,
+      releaseSeconds: 0.2,
     })
 
     synth.triggerNote(72, 3, 0.5, 0.6)
@@ -134,7 +143,14 @@ describe('SimpleSynth', () => {
 
     expect(oscillator.frequency.setValueAtTime).toHaveBeenCalledWith(midiPitchToFrequency(72), 3)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(normalizeVelocity(0.6), 3.0112)
-    expect(oscillator.stop).toHaveBeenCalledWith(3.58)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      normalizeVelocity(0.6) * 0.8,
+      3.0612
+    )
+    expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(3.5)
+    expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(normalizeVelocity(0.6) * 0.8, 3.5)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 3.7)
+    expect(oscillator.stop).toHaveBeenCalledWith(3.7)
   })
 
   it('uses MIDI velocity values to change gain', () => {
@@ -151,6 +167,26 @@ describe('SimpleSynth', () => {
     const attackRamp = gain.gain.linearRampToValueAtTime.mock.calls[0]
     expect(attackRamp[0]).toBeCloseTo(normalizeVelocity(64))
     expect(attackRamp[1]).toBeCloseTo(3.011968503937008)
+  })
+
+  it('releases all voices with an emergency fade instead of an instant cutoff', () => {
+    const context = new FakeAudioContext()
+    const synth = new SimpleSynth({
+      context: context as unknown as AudioContext,
+      releaseSeconds: 0.2,
+      emergencyReleaseSeconds: 0.025,
+    })
+
+    synth.noteOn(60, 1, 80)
+    synth.noteOn(64, 1, 80)
+    synth.releaseAll(2)
+
+    expect(context.gains[1].gain.cancelScheduledValues).toHaveBeenCalledWith(2)
+    expect(context.gains[1].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.025)
+    expect(context.oscillators[0].stop).toHaveBeenCalledWith(2.025)
+    expect(context.gains[2].gain.cancelScheduledValues).toHaveBeenCalledWith(2)
+    expect(context.gains[2].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.025)
+    expect(context.oscillators[1].stop).toHaveBeenCalledWith(2.025)
   })
 
   it('applies softer attacks to low velocity and sharper attacks to high velocity', () => {

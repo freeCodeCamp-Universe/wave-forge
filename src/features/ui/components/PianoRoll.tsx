@@ -34,7 +34,6 @@ const MIN_MIDI_PITCH = 0
 const MAX_MIDI_PITCH = 127
 const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_GUTTER_WIDTH = 64
-const CLEAR_NOTES_CONFIRM_THRESHOLD = 8
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
@@ -722,15 +721,8 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
   const handleClearNotes = useCallback(() => {
     if (notesRef.current.length === 0) return
-    if (notesRef.current.length > CLEAR_NOTES_CONFIRM_THRESHOLD) {
-      setIsClearConfirmOpen(true)
-      return
-    }
-
-    updateNotes([])
-    setSelectedNoteId(null)
-    hideVelocityTooltip()
-  }, [hideVelocityTooltip, updateNotes])
+    setIsClearConfirmOpen(true)
+  }, [])
 
   const confirmClearNotes = useCallback(() => {
     updateNotes([])

@@ -578,13 +578,17 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).not.toHaveBeenCalled()
   })
 
-  it('clears all notes with Clear Notes', () => {
+  it('opens the custom clear notes modal before clearing notes', () => {
     const onUpdateMidiNotes = vi.fn()
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
 
-    expect(onUpdateMidiNotes).toHaveBeenCalledWith([])
+    expect(screen.getByRole('dialog', { name: 'Clear all notes?' })).toBeInTheDocument()
+    expect(
+      screen.getByText('This will remove 1 notes from the selected MIDI clip.')
+    ).toBeInTheDocument()
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
   })
 
   it('uses a custom modal before clearing a large number of notes', () => {

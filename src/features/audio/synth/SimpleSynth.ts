@@ -5,17 +5,24 @@ export interface SimpleSynthOptions {
   output?: AudioNode
   waveform?: SimpleSynthWaveform
   attackSeconds?: number
+  decaySeconds?: number
+  sustainLevel?: number
   releaseSeconds?: number
+  emergencyReleaseSeconds?: number
 }
 
 interface ActiveVoice {
   oscillator: OscillatorNode
   gain: GainNode
   stopTime: number
+  sustainGain: number
 }
 
 const DEFAULT_ATTACK_SECONDS = 0.01
-const DEFAULT_RELEASE_SECONDS = 0.08
+const DEFAULT_DECAY_SECONDS = 0.05
+const DEFAULT_SUSTAIN_LEVEL = 0.8
+const DEFAULT_RELEASE_SECONDS = 0.2
+const DEFAULT_EMERGENCY_RELEASE_SECONDS = 0.03
 const DEFAULT_WAVEFORM: SimpleSynthWaveform = 'triangle'
 const DEFAULT_MIDI_VELOCITY = 100
 const MIN_VELOCITY_GAIN = 0.02
@@ -51,7 +58,10 @@ export class SimpleSynth {
   private readonly ownsOutput: boolean
   private readonly waveform: SimpleSynthWaveform
   private readonly attackSeconds: number
+  private readonly decaySeconds: number
+  private readonly sustainLevel: number
   private readonly releaseSeconds: number
+  private readonly emergencyReleaseSeconds: number
   private readonly voices = new Map<number, ActiveVoice>()
   private disposed = false
 
@@ -67,7 +77,13 @@ export class SimpleSynth {
     }
     this.waveform = options.waveform ?? DEFAULT_WAVEFORM
     this.attackSeconds = Math.max(0.001, options.attackSeconds ?? DEFAULT_ATTACK_SECONDS)
+    this.decaySeconds = Math.max(0, options.decaySeconds ?? DEFAULT_DECAY_SECONDS)
+    this.sustainLevel = clamp(options.sustainLevel ?? DEFAULT_SUSTAIN_LEVEL, 0, 1)
     this.releaseSeconds = Math.max(0.001, options.releaseSeconds ?? DEFAULT_RELEASE_SECONDS)
+    this.emergencyReleaseSeconds = Math.max(
+      0.001,
+      options.emergencyReleaseSeconds ?? DEFAULT_EMERGENCY_RELEASE_SECONDS
+    )
   }
 
   noteOn(pitch: number, time = this.context.currentTime, velocity = DEFAULT_MIDI_VELOCITY): void {
@@ -77,7 +93,10 @@ export class SimpleSynth {
     const startTime = Math.max(this.context.currentTime, time)
     const velocityRatio = normalizeVelocityRatio(velocity)
     const gainPeak = normalizeVelocity(velocity)
+    const sustainGain = gainPeak * this.sustainLevel
     const attackTime = this.getVelocityAttackSeconds(velocityRatio)
+    const attackEndTime = startTime + attackTime
+    const decayEndTime = attackEndTime + this.decaySeconds
     const oscillator = this.context.createOscillator()
     const gain = this.context.createGain()
 
@@ -85,7 +104,8 @@ export class SimpleSynth {
     oscillator.frequency.setValueAtTime(midiPitchToFrequency(pitch), startTime)
     gain.gain.cancelScheduledValues(startTime)
     gain.gain.setValueAtTime(0, startTime)
-    gain.gain.linearRampToValueAtTime(gainPeak, startTime + attackTime)
+    gain.gain.linearRampToValueAtTime(gainPeak, attackEndTime)
+    gain.gain.linearRampToValueAtTime(sustainGain, decayEndTime)
 
     oscillator.connect(gain)
     gain.connect(this.output)
@@ -95,6 +115,7 @@ export class SimpleSynth {
       oscillator,
       gain,
       stopTime: Number.POSITIVE_INFINITY,
+      sustainGain,
     }
     oscillator.onended = () => {
       if (this.voices.get(pitch) === voice) {
@@ -112,21 +133,18 @@ export class SimpleSynth {
     if (!voice) return
     if (Number.isFinite(voice.stopTime)) return
 
-    const releaseStartTime = Math.max(this.context.currentTime, time)
-    const stopTime = releaseStartTime + this.releaseSeconds
-
-    voice.gain.gain.cancelScheduledValues(releaseStartTime)
-    voice.gain.gain.setValueAtTime(voice.gain.gain.value, releaseStartTime)
-    voice.gain.gain.linearRampToValueAtTime(0, stopTime)
-    voice.oscillator.stop(stopTime)
-    voice.stopTime = stopTime
+    this.releaseVoice(voice, Math.max(this.context.currentTime, time), this.releaseSeconds)
   }
 
   releaseAll(time = this.context.currentTime): void {
-    for (const pitch of this.voices.keys()) {
-      this.noteOff(pitch, time)
+    const releaseStartTime = Math.max(this.context.currentTime, time)
+    for (const voice of this.voices.values()) {
+      if (!Number.isFinite(voice.stopTime)) {
+        this.releaseVoice(voice, releaseStartTime, this.emergencyReleaseSeconds)
+      }
     }
   }
+
 
   triggerNote(
     pitch: number,
@@ -181,5 +199,15 @@ export class SimpleSynth {
   private getVelocityAttackSeconds(normalizedVelocity: number): number {
     const velocityAttackScale = 1.6 - normalizedVelocity * 0.8
     return clamp(this.attackSeconds * velocityAttackScale, 0.003, this.attackSeconds * 2.5)
+  }
+
+  private releaseVoice(voice: ActiveVoice, releaseStartTime: number, releaseSeconds: number): void {
+    const stopTime = releaseStartTime + releaseSeconds
+
+    voice.gain.gain.cancelScheduledValues(releaseStartTime)
+    voice.gain.gain.setValueAtTime(voice.sustainGain, releaseStartTime)
+    voice.gain.gain.linearRampToValueAtTime(0, stopTime)
+    voice.oscillator.stop(stopTime)
+    voice.stopTime = stopTime
   }
 }
