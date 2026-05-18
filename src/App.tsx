@@ -444,11 +444,13 @@ function App() {
 
   const handleSave = useCallback(async () => {
     const nextProjectId = projectId ?? crypto.randomUUID()
-    const saved = await saveProject(nextProjectId, projectName, timeline, mixerState)
+    const nextProjectName = projectName.trim() || 'Untitled Project'
+    const saved = await saveProject(nextProjectId, nextProjectName, timeline, mixerState)
 
     if (!saved) return
 
     setProjectId(nextProjectId)
+    setProjectName(nextProjectName)
     setLastSavedAt(Date.now())
     setIsDirty(false)
   }, [mixerState, projectId, projectName, saveProject, timeline])
@@ -1196,7 +1198,7 @@ function App() {
           )}
           {storageStatus === 'idle' && lastSavedAt !== null && (
             <div className="status-bar status-bar--success" role="status">
-              Project saved — {new Date(lastSavedAt).toLocaleTimeString()}
+              Saved at {new Date(lastSavedAt).toLocaleTimeString()}
             </div>
           )}
           {exportError && (

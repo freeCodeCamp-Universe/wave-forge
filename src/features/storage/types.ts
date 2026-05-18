@@ -96,3 +96,10 @@ export const createProjectListItem = (project: Project): ProjectListItem => ({
   trackCount: project.timeline.tracks.length,
   clipCount: project.timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0),
 })
+
+export const serializeProjectToJson = (project: Project): string => JSON.stringify(project, null, 2)
+
+export const getProjectJsonFilename = (name: string): string => {
+  const safeName = (name.trim() || 'Untitled Project').replace(/[^a-z0-9]/gi, '_').toLowerCase()
+  return `${safeName}.json`
+}

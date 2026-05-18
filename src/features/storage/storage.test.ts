@@ -5,7 +5,9 @@ import {
   createProject,
   createProjectListItem,
   DATABASE_NAME,
+  getProjectJsonFilename,
   normalizeProject,
+  serializeProjectToJson,
   STORES,
 } from './index'
 import { createMixerStateFromTracks, setChannelVolume, setSendLevel } from '../mixer/operations'
@@ -317,6 +319,19 @@ describe('StorageService', () => {
       const item = createProjectListItem(project)
       expect(item.trackCount).toBe(2)
       expect(item.clipCount).toBe(2)
+    })
+  })
+
+  describe('project JSON helpers', () => {
+    it('serializes project JSON for reusable file export flows', () => {
+      const project = createMockProject()
+
+      expect(JSON.parse(serializeProjectToJson(project))).toEqual(project)
+    })
+
+    it('creates safe project JSON filenames', () => {
+      expect(getProjectJsonFilename('My Project!')).toBe('my_project_.json')
+      expect(getProjectJsonFilename('   ')).toBe('untitled_project.json')
     })
   })
 

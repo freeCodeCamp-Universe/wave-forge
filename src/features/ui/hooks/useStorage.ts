@@ -1,7 +1,11 @@
 import { useCallback, useRef, useState } from 'react'
 import { StorageService } from '../../storage/storage'
 import type { Project } from '../../storage/types'
-import { normalizeProject } from '../../storage/types'
+import {
+  getProjectJsonFilename,
+  normalizeProject,
+  serializeProjectToJson,
+} from '../../storage/types'
 import type { TimelineState } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
 
@@ -18,7 +22,19 @@ interface UseStorageReturn {
     timeline: TimelineState,
     mixerState: MixerState
   ) => Promise<boolean>
+  downloadProjectJson: (project: Project) => void
   loadProjectFromFile: () => Promise<Project | null>
+}
+
+export const downloadProjectJson = (project: Project): void => {
+  const json = serializeProjectToJson(project)
+  const blob = new Blob([json], { type: 'application/json' })
+  const url = URL.createObjectURL(blob)
+  const anchor = document.createElement('a')
+  anchor.href = url
+  anchor.download = getProjectJsonFilename(project.name)
+  anchor.click()
+  URL.revokeObjectURL(url)
 }
 
 export const useStorage = (): UseStorageReturn => {
@@ -57,16 +73,6 @@ export const useStorage = (): UseStorageReturn => {
           updatedAt: now,
         })
         await service.saveProject(project)
-
-        // Also offer a JSON download for portability
-        const json = JSON.stringify(project, null, 2)
-        const blob = new Blob([json], { type: 'application/json' })
-        const url = URL.createObjectURL(blob)
-        const anchor = document.createElement('a')
-        anchor.href = url
-        anchor.download = `${name.replace(/[^a-z0-9]/gi, '_').toLowerCase()}.json`
-        anchor.click()
-        URL.revokeObjectURL(url)
 
         setLastSaved(now)
         setStatus('idle')
@@ -140,6 +146,7 @@ export const useStorage = (): UseStorageReturn => {
       setStatus('idle')
     },
     saveProject,
+    downloadProjectJson,
     loadProjectFromFile,
   }
 }
