@@ -797,13 +797,6 @@ const drawTrackHeaders = (
     ctx.font = '13px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.fillText(track.name, 8, y + 30)
-
-    ctx.fillStyle = '#858591'
-    ctx.font = '10px "Fira Mono", monospace'
-    const status = track.muted ? 'M' : track.solo ? 'S' : ''
-    if (status) {
-      ctx.fillText(status, 8, y + 50)
-    }
   })
 }
 

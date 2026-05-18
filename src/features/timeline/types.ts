@@ -11,6 +11,7 @@ export interface TimeRange {
 
 export type ClipId = string
 export type TrackId = string
+export type TrackType = 'audio' | 'midi'
 
 export interface MidiNote {
   id: string
@@ -43,6 +44,7 @@ export interface Clip {
 export interface Track {
   id: TrackId
   name: string
+  type?: TrackType
   volume: number
   pan: number
   muted: boolean
@@ -111,9 +113,10 @@ export const createDefaultInstrumentSettings = (): TrackInstrumentSettings => ({
   volume: 0.8,
 })
 
-export const createTrack = (id: TrackId, name: string): Track => ({
+export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'): Track => ({
   id,
   name,
+  type,
   volume: 1,
   pan: 0,
   muted: false,

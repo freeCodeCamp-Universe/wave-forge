@@ -176,7 +176,8 @@ describe('App undo and redo history', () => {
   })
 
   const createMidiClipWithNote = () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
     fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
@@ -198,18 +199,22 @@ describe('App undo and redo history', () => {
     return calls[calls.length - 1][0]
   }
 
+  const getFirstSavedClip = () =>
+    getLastSavedProject()
+      .timeline.tracks.flatMap((track) => track.clips)[0]
+
   it('undoes and redoes a clip move', async () => {
     render(<App />)
     createMidiClipWithNote()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 45 })
-    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 45 })
+    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 300 })
+    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 300 })
     fireEvent.mouseUp(canvas)
 
     await saveProject()
-    expect(getLastSavedProject().timeline.tracks[0].clips[0].startTime).toEqual({
+    expect(getFirstSavedClip().startTime).toEqual({
       bars: 1,
       beats: 1,
       sixteenths: 0,
@@ -217,7 +222,7 @@ describe('App undo and redo history', () => {
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
     await saveProject()
-    expect(getLastSavedProject().timeline.tracks[0].clips[0].startTime).toEqual({
+    expect(getFirstSavedClip().startTime).toEqual({
       bars: 1,
       beats: 0,
       sixteenths: 0,
@@ -225,7 +230,7 @@ describe('App undo and redo history', () => {
 
     fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
     await saveProject()
-    expect(getLastSavedProject().timeline.tracks[0].clips[0].startTime).toEqual({
+    expect(getFirstSavedClip().startTime).toEqual({
       bars: 1,
       beats: 1,
       sixteenths: 0,
@@ -266,5 +271,184 @@ describe('App undo and redo history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
 
     expect(screen.getByRole('button', { name: 'Undo ⌘Z' })).toBeDisabled()
+  })
+})
+
+describe('App track menu actions', () => {
+  let originalGetBoundingClientRect: typeof HTMLElement.prototype.getBoundingClientRect
+
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
+    originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 600,
+          width: 1200,
+          height: 600,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+  })
+
+  afterEach(() => {
+    HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    vi.restoreAllMocks()
+  })
+
+  const openTrackMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+  }
+
+  const saveProject = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save ⌘S' }))
+    await waitFor(() => {
+      expect(StorageService.prototype.saveProject).toHaveBeenCalled()
+    })
+  }
+
+  const getLastSavedProject = () => {
+    const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
+    return calls[calls.length - 1][0]
+  }
+
+  const addNoteToSelectedMidiClip = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+      clientX: 64,
+      clientY: 10,
+    })
+  }
+
+  it('adds audio and MIDI tracks with clear type labels and reconciled mixer channels', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Audio Track' }))
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+
+    expect(screen.getAllByText('Audio').length).toBeGreaterThan(0)
+    expect(screen.getByText('MIDI')).toBeInTheDocument()
+
+    await saveProject()
+    const saved = getLastSavedProject()
+
+    expect(saved.timeline.tracks.map((track) => track.type)).toEqual([
+      'audio',
+      'audio',
+      'audio',
+      'audio',
+      'midi',
+    ])
+    expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
+  })
+
+  it('creates MIDI clips on MIDI tracks and not audio tracks', async () => {
+    render(<App />)
+
+    fireEvent.click(document.querySelector('.timeline-track-controls__row')!)
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+
+    expect(
+      screen.getByText(
+        'Selected track is an audio track. Add or select a MIDI track before creating a MIDI clip.'
+      )
+    ).toBeInTheDocument()
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+
+    await saveProject()
+    const saved = getLastSavedProject()
+    const midiTrack = saved.timeline.tracks.find((track) => track.type === 'midi')
+
+    expect(midiTrack?.clips).toHaveLength(1)
+    expect(midiTrack?.clips[0].type).toBe('midi')
+  })
+
+  it('duplicates the selected track with new track and clip ids', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+    await saveProject()
+    const beforeDuplicate = getLastSavedProject()
+    const sourceTrack = beforeDuplicate.timeline.tracks.find((track) => track.type === 'midi')!
+    const sourceClip = sourceTrack.clips[0]
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Track' }))
+    await saveProject()
+    const afterDuplicate = getLastSavedProject()
+    const midiTracks = afterDuplicate.timeline.tracks.filter((track) => track.type === 'midi')
+    const duplicate = midiTracks.find((track) => track.id !== sourceTrack.id)!
+
+    expect(duplicate.name).toBe(`${sourceTrack.name} Copy`)
+    expect(duplicate.id).not.toBe(sourceTrack.id)
+    expect(duplicate.clips[0].id).not.toBe(sourceClip.id)
+    expect(duplicate.clips[0].type).toBe('midi')
+    expect(afterDuplicate.mixerState.trackChannels).toHaveLength(afterDuplicate.timeline.tracks.length)
+  })
+
+  it('confirms before deleting a track with clips and reconciles mixer channels', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
+
+    expect(screen.getByRole('dialog', { name: 'Delete track?' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+    await saveProject()
+    const saved = getLastSavedProject()
+
+    expect(saved.timeline.tracks).toHaveLength(4)
+    expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(1)
+    expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
+  })
+
+  it('selects the next remaining track after deleting the selected track', () => {
+    render(<App />)
+
+    fireEvent.click(document.querySelector('.timeline-track-controls__row')!)
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
+
+    expect(screen.getByText('Tracks: 2')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+
+    expect(
+      screen.getByText(
+        'Selected track is an audio track. Add or select a MIDI track before creating a MIDI clip.'
+      )
+    ).toBeInTheDocument()
   })
 })

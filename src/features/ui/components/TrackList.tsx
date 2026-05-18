@@ -2,6 +2,7 @@ import { memo, useCallback } from 'react'
 import { TrackMeter } from './TrackMeter'
 import type { MixerInsertSlot, MixerSend } from '../../mixer/types'
 import type { EffectType } from '../../audio/effects/types'
+import type { TrackType } from '../../timeline/types'
 
 const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
   { value: 'gain', label: 'GainEffect' },
@@ -22,6 +23,7 @@ const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 export interface TrackListItem {
   id: string
   name: string
+  type?: TrackType
   volume: number
   volumeDb?: number
   pan: number
@@ -55,7 +57,7 @@ export interface TrackListProps {
 }
 
 export interface TrackControlButtonsProps {
-  track: Pick<TrackListItem, 'id' | 'name' | 'muted' | 'solo' | 'isArmed'>
+  track: Pick<TrackListItem, 'id' | 'name' | 'type' | 'muted' | 'solo' | 'isArmed'>
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
@@ -76,6 +78,13 @@ export const TrackControlButtons = ({
 
   return (
     <div className="track-strip__buttons">
+      <span
+        className={`track-type-badge track-type-badge--${track.type ?? 'audio'}`}
+        title={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
+        aria-label={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
+      >
+        {track.type === 'midi' ? 'MIDI' : 'Audio'}
+      </span>
       <button
         className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
         title="Arm track for recording"
@@ -178,7 +187,10 @@ export const TrackList = memo(
                 className="track-strip__color-bar"
                 style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
               />
-              {track.name}
+              <span className="track-strip__name-text">{track.name}</span>
+              <span className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}>
+                {track.type === 'midi' ? 'MIDI' : 'Audio'}
+              </span>
             </div>
 
             <div className="track-strip__body">

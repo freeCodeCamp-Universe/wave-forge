@@ -696,6 +696,32 @@
   gap: 8px;
 }
 
+.track-strip__name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.track-strip__type {
+  margin-left: auto;
+  padding: 2px 6px;
+  border: 1px solid var(--highlight-color, #99c9ff);
+  border-radius: 3px;
+  color: var(--highlight-color, #99c9ff);
+  background: rgba(153, 201, 255, 0.12);
+  font-size: 0.62rem;
+  line-height: 1.2;
+  flex-shrink: 0;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.track-strip__type--midi {
+  border-color: var(--accent-purple, #dbb8ff);
+  color: var(--accent-purple, #dbb8ff);
+  background: rgba(219, 184, 255, 0.12);
+}
+
 .track-strip__color-bar {
   width: 3px;
   height: 24px;
@@ -1326,6 +1352,29 @@ button.mixer-slot {
   gap: 4px;
   border-width: 1px;
   background: rgba(10, 10, 35, 0.78);
+}
+
+.track-type-badge {
+  min-width: 44px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 7px;
+  border: 1px solid var(--highlight-color, #99c9ff);
+  border-radius: 4px;
+  color: var(--highlight-color, #99c9ff);
+  background: rgba(153, 201, 255, 0.14);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.track-type-badge--midi {
+  border-color: var(--accent-purple, #dbb8ff);
+  color: var(--accent-purple, #dbb8ff);
+  background: rgba(219, 184, 255, 0.16);
 }
 
 .timeline-track-controls__row .track-btn {

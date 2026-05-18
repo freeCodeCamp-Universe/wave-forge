@@ -60,6 +60,7 @@ const initialTimeline: TimelineState = {
     {
       id: 'track-1',
       name: 'Track 1',
+      type: 'audio',
       volume: 1,
       pan: 0,
       muted: false,
@@ -74,6 +75,7 @@ const initialTimeline: TimelineState = {
     {
       id: 'track-2',
       name: 'Track 2',
+      type: 'audio',
       volume: 1,
       pan: 0,
       muted: false,
@@ -88,6 +90,7 @@ const initialTimeline: TimelineState = {
     {
       id: 'track-3',
       name: 'Track 3',
+      type: 'audio',
       volume: 1,
       pan: 0,
       muted: false,
@@ -191,6 +194,17 @@ const areSnapshotsEqual = (
   second: UndoableProjectSnapshot
 ): boolean => JSON.stringify(first) === JSON.stringify(second)
 
+const getFallbackSelectedTrackId = (
+  tracks: TimelineState['tracks'],
+  deletedTrackId: string
+): string | null => {
+  const deletedIndex = tracks.findIndex((track) => track.id === deletedTrackId)
+  const remainingTracks = tracks.filter((track) => track.id !== deletedTrackId)
+  if (remainingTracks.length === 0) return null
+
+  return remainingTracks[Math.min(Math.max(0, deletedIndex), remainingTracks.length - 1)].id
+}
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -202,6 +216,7 @@ function App() {
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
+  const [pendingDeleteTrackId, setPendingDeleteTrackId] = useState<string | null>(null)
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
   const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
@@ -417,7 +432,9 @@ function App() {
   const previousRecordingStateRef = useRef(recordingState)
 
   const resolveRecordingTargetTrackIds = useCallback((): string[] => {
-    const armedTrackIds = timeline.tracks.filter((track) => track.isArmed).map((track) => track.id)
+    const armedTrackIds = timeline.tracks
+      .filter((track) => track.isArmed && track.type !== 'midi')
+      .map((track) => track.id)
     return armedTrackIds
   }, [timeline.tracks])
 
@@ -453,6 +470,14 @@ function App() {
 
     return null
   }, [selectedClipId, timeline.tracks])
+  const selectedTrack = useMemo(
+    () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
+    [selectedTrackId, timeline.tracks]
+  )
+  const pendingDeleteTrack = useMemo(
+    () => timeline.tracks.find((track) => track.id === pendingDeleteTrackId) ?? null,
+    [pendingDeleteTrackId, timeline.tracks]
+  )
   const recordingTargetLabel = useMemo(
     () => getRecordingTargetLabel(recordingTargetTrackIds),
     [getRecordingTargetLabel, recordingTargetTrackIds]
@@ -784,6 +809,7 @@ function App() {
     setIsOpenProjectConfirmOpen(false)
     setIsSavedProjectPickerOpen(false)
     setPendingSavedProjectId(null)
+    setPendingDeleteTrackId(null)
     setIsSaveAsOpen(false)
     setSaveAsName('Untitled Project')
     setSaveAsError(null)
@@ -1078,6 +1104,7 @@ function App() {
     return {
       id: track.id,
       name: track.name,
+      type: track.type,
       volume: track.volume,
       volumeDb: mixerChannel?.volumeDb ?? 0,
       pan: track.pan,
@@ -1179,13 +1206,20 @@ function App() {
   }, [recordUndoSnapshot, selectedClipId])
 
   const handleCreateMidiClip = useCallback(() => {
-    const selectedTrack = selectedTrackId
-      ? timeline.tracks.find((track) => track.id === selectedTrackId)
-      : null
-    const targetTrack = selectedTrack ?? timeline.tracks.find((track) => track.isArmed)
+    const targetTrack =
+      selectedTrack?.type === 'midi'
+        ? selectedTrack
+        : selectedTrack
+          ? null
+          : timeline.tracks.find((track) => track.isArmed && track.type === 'midi') ??
+            timeline.tracks.find((track) => track.type === 'midi')
 
     if (!targetTrack) {
-      setPlaybackMessage('Select or arm a track before creating a MIDI clip.')
+      setPlaybackMessage(
+        selectedTrack
+          ? 'Selected track is an audio track. Use Track > Convert to MIDI Track, or add/select a MIDI track.'
+          : 'Select or arm a MIDI track before creating a MIDI clip.'
+      )
       return
     }
 
@@ -1212,7 +1246,7 @@ function App() {
     currentTime,
     markProjectDirty,
     recordUndoSnapshot,
-    selectedTrackId,
+    selectedTrack,
     timeline.timeSignature,
     timeline.tracks,
   ])
@@ -1221,7 +1255,7 @@ function App() {
     (kind: 'audio' | 'midi') => {
       const trackNumber = timeline.tracks.length + 1
       const trackName = kind === 'midi' ? `MIDI Track ${trackNumber}` : `Track ${trackNumber}`
-      const track = createTrack(crypto.randomUUID(), trackName)
+      const track = createTrack(crypto.randomUUID(), trackName, kind)
 
       recordUndoSnapshot()
       markProjectDirty()
@@ -1274,15 +1308,46 @@ function App() {
   const handleDeleteSelectedTrack = useCallback(() => {
     if (!selectedTrackId || timeline.tracks.length <= 1) return
 
+    const track = timeline.tracks.find((item) => item.id === selectedTrackId)
+    if (!track) return
+
+    if (track.clips.length > 0) {
+      setPendingDeleteTrackId(track.id)
+      return
+    }
+
+    const fallbackTrackId = getFallbackSelectedTrackId(timeline.tracks, selectedTrackId)
     recordUndoSnapshot()
     markProjectDirty()
     setTimeline((current) => ({
       ...current,
-      tracks: current.tracks.filter((track) => track.id !== selectedTrackId),
+      tracks: current.tracks.filter((item) => item.id !== selectedTrackId),
     }))
-    setSelectedTrackId(null)
+    setSelectedTrackId(fallbackTrackId)
     setSelectedClipId(null)
-  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks.length])
+  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks, timeline.tracks.length])
+
+  const confirmDeleteTrack = useCallback(() => {
+    if (!pendingDeleteTrackId || timeline.tracks.length <= 1) {
+      setPendingDeleteTrackId(null)
+      return
+    }
+
+    const fallbackTrackId = getFallbackSelectedTrackId(timeline.tracks, pendingDeleteTrackId)
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.filter((track) => track.id !== pendingDeleteTrackId),
+    }))
+    setSelectedTrackId((current) => (current === pendingDeleteTrackId ? fallbackTrackId : current))
+    setSelectedClipId(null)
+    setPendingDeleteTrackId(null)
+  }, [markProjectDirty, pendingDeleteTrackId, recordUndoSnapshot, timeline.tracks.length])
+
+  const cancelDeleteTrack = useCallback(() => {
+    setPendingDeleteTrackId(null)
+  }, [])
 
   const handleVolumeChange = useCallback(
     (trackId: string, volume: number) => {
@@ -1597,6 +1662,41 @@ function App() {
                   onClick={confirmOpenProject}
                 >
                   Open Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {pendingDeleteTrack && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-track-confirm-title"
+            >
+              <h2 id="delete-track-confirm-title" className="app-confirm-modal__title">
+                Delete track?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                {pendingDeleteTrack.name} contains {pendingDeleteTrack.clips.length}{' '}
+                {pendingDeleteTrack.clips.length === 1 ? 'clip' : 'clips'}. Deleting it will remove
+                those clips.
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelDeleteTrack}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--danger"
+                  onClick={confirmDeleteTrack}
+                >
+                  Delete Track
                 </button>
               </div>
             </div>

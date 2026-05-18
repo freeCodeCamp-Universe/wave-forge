@@ -8,6 +8,8 @@ export interface AppHeaderProps {
   onAddMidiTrack?: () => void
   onDuplicateTrack?: () => void
   onDeleteTrack?: () => void
+  onConvertSelectedTrackType?: () => void
+  selectedTrackType?: 'audio' | 'midi' | null
   onNewProject?: () => void
   onSaveProject?: () => void
   onSaveAsProject?: () => void
@@ -54,6 +56,8 @@ export function AppHeader({
   onAddMidiTrack,
   onDuplicateTrack,
   onDeleteTrack,
+  onConvertSelectedTrackType,
+  selectedTrackType = null,
   onNewProject,
   onSaveProject,
   onSaveAsProject,
@@ -259,6 +263,13 @@ export function AppHeader({
                 <DropdownItem label="Add MIDI Track" onClick={() => handleItem(onAddMidiTrack)} />
                 <DropdownItem label="Add Bus Track" />
                 <DropdownSeparator />
+                <DropdownItem
+                  label={
+                    selectedTrackType === 'midi' ? 'Convert to Audio Track' : 'Convert to MIDI Track'
+                  }
+                  onClick={() => handleItem(onConvertSelectedTrackType)}
+                  disabled={!onConvertSelectedTrackType}
+                />
                 <DropdownItem
                   label="Duplicate Track"
                   onClick={() => handleItem(onDuplicateTrack)}

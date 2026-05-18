@@ -78,6 +78,13 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
   tracks: timeline.tracks.map((track) => ({
     ...track,
+    type:
+      track.type ??
+      (track.clips.length > 0 &&
+      track.clips.every((clip) => clip.type === 'midi') &&
+      !track.clips.some((clip) => clip.type !== 'midi')
+        ? 'midi'
+        : 'audio'),
     instrument: track.instrument ?? createDefaultInstrumentSettings(),
     clips: track.clips.map(normalizeClip),
   })),
