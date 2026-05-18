@@ -1,4 +1,4 @@
-import type { TimelineState, TimePosition, Clip } from '../timeline/types'
+import type { TimelineState, TimePosition, Clip, MidiNote } from '../timeline/types'
 import { timePositionToBeats } from '../timeline/operations'
 
 export interface AudioSchedulerConfig {
@@ -14,13 +14,21 @@ export interface ScheduledClip {
   durationBeats: number
 }
 
-export const timelineToScheduledClips = (
-  timeline: TimelineState,
-): ScheduledClip[] => {
+export interface ScheduledMidiNote {
+  clipId: string
+  note: MidiNote
+  pitch: number
+  velocity: number
+  absoluteBeat: number
+  startTime: number
+  duration: number
+}
+
+export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip[] => {
   const clips: ScheduledClip[] = []
 
   timeline.tracks.forEach((track, trackIndex) => {
-    track.clips.forEach(clip => {
+    track.clips.forEach((clip) => {
       const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
       const durationBeats = timePositionToBeats(clip.duration, timeline.timeSignature)
 
@@ -41,10 +49,39 @@ export const beatsToSeconds = (beats: number, bpm: number): number => {
   return (beats / bpm) * 60
 }
 
+export const midiClipToScheduledNotes = (
+  clip: Clip,
+  playheadStartTime: TimePosition,
+  transportStartAudioTime: number,
+  bpm: number,
+  timeSignature: [number, number]
+): ScheduledMidiNote[] => {
+  if (clip.type !== 'midi') return []
+
+  const clipStartBeat = timePositionToBeats(clip.startTime, timeSignature)
+  const playheadStartBeat = timePositionToBeats(playheadStartTime, timeSignature)
+
+  return (clip.notes ?? [])
+    .map((note) => {
+      const absoluteBeat = clipStartBeat + note.startBeat
+      return {
+        clipId: clip.id,
+        note,
+        pitch: note.pitch,
+        velocity: note.velocity,
+        absoluteBeat,
+        startTime: transportStartAudioTime + beatsToSeconds(absoluteBeat - playheadStartBeat, bpm),
+        duration: beatsToSeconds(note.durationBeats, bpm),
+      }
+    })
+    .filter((scheduledNote) => scheduledNote.absoluteBeat >= playheadStartBeat)
+    .sort((a, b) => a.absoluteBeat - b.absoluteBeat)
+}
+
 export const timePositionToSeconds = (
   time: TimePosition,
   bpm: number,
-  timeSignature: [number, number],
+  timeSignature: [number, number]
 ): number => {
   const beats = timePositionToBeats(time, timeSignature)
   return beatsToSeconds(beats, bpm)
@@ -56,7 +93,11 @@ export interface ScheduleResult {
 }
 
 export interface AudioEngineLike {
-  scheduleEvent: (event: { time: number; type: 'note' | 'control'; payload: Record<string, unknown> }) => string
+  scheduleEvent: (event: {
+    time: number
+    type: 'note' | 'control'
+    payload: Record<string, unknown>
+  }) => string
   cancelScheduledEvents: () => void
   setBpm: (bpm: number) => void
   getBpm: () => number
@@ -66,7 +107,7 @@ export const scheduleTimeline = async (
   engine: AudioEngineLike,
   timeline: TimelineState,
   startPosition: TimePosition,
-  onClipSchedule?: (clipId: string, time: number) => void,
+  onClipSchedule?: (clipId: string, time: number) => void
 ): Promise<ScheduleResult> => {
   const currentBpm = engine.getBpm()
   if (currentBpm !== timeline.bpm) {
@@ -113,9 +154,8 @@ export const scheduleTimeline = async (
     }
   }
 
-  const maxBeat = clips.length > 0 
-    ? Math.max(...clips.map(c => c.startBeat + c.durationBeats))
-    : startBeat
+  const maxBeat =
+    clips.length > 0 ? Math.max(...clips.map((c) => c.startBeat + c.durationBeats)) : startBeat
   const duration = beatsToSeconds(maxBeat - startBeat, timeline.bpm)
 
   return { eventIds, duration }
@@ -124,7 +164,7 @@ export const scheduleTimeline = async (
 export const getPlayheadPosition = (
   transportSeconds: number,
   bpm: number,
-  timeSignature: [number, number],
+  timeSignature: [number, number]
 ): TimePosition => {
   const beats = (transportSeconds * bpm) / 60
   return beatsToTimePosition(beats, timeSignature)
@@ -132,7 +172,7 @@ export const getPlayheadPosition = (
 
 export const beatsToTimePosition = (
   beats: number,
-  timeSignature: [number, number],
+  timeSignature: [number, number]
 ): TimePosition => {
   const beatsPerBar = timeSignature[0]
   const bars = Math.floor(beats / beatsPerBar) + 1

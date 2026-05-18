@@ -2,13 +2,20 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   timelineToScheduledClips,
   beatsToSeconds,
+  midiClipToScheduledNotes,
   timePositionToSeconds,
   scheduleTimeline,
   getPlayheadPosition,
   beatsToTimePosition,
 } from './scheduler'
 import type { TimelineState } from '../timeline/types'
-import { createTimePosition, createClip, createTrack, createTimelineState } from '../timeline/types'
+import {
+  createTimePosition,
+  createClip,
+  createMidiClip,
+  createTrack,
+  createTimelineState,
+} from '../timeline/types'
 
 vi.mock('tone', () => {
   const mockTransport = {
@@ -60,7 +67,12 @@ describe('Audio Scheduler', () => {
     })
 
     it('converts clips to scheduled clips with correct beats', () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0))
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
 
       const timeline: TimelineState = {
@@ -76,8 +88,18 @@ describe('Audio Scheduler', () => {
     })
 
     it('calculates beats correctly for different time positions', () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 2, 0), createTimePosition(1, 0, 0))
-      const clip2 = createClip('clip-2', 'Clip 2', createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 2, 0),
+        createTimePosition(1, 0, 0)
+      )
+      const clip2 = createClip(
+        'clip-2',
+        'Clip 2',
+        createTimePosition(2, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1, clip2] }
 
       const timeline: TimelineState = {
@@ -93,8 +115,18 @@ describe('Audio Scheduler', () => {
     })
 
     it('sorts clips by start time', () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(2, 0, 0), createTimePosition(1, 0, 0))
-      const clip2 = createClip('clip-2', 'Clip 2', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0))
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(2, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
+      const clip2 = createClip(
+        'clip-2',
+        'Clip 2',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1, clip2] }
 
       const timeline: TimelineState = {
@@ -108,8 +140,18 @@ describe('Audio Scheduler', () => {
     })
 
     it('handles multiple tracks', () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0))
-      const clip2 = createClip('clip-2', 'Clip 2', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0))
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
+      const clip2 = createClip(
+        'clip-2',
+        'Clip 2',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0)
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
       const track2 = { ...createTrack('track-2', 'Track 2'), clips: [clip2] }
 
@@ -144,6 +186,135 @@ describe('Audio Scheduler', () => {
     })
   })
 
+  describe('midiClipToScheduledNotes', () => {
+    it('schedules MIDI notes relative to clip start and transport audio time', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(2, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [
+          {
+            id: 'note-1',
+            pitch: 60,
+            startBeat: 0,
+            durationBeats: 1,
+            velocity: 0.8,
+          },
+          {
+            id: 'note-2',
+            pitch: 64,
+            startBeat: 2,
+            durationBeats: 0.5,
+            velocity: 0.7,
+          },
+        ]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 10, 120, [4, 4])
+
+      expect(result).toHaveLength(2)
+      expect(result[0]).toEqual(
+        expect.objectContaining({
+          clipId: 'midi-clip',
+          pitch: 60,
+          velocity: 0.8,
+          absoluteBeat: 4,
+          startTime: 12,
+          duration: 0.5,
+        })
+      )
+      expect(result[1]).toEqual(
+        expect.objectContaining({
+          pitch: 64,
+          absoluteBeat: 6,
+          startTime: 13,
+          duration: 0.25,
+        })
+      )
+    })
+
+    it('skips MIDI notes before the current playhead position', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(2, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [
+          {
+            id: 'before',
+            pitch: 60,
+            startBeat: 0,
+            durationBeats: 1,
+            velocity: 0.8,
+          },
+          {
+            id: 'at-playhead',
+            pitch: 62,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 0.8,
+          },
+          {
+            id: 'after',
+            pitch: 64,
+            startBeat: 2,
+            durationBeats: 1,
+            velocity: 0.8,
+          },
+        ]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(2, 1, 0), 20, 60, [4, 4])
+
+      expect(result.map((scheduledNote) => scheduledNote.note.id)).toEqual(['at-playhead', 'after'])
+      expect(result[0].startTime).toBe(20)
+      expect(result[1].startTime).toBe(21)
+    })
+
+    it('returns no notes for audio clips', () => {
+      const clip = createClip(
+        'audio-clip',
+        'Audio',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#99c9ff',
+        'audio-buffer'
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 0, 120, [4, 4])
+
+      expect(result).toEqual([])
+    })
+
+    it('handles non-4/4 time signatures when resolving clip start', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(2, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [
+          {
+            id: 'note-1',
+            pitch: 60,
+            startBeat: 1,
+            durationBeats: 3,
+            velocity: 0.8,
+          },
+        ]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 0, 90, [3, 4])
+
+      expect(result[0].absoluteBeat).toBe(4)
+      expect(result[0].startTime).toBeCloseTo(8 / 3)
+      expect(result[0].duration).toBe(2)
+    })
+  })
+
   describe('timePositionToSeconds', () => {
     it('converts time position to seconds at 60 BPM', () => {
       expect(timePositionToSeconds(createTimePosition(1, 0, 0), 60, [4, 4])).toBe(0)
@@ -160,7 +331,14 @@ describe('Audio Scheduler', () => {
 
   describe('scheduleTimeline', () => {
     it('schedules clips with audioBufferId as notes', async () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0), '#99c9ff', 'audio-1')
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0),
+        '#99c9ff',
+        'audio-1'
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
 
       const timeline: TimelineState = {
@@ -182,7 +360,14 @@ describe('Audio Scheduler', () => {
     })
 
     it('skips clips before start position', async () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0), '#99c9ff', 'audio-1')
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#99c9ff',
+        'audio-1'
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
 
       const timeline: TimelineState = {
@@ -203,7 +388,14 @@ describe('Audio Scheduler', () => {
     })
 
     it('updates BPM if different', async () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(1, 0, 0), '#99c9ff', 'audio-1')
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#99c9ff',
+        'audio-1'
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
 
       const timeline: TimelineState = {
@@ -224,7 +416,14 @@ describe('Audio Scheduler', () => {
     })
 
     it('calculates correct duration based on last clip', async () => {
-      const clip1 = createClip('clip-1', 'Clip 1', createTimePosition(1, 0, 0), createTimePosition(0, 4, 0), '#99c9ff', 'audio-1')
+      const clip1 = createClip(
+        'clip-1',
+        'Clip 1',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0),
+        '#99c9ff',
+        'audio-1'
+      )
       const track1 = { ...createTrack('track-1', 'Track 1'), clips: [clip1] }
 
       const timeline: TimelineState = {
@@ -301,7 +500,12 @@ describe('Audio Scheduler', () => {
     })
 
     it('positions clips accurately from start', () => {
-      const clip = createClip('clip-1', 'Clip', createTimePosition(1, 2, 0), createTimePosition(1, 0, 0))
+      const clip = createClip(
+        'clip-1',
+        'Clip',
+        createTimePosition(1, 2, 0),
+        createTimePosition(1, 0, 0)
+      )
       const timeline: TimelineState = {
         ...createTimelineState(120, [4, 4]),
         tracks: [{ ...createTrack('t1', 'T'), clips: [clip] }],
