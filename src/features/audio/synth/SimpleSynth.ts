@@ -1,7 +1,7 @@
 export type SimpleSynthWaveform = OscillatorType
 
 export interface SimpleSynthOptions {
-  context?: AudioContext
+  context?: BaseAudioContext
   output?: AudioNode
   waveform?: SimpleSynthWaveform
   attackSeconds?: number
@@ -53,7 +53,7 @@ export const normalizeVelocity = (velocity = DEFAULT_MIDI_VELOCITY): number => {
 }
 
 export class SimpleSynth {
-  private readonly context: AudioContext
+  private readonly context: BaseAudioContext
   private readonly output: AudioNode
   private readonly ownsOutput: boolean
   private readonly waveform: SimpleSynthWaveform
@@ -144,7 +144,6 @@ export class SimpleSynth {
       }
     }
   }
-
 
   triggerNote(
     pitch: number,

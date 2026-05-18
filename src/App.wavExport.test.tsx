@@ -7,10 +7,6 @@ import {
   createTrack,
   type TimelineState,
 } from './features/timeline/types'
-import {
-  MIDI_ONLY_WAV_EXPORT_UNSUPPORTED,
-  MIDI_WAV_EXPORT_WARNING,
-} from './features/timeline/wavExportReadiness'
 
 const exportMocks = vi.hoisted(() => ({
   exportWAV: vi.fn(),
@@ -94,7 +90,7 @@ const createExportTimeline = (kind: 'audio' | 'mixed' | 'midi'): TimelineState =
   loopEnd: createTimePosition(5),
 })
 
-describe('App WAV export with MIDI clips', () => {
+describe('App WAV export with MIDI rendering support', () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     exportMocks.exportWAV.mockReset()
@@ -108,33 +104,30 @@ describe('App WAV export with MIDI clips', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export WAV' }))
   }
 
-  it('exports audio-only timelines without a MIDI warning', async () => {
+  it('exports audio-only timelines', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Use Audio Timeline' }))
 
     clickExportWav()
 
     await waitFor(() => expect(exportMocks.exportWAV).toHaveBeenCalledTimes(1))
-    expect(screen.queryByText(MIDI_WAV_EXPORT_WARNING)).not.toBeInTheDocument()
   })
 
-  it('warns that MIDI is omitted for mixed audio and MIDI timelines', async () => {
+  it('exports mixed audio and MIDI timelines', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Use Mixed Timeline' }))
 
     clickExportWav()
 
-    expect(screen.getByText(MIDI_WAV_EXPORT_WARNING)).toBeInTheDocument()
     await waitFor(() => expect(exportMocks.exportWAV).toHaveBeenCalledTimes(1))
   })
 
-  it('blocks MIDI-only WAV export with an unsupported message', () => {
+  it('exports MIDI-only timelines', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Use MIDI Timeline' }))
 
     clickExportWav()
 
-    expect(screen.getByText(MIDI_ONLY_WAV_EXPORT_UNSUPPORTED)).toBeInTheDocument()
-    expect(exportMocks.exportWAV).not.toHaveBeenCalled()
+    await waitFor(() => expect(exportMocks.exportWAV).toHaveBeenCalledTimes(1))
   })
 })

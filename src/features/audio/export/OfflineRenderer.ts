@@ -1,4 +1,7 @@
 import type { TimelineState } from '../../timeline/types'
+import { createTimePosition } from '../../timeline/types'
+import { midiClipToScheduledNotes } from '../scheduler'
+import { SimpleSynth } from '../synth/SimpleSynth'
 import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './types'
 import { audioBufferLoader } from './AudioBufferLoader'
 import { encodeWAV } from './wav-encoder'
@@ -87,17 +90,24 @@ export class OfflineRenderer {
     trackBuffers: Map<string, AudioBuffer>,
     config: RenderConfig
   ): Promise<void> {
-    for (let trackIndex = 0; trackIndex < timeline.tracks.length; trackIndex++) {
-      const track = timeline.tracks[trackIndex]
+    const hasSoloTracks = timeline.tracks.some((track) => track.solo)
+    const activeTracks = timeline.tracks.filter(
+      (track) => !track.muted && (!hasSoloTracks || track.solo)
+    )
 
-      if (track.muted) continue
-
+    for (const track of activeTracks) {
       const trackGain = context.createGain()
       trackGain.gain.value = this.resolveTrackGain(track.volume)
       trackGain.connect(context.destination)
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
+
+        if (clip.type === 'midi') {
+          this.scheduleMidiClip(context, trackGain, clip, timeline, config)
+          continue
+        }
+
         const audioBuffer = clip.audioBufferId ? trackBuffers.get(clip.audioBufferId) : undefined
 
         if (!audioBuffer) continue
@@ -109,6 +119,46 @@ export class OfflineRenderer {
         clipSource.connect(trackGain)
         clipSource.start(startSeconds, 0, durationSeconds)
       }
+    }
+  }
+
+  private scheduleMidiClip(
+    context: OfflineAudioContext,
+    trackGain: GainNode,
+    clip: TimelineState['tracks'][number]['clips'][number],
+    timeline: TimelineState,
+    config: RenderConfig
+  ): void {
+    const scheduledNotes = midiClipToScheduledNotes(
+      clip,
+      createTimePosition(),
+      timeline.bpm,
+      timeline.timeSignature
+    )
+
+    if (scheduledNotes.length === 0) return
+
+    const synth = new SimpleSynth({
+      context,
+      output: trackGain,
+      waveform: 'triangle',
+    })
+
+    for (const scheduledNote of scheduledNotes) {
+      const startSeconds = scheduledNote.transportTimeSeconds - config.startTime
+      const endSeconds = startSeconds + scheduledNote.durationSeconds
+
+      if (endSeconds <= 0 || startSeconds >= config.duration) continue
+
+      const clippedStartSeconds = Math.max(0, startSeconds)
+      const clippedDurationSeconds = scheduledNote.durationSeconds - Math.max(0, -startSeconds)
+
+      synth.triggerNote(
+        scheduledNote.pitch,
+        clippedStartSeconds,
+        Math.max(0, clippedDurationSeconds),
+        scheduledNote.velocity
+      )
     }
   }
 

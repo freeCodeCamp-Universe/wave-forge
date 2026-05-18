@@ -47,30 +47,83 @@ describe('OfflineRenderer', () => {
 
   const wavBlob = new Blob(['wav'], { type: 'audio/wav' })
 
-  const gainNode = {
-    gain: { value: 0 },
-    connect: vi.fn(),
-  }
+  const createdGainNodes: Array<{
+    gain: {
+      value: number
+      cancelScheduledValues: ReturnType<typeof vi.fn>
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  const createdSourceNodes: Array<{
+    buffer: AudioBuffer | null
+    connect: ReturnType<typeof vi.fn>
+    start: ReturnType<typeof vi.fn>
+  }> = []
+  const createdOscillators: Array<{
+    type: OscillatorType
+    frequency: { setValueAtTime: ReturnType<typeof vi.fn> }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+    start: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+    onended: (() => void) | null
+  }> = []
 
-  const sourceNode = {
-    buffer: null as AudioBuffer | null,
-    connect: vi.fn(),
-    start: vi.fn(),
-  }
-
-  const createGainMock = vi.fn(() => gainNode)
-  const createBufferSourceMock = vi.fn(() => sourceNode)
+  const createGainMock = vi.fn(() => {
+    const gainNode = {
+      gain: {
+        value: 0,
+        cancelScheduledValues: vi.fn(),
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdGainNodes.push(gainNode)
+    return gainNode
+  })
+  const createBufferSourceMock = vi.fn(() => {
+    const sourceNode = {
+      buffer: null as AudioBuffer | null,
+      connect: vi.fn(),
+      start: vi.fn(),
+    }
+    createdSourceNodes.push(sourceNode)
+    return sourceNode
+  })
+  const createOscillatorMock = vi.fn(() => {
+    const oscillator = {
+      type: 'sine' as OscillatorType,
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    }
+    createdOscillators.push(oscillator)
+    return oscillator
+  })
   const startRenderingMock = vi.fn(async () => renderedBuffer)
 
   const offlineAudioContextCtor = vi.fn(() => ({
     destination: { id: 'dest' },
+    currentTime: 0,
     createGain: createGainMock,
     createBufferSource: createBufferSourceMock,
+    createOscillator: createOscillatorMock,
     startRendering: startRenderingMock,
   }))
 
   beforeEach(() => {
     vi.clearAllMocks()
+    createdGainNodes.length = 0
+    createdSourceNodes.length = 0
+    createdOscillators.length = 0
 
     Object.defineProperty(globalThis, 'OfflineAudioContext', {
       writable: true,
@@ -213,11 +266,11 @@ describe('OfflineRenderer', () => {
     )
 
     expect(createGainMock).toHaveBeenCalledTimes(1)
-    expect(gainNode.gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
+    expect(createdGainNodes[0].gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
 
     expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
-    expect(sourceNode.buffer).toBe(decodedBuffer)
-    expect(sourceNode.start).toHaveBeenCalledWith(1.5, 0, 0)
+    expect(createdSourceNodes[0].buffer).toBe(decodedBuffer)
+    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 0)
   })
 
   it('preserves timeline volume values that are already linear gain', async () => {
@@ -257,7 +310,7 @@ describe('OfflineRenderer', () => {
       createConfig()
     )
 
-    expect(gainNode.gain.value).toBe(0.5)
+    expect(createdGainNodes[0].gain.value).toBe(0.5)
   })
 
   it('does not schedule clips for muted tracks', async () => {
@@ -296,5 +349,165 @@ describe('OfflineRenderer', () => {
 
     expect(createGainMock).not.toHaveBeenCalled()
     expect(createBufferSourceMock).not.toHaveBeenCalled()
+  })
+
+  it('renders MIDI-only export through SimpleSynth and produces a non-silent buffer', async () => {
+    const renderer = new OfflineRenderer()
+    const nonSilentBuffer = {
+      sampleRate: 44100,
+      numberOfChannels: 2,
+      length: 88200,
+      duration: 2,
+      getChannelData: () => Float32Array.from([0, 0.12, -0.08, 0]),
+    } as unknown as AudioBuffer
+    startRenderingMock.mockImplementationOnce(async () =>
+      createdOscillators.length > 0 ? nonSilentBuffer : renderedBuffer
+    )
+
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'midi-track',
+        name: 'MIDI Track',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'midi-clip',
+            name: 'MIDI Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note-1',
+                pitch: 60,
+                startBeat: 1,
+                durationBeats: 2,
+                velocity: 100,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    const result = await renderer.render(timeline, new Map(), createConfig())
+
+    expect(createOscillatorMock).toHaveBeenCalledTimes(1)
+    expect(createdOscillators[0].frequency.setValueAtTime).toHaveBeenCalledWith(
+      expect.any(Number),
+      0.5
+    )
+    expect(createdOscillators[0].start).toHaveBeenCalledWith(0.5)
+    expect(createdOscillators[0].stop).toHaveBeenCalledWith(expect.closeTo(1.7, 5))
+    expect(
+      Array.from(result.audioBuffer.getChannelData(0)).some((sample) => Math.abs(sample) > 0)
+    ).toBe(true)
+  })
+
+  it('schedules both audio clips and MIDI notes in mixed exports', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'mixed-track',
+        name: 'Mixed Track',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'audio-clip',
+            name: 'Audio Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+          {
+            id: 'midi-clip',
+            name: 'MIDI Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note-1',
+                pitch: 64,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 80,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig()
+    )
+
+    expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
+    expect(createOscillatorMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not render MIDI notes from muted tracks', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'muted-midi-track',
+        name: 'Muted MIDI Track',
+        volume: 1,
+        pan: 0,
+        muted: true,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'midi-clip',
+            name: 'MIDI Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note-1',
+                pitch: 60,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 100,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(timeline, new Map(), createConfig())
+
+    expect(createOscillatorMock).not.toHaveBeenCalled()
   })
 })

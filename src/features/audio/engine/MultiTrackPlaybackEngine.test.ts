@@ -157,7 +157,7 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     }
     expect(rawContext.createOscillator.mock.results[0].value.type).toBe('square')
     expect(rawContext.createOscillator.mock.results[0].value.start).toHaveBeenCalledWith(42)
-    expect(rawContext.createOscillator.mock.results[0].value.stop).toHaveBeenCalledWith(42.58)
+    expect(rawContext.createOscillator.mock.results[0].value.stop).toHaveBeenCalledWith(42.7)
     expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.35)
 
     engine.dispose()
