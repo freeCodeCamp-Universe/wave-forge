@@ -9,6 +9,8 @@ const storageMocks = vi.hoisted(() => ({
   useStorage: vi.fn(),
   saveProject: vi.fn(),
   loadProjectFromFile: vi.fn(),
+  listProjects: vi.fn(),
+  loadSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
   clearError: vi.fn(),
 }))
@@ -17,7 +19,7 @@ vi.mock('./features/ui/hooks/useStorage', () => ({
   useStorage: storageMocks.useStorage,
 }))
 
-const createLoadedProject = (name = 'Loaded Project'): Project => {
+const createLoadedProject = (name = 'Loaded Project', id = 'loaded-id'): Project => {
   const timeline = {
     tracks: [
       {
@@ -43,7 +45,7 @@ const createLoadedProject = (name = 'Loaded Project'): Project => {
   }
 
   return {
-    id: 'loaded-id',
+    id,
     name,
     timeline,
     mixerState: createMixerStateFromTracks(timeline.tracks),
@@ -57,6 +59,8 @@ describe('App file menu open project', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     storageMocks.saveProject.mockReset()
     storageMocks.loadProjectFromFile.mockReset()
+    storageMocks.listProjects.mockReset()
+    storageMocks.loadSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
     storageMocks.clearError.mockReset()
     storageMocks.useStorage.mockReturnValue({
@@ -67,6 +71,8 @@ describe('App file menu open project', () => {
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
+      listProjects: storageMocks.listProjects,
+      loadSavedProject: storageMocks.loadSavedProject,
     })
   })
 
@@ -77,6 +83,11 @@ describe('App file menu open project', () => {
   const clickOpen = () => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Open ⌘O' }))
+  }
+
+  const clickOpenSavedProject = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Saved Project' }))
   }
 
   const makeProjectDirty = () => {
@@ -150,6 +161,8 @@ describe('App file menu open project', () => {
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
+      listProjects: storageMocks.listProjects,
+      loadSavedProject: storageMocks.loadSavedProject,
     })
 
     render(<App />)
@@ -157,5 +170,130 @@ describe('App file menu open project', () => {
     expect(
       screen.getByText('Failed to parse project file. Make sure it is a valid WaveForge JSON file.')
     ).toBeInTheDocument()
+  })
+
+  it('renders saved projects in the project picker', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Session One',
+        updatedAt: Date.UTC(2026, 0, 2, 3, 4),
+        trackCount: 2,
+        clipCount: 3,
+      },
+      {
+        id: 'project-2',
+        name: 'Session Two',
+        updatedAt: Date.UTC(2026, 0, 1, 3, 4),
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    render(<App />)
+
+    clickOpenSavedProject()
+
+    expect(await screen.findByRole('dialog', { name: 'Open saved project' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /Session One/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Session Two/ })).toBeInTheDocument()
+    expect(screen.getByText('2 tracks · 3 clips')).toBeInTheDocument()
+  })
+
+  it('shows an empty state when there are no saved projects', async () => {
+    storageMocks.listProjects.mockResolvedValue([])
+    render(<App />)
+
+    clickOpenSavedProject()
+
+    expect(await screen.findByText('No saved projects yet')).toBeInTheDocument()
+  })
+
+  it('loads a selected saved project and updates the current project metadata', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Saved Session',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValue(
+      createLoadedProject('Saved Session', 'project-1')
+    )
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+
+    await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))
+    expect(await screen.findByText('Saved Session')).toBeInTheDocument()
+    expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
+  })
+
+  it('asks for confirmation before loading a saved project when dirty', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Saved Session',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    render(<App />)
+    makeProjectDirty()
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+
+    expect(screen.getByRole('dialog', { name: 'Open project?' })).toBeInTheDocument()
+    expect(storageMocks.loadSavedProject).not.toHaveBeenCalled()
+  })
+
+  it('cancels saved project replacement and preserves the current dirty project', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Saved Session',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    render(<App />)
+    makeProjectDirty()
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(storageMocks.loadSavedProject).not.toHaveBeenCalled()
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+  })
+
+  it('confirms saved project replacement and loads the selected project', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Saved Session',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValue(
+      createLoadedProject('Saved Session', 'project-1')
+    )
+    render(<App />)
+    makeProjectDirty()
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Project' }))
+
+    await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))
+    expect(await screen.findByText('Saved Session')).toBeInTheDocument()
+    expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
   })
 })

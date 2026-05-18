@@ -258,6 +258,50 @@
   font-size: 0.78rem;
 }
 
+.app-project-picker {
+  max-height: min(520px, calc(100vh - 2rem));
+}
+
+.app-project-picker__list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  max-height: 340px;
+  margin-top: 0.75rem;
+  overflow: auto;
+}
+
+.app-project-picker__item {
+  display: grid;
+  gap: 0.2rem;
+  width: 100%;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--secondary-background);
+  color: var(--secondary-color);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+}
+
+.app-project-picker__item:hover,
+.app-project-picker__item:focus-visible {
+  border-color: var(--accent-blue);
+  color: var(--primary-color);
+  outline: none;
+}
+
+.app-project-picker__name {
+  color: var(--primary-color);
+  font-size: 0.86rem;
+}
+
+.app-project-picker__meta {
+  color: var(--muted-color);
+  font-size: 0.68rem;
+}
+
 .daw-container {
   flex: 1;
   display: flex;

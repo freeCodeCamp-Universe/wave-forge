@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { StorageService } from '../../storage/storage'
-import type { Project } from '../../storage/types'
+import type { Project, ProjectListItem } from '../../storage/types'
 import {
   getProjectJsonFilename,
   normalizeProject,
@@ -24,6 +24,8 @@ interface UseStorageReturn {
   ) => Promise<Project | null>
   downloadProjectJson: (project: Project) => void
   loadProjectFromFile: () => Promise<Project | null>
+  listProjects: () => Promise<ProjectListItem[] | null>
+  loadSavedProject: (projectId: string) => Promise<Project | null>
 }
 
 export const downloadProjectJson = (project: Project): void => {
@@ -162,6 +164,35 @@ export const useStorage = (): UseStorageReturn => {
     })
   }, [])
 
+  const listProjects = useCallback(async (): Promise<ProjectListItem[] | null> => {
+    setError(null)
+    try {
+      const service = await getService()
+      return await service.listProjects()
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to list saved projects'
+      setError(msg)
+      setStatus('error')
+      return null
+    }
+  }, [getService])
+
+  const loadSavedProject = useCallback(
+    async (projectId: string): Promise<Project | null> => {
+      setError(null)
+      try {
+        const service = await getService()
+        return await service.loadProject(projectId)
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to load saved project'
+        setError(msg)
+        setStatus('error')
+        return null
+      }
+    },
+    [getService]
+  )
+
   return {
     status,
     error,
@@ -173,5 +204,7 @@ export const useStorage = (): UseStorageReturn => {
     saveProject,
     downloadProjectJson,
     loadProjectFromFile,
+    listProjects,
+    loadSavedProject,
   }
 }

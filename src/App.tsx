@@ -51,6 +51,7 @@ import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
+import type { Project, ProjectListItem } from './features/storage'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -145,6 +146,12 @@ const createMixerAudioState = (
 const createMixerAudioSignature = (state: ReturnType<typeof createMixerStateFromTracks>): string =>
   JSON.stringify(createMixerAudioState(state))
 
+const formatProjectModifiedDate = (timestamp: number): string =>
+  new Date(timestamp).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -156,6 +163,10 @@ function App() {
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
+  const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
+  const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
+  const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
+  const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
   const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
   const [saveAsName, setSaveAsName] = useState('Untitled Project')
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
@@ -448,7 +459,25 @@ function App() {
     saveProject,
     downloadProjectJson,
     loadProjectFromFile,
+    listProjects,
+    loadSavedProject,
   } = useStorage()
+
+  const applyLoadedProject = useCallback(
+    (loaded: Project, nextProjectId: string | null) => {
+      stop()
+      setProjectId(nextProjectId)
+      setProjectName(loaded.name?.trim() || 'Untitled Project')
+      setLastSavedAt(loaded.updatedAt ?? null)
+      setIsDirty(false)
+      setPlaybackMessage(null)
+      setSelectedTrackId(null)
+      setSelectedClipId(null)
+      setTimeline(loaded.timeline)
+      setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
+    },
+    [stop]
+  )
 
   const handleSave = useCallback(async () => {
     if (!timelineHasPlayableContent(timeline)) {
@@ -517,17 +546,8 @@ function App() {
     const loaded = await loadProjectFromFile()
     if (!loaded) return
 
-    stop()
-    setProjectId(null)
-    setProjectName(loaded.name?.trim() || 'Untitled Project')
-    setLastSavedAt(loaded.updatedAt ?? null)
-    setIsDirty(false)
-    setPlaybackMessage(null)
-    setSelectedTrackId(null)
-    setSelectedClipId(null)
-    setTimeline(loaded.timeline)
-    setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
-  }, [loadProjectFromFile, stop])
+    applyLoadedProject(loaded, null)
+  }, [applyLoadedProject, loadProjectFromFile])
 
   const handleLoad = useCallback(() => {
     if (isDirty) {
@@ -540,12 +560,64 @@ function App() {
 
   const cancelOpenProject = useCallback(() => {
     setIsOpenProjectConfirmOpen(false)
+    setPendingSavedProjectId(null)
   }, [])
 
   const confirmOpenProject = useCallback(() => {
     setIsOpenProjectConfirmOpen(false)
+    if (pendingSavedProjectId) {
+      const projectIdToLoad = pendingSavedProjectId
+      setPendingSavedProjectId(null)
+      void (async () => {
+        const loaded = await loadSavedProject(projectIdToLoad)
+        if (!loaded) return
+        setIsSavedProjectPickerOpen(false)
+        applyLoadedProject(loaded, projectIdToLoad)
+      })()
+      return
+    }
+
     void openProjectFromFile()
-  }, [openProjectFromFile])
+  }, [applyLoadedProject, loadSavedProject, openProjectFromFile, pendingSavedProjectId])
+
+  const handleOpenSavedProjects = useCallback(async () => {
+    setPlaybackMessage(null)
+    setIsSavedProjectPickerOpen(true)
+    setIsSavedProjectListLoading(true)
+    const projects = await listProjects()
+    setSavedProjectItems(projects ?? [])
+    setIsSavedProjectListLoading(false)
+  }, [listProjects])
+
+  const closeSavedProjectPicker = useCallback(() => {
+    setIsSavedProjectPickerOpen(false)
+    setPendingSavedProjectId(null)
+  }, [])
+
+  const loadSavedProjectById = useCallback(
+    async (savedProjectId: string) => {
+      const loaded = await loadSavedProject(savedProjectId)
+      if (!loaded) return
+
+      setIsSavedProjectPickerOpen(false)
+      applyLoadedProject(loaded, savedProjectId)
+    },
+    [applyLoadedProject, loadSavedProject]
+  )
+
+  const handleSavedProjectSelect = useCallback(
+    (savedProjectId: string) => {
+      if (isDirty) {
+        setPendingSavedProjectId(savedProjectId)
+        setIsSavedProjectPickerOpen(false)
+        setIsOpenProjectConfirmOpen(true)
+        return
+      }
+
+      void loadSavedProjectById(savedProjectId)
+    },
+    [isDirty, loadSavedProjectById]
+  )
 
   const {
     status: exportStatus,
@@ -570,6 +642,8 @@ function App() {
     setRecordingError(null)
     setPlaybackMessage(null)
     setIsOpenProjectConfirmOpen(false)
+    setIsSavedProjectPickerOpen(false)
+    setPendingSavedProjectId(null)
     setIsSaveAsOpen(false)
     setSaveAsName('Untitled Project')
     setSaveAsError(null)
@@ -1140,7 +1214,10 @@ function App() {
         onSaveProject={handleSave}
         onSaveAsProject={handleSaveAs}
         onLoadProject={() => {
-          void handleLoad()
+          handleLoad()
+        }}
+        onOpenSavedProjects={() => {
+          void handleOpenSavedProjects()
         }}
         onExportWAV={() => {
           void handleExport()
@@ -1204,6 +1281,54 @@ function App() {
                   onClick={confirmOpenProject}
                 >
                   Open Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isSavedProjectPickerOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-project-picker"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="saved-project-picker-title"
+            >
+              <h2 id="saved-project-picker-title" className="app-confirm-modal__title">
+                Open saved project
+              </h2>
+              {isSavedProjectListLoading ? (
+                <p className="app-confirm-modal__copy">Loading saved projects…</p>
+              ) : savedProjectItems.length === 0 ? (
+                <p className="app-confirm-modal__copy">No saved projects yet</p>
+              ) : (
+                <div className="app-project-picker__list">
+                  {savedProjectItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="app-project-picker__item"
+                      onClick={() => handleSavedProjectSelect(item.id)}
+                    >
+                      <span className="app-project-picker__name">{item.name}</span>
+                      <span className="app-project-picker__meta">
+                        Saved {formatProjectModifiedDate(item.updatedAt)}
+                      </span>
+                      <span className="app-project-picker__meta">
+                        {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
+                        {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={closeSavedProjectPicker}
+                >
+                  Cancel
                 </button>
               </div>
             </div>
