@@ -70,6 +70,15 @@ describe('PianoRoll', () => {
     expect(screen.getByTitle('Double-click to delete')).toBeInTheDocument()
   })
 
+  it('selects a note when clicked', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const note = screen.getByTitle('Double-click to delete')
+    fireEvent.mouseDown(note)
+
+    expect(note).toHaveClass('piano-roll__note--selected')
+  })
+
   it('reports note changes through onUpdateMidiNotes', () => {
     const onUpdateMidiNotes = vi.fn()
     const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
@@ -235,6 +244,130 @@ describe('PianoRoll', () => {
     expect(screen.getByTitle('Double-click to delete')).toHaveStyle({
       left: `${PIANO_ROLL_GUTTER_WIDTH}px`,
     })
+  })
+
+  it('deletes the selected note with Delete', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    const note = screen.getByTitle('Double-click to delete')
+    fireEvent.mouseDown(note)
+    fireEvent.keyDown(document.querySelector('.piano-roll')!, { key: 'Delete' })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([])
+  })
+
+  it('deletes the selected note with Backspace', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    const note = screen.getByTitle('Double-click to delete')
+    fireEvent.mouseDown(note)
+    fireEvent.keyDown(document.querySelector('.piano-roll')!, { key: 'Backspace' })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([])
+  })
+
+  it('does nothing safely when Delete is pressed without a selected note', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.keyDown(document.querySelector('.piano-roll')!, { key: 'Delete' })
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
+  it('does not run note deletion shortcuts from form fields', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.keyDown(screen.getByLabelText('Snap'), { key: 'Backspace' })
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
+  it('clears all notes with Clear Notes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenCalledWith([])
+  })
+
+  it('uses a custom modal before clearing a large number of notes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const manyNotes = Array.from({ length: 9 }, (_, index) => ({
+      id: `note-${index}`,
+      pitch: 60,
+      startBeat: index,
+      durationBeats: 1,
+      velocity: 0.8,
+    }))
+
+    render(
+      <PianoRoll
+        selectedClip={{ ...editableMidiClip, notes: manyNotes }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
+
+    expect(screen.getByRole('dialog', { name: 'Clear all notes?' })).toBeInTheDocument()
+    expect(
+      screen.getByText('This will remove 9 notes from the selected MIDI clip.')
+    ).toBeInTheDocument()
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
+  it('cancels the custom clear notes modal without deleting notes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const manyNotes = Array.from({ length: 9 }, (_, index) => ({
+      id: `note-${index}`,
+      pitch: 60,
+      startBeat: index,
+      durationBeats: 1,
+      velocity: 0.8,
+    }))
+
+    render(
+      <PianoRoll
+        selectedClip={{ ...editableMidiClip, notes: manyNotes }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Clear all notes?' })).not.toBeInTheDocument()
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
+  it('confirms the custom clear notes modal and deletes all notes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const manyNotes = Array.from({ length: 9 }, (_, index) => ({
+      id: `note-${index}`,
+      pitch: 60,
+      startBeat: index,
+      durationBeats: 1,
+      velocity: 0.8,
+    }))
+
+    render(
+      <PianoRoll
+        selectedClip={{ ...editableMidiClip, notes: manyNotes }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
+    const clearButtons = screen.getAllByRole('button', { name: 'Clear Notes' })
+    fireEvent.click(clearButtons[clearButtons.length - 1])
+
+    expect(onUpdateMidiNotes).toHaveBeenCalledWith([])
   })
 
   it('shows empty text outside the editable note grid', () => {

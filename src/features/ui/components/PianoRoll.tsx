@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Clip, MidiNote } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 
@@ -22,6 +22,7 @@ const PITCH_HEIGHT = 20
 const TOTAL_BEATS = 32
 const RESIZE_HANDLE_WIDTH = 8
 export const PIANO_ROLL_GUTTER_WIDTH = 64
+const CLEAR_NOTES_CONFIRM_THRESHOLD = 8
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
@@ -61,8 +62,11 @@ const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value))
 
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
+  const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
+  const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
+  const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
@@ -128,6 +132,8 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       }
 
       updateNotes([...notesRef.current, newNote])
+      setSelectedNoteId(newNote.id)
+      rootRef.current?.focus()
       editStateRef.current = {
         mode: 'draw',
         noteId: newNote.id,
@@ -144,6 +150,8 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const handleNoteMouseDown = useCallback(
     (note: MidiNote, mode: 'move' | 'resize') => (e: React.MouseEvent) => {
       e.stopPropagation()
+      setSelectedNoteId(note.id)
+      rootRef.current?.focus()
       editStateRef.current = {
         mode,
         noteId: note.id,
@@ -203,9 +211,59 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const handleDeleteNote = useCallback(
     (noteId: string) => {
       updateNotes(notesRef.current.filter((note) => note.id !== noteId))
+      setSelectedNoteId((current) => (current === noteId ? null : current))
     },
     [updateNotes]
   )
+
+  const handleClearNotes = useCallback(() => {
+    if (notesRef.current.length === 0) return
+    if (notesRef.current.length > CLEAR_NOTES_CONFIRM_THRESHOLD) {
+      setIsClearConfirmOpen(true)
+      return
+    }
+
+    updateNotes([])
+    setSelectedNoteId(null)
+  }, [updateNotes])
+
+  const confirmClearNotes = useCallback(() => {
+    updateNotes([])
+    setSelectedNoteId(null)
+    setIsClearConfirmOpen(false)
+    rootRef.current?.focus()
+  }, [updateNotes])
+
+  const cancelClearNotes = useCallback(() => {
+    setIsClearConfirmOpen(false)
+    rootRef.current?.focus()
+  }, [])
+
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null
+      const tagName = target?.tagName
+      const isTextEntry =
+        tagName === 'INPUT' ||
+        tagName === 'TEXTAREA' ||
+        tagName === 'SELECT' ||
+        target?.isContentEditable
+      if (isTextEntry || !selectedNoteId) return
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+
+      event.preventDefault()
+      event.stopPropagation()
+      handleDeleteNote(selectedNoteId)
+    },
+    [handleDeleteNote, selectedNoteId]
+  )
+
+  useEffect(() => {
+    if (!selectedNoteId) return
+    if (!notes.some((note) => note.id === selectedNoteId)) {
+      setSelectedNoteId(null)
+    }
+  }, [notes, selectedNoteId])
 
   if (!selectedClip) {
     return (
@@ -230,7 +288,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   }
 
   return (
-    <div className="piano-roll">
+    <div className="piano-roll" ref={rootRef} tabIndex={-1} onKeyDown={handleKeyDown}>
       <div className="piano-roll__header">
         <span className="piano-roll__title">Piano Roll</span>
         <div className="piano-roll__header-controls">
@@ -251,6 +309,14 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="piano-roll__clear-btn"
+            onClick={handleClearNotes}
+            disabled={notes.length === 0}
+          >
+            Clear Notes
+          </button>
           <span className="piano-roll__info">{notes.length} notes</span>
         </div>
       </div>
@@ -308,7 +374,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
             return (
               <div
                 key={note.id}
-                className="piano-roll__note"
+                className={`piano-roll__note${selectedNoteId === note.id ? ' piano-roll__note--selected' : ''}`}
                 style={{
                   left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
                   top: pitchIndex * PITCH_HEIGHT,
@@ -330,6 +396,36 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
           })}
         </div>
       </div>
+
+      {isClearConfirmOpen && (
+        <div className="piano-roll__modal-backdrop" role="presentation">
+          <div
+            className="piano-roll__modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="piano-roll-clear-title"
+          >
+            <h2 id="piano-roll-clear-title" className="piano-roll__modal-title">
+              Clear all notes?
+            </h2>
+            <p className="piano-roll__modal-copy">
+              This will remove {notes.length} notes from the selected MIDI clip.
+            </p>
+            <div className="piano-roll__modal-actions">
+              <button type="button" className="piano-roll__modal-btn" onClick={cancelClearNotes}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="piano-roll__modal-btn piano-roll__modal-btn--danger"
+                onClick={confirmClearNotes}
+              >
+                Clear Notes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
