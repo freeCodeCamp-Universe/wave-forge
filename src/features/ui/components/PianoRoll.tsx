@@ -24,6 +24,9 @@ const RESIZE_HANDLE_WIDTH = 8
 const VELOCITY_LANE_HEIGHT = 92
 const VELOCITY_BAR_WIDTH = 12
 const VELOCITY_BAR_STACK_OFFSET = 5
+const VELOCITY_TOOLTIP_WIDTH = 104
+const VELOCITY_TOOLTIP_HEIGHT = 28
+const VELOCITY_TOOLTIP_OFFSET = 10
 const MIN_MIDI_VELOCITY = 1
 const MAX_MIDI_VELOCITY = 127
 const DEFAULT_MIDI_VELOCITY = 100
@@ -83,6 +86,8 @@ export const getMidiVelocityValue = (velocity?: number): number => {
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
+  const velocityLaneRef = useRef<HTMLDivElement>(null)
+  const velocityTooltipRef = useRef<HTMLDivElement>(null)
   const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
@@ -155,6 +160,49 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     [updateNotes]
   )
 
+  const updateVelocityTooltip = useCallback(
+    (event: React.MouseEvent, velocity: number, isSelected: boolean) => {
+      const lane = velocityLaneRef.current
+      const tooltip = velocityTooltipRef.current
+      if (!lane || !tooltip) return
+
+      const rect = lane.getBoundingClientRect()
+      const tooltipWidth = tooltip.offsetWidth || VELOCITY_TOOLTIP_WIDTH
+      const tooltipHeight = tooltip.offsetHeight || VELOCITY_TOOLTIP_HEIGHT
+      const localX = event.clientX - rect.left
+      const localY = event.clientY - rect.top
+      const x = clamp(
+        localX + VELOCITY_TOOLTIP_OFFSET,
+        4,
+        Math.max(4, rect.width - tooltipWidth - 4)
+      )
+      const y = clamp(
+        localY - tooltipHeight - VELOCITY_TOOLTIP_OFFSET,
+        4,
+        Math.max(4, rect.height - tooltipHeight - 4)
+      )
+
+      tooltip.textContent = `Velocity: ${velocity}`
+      tooltip.style.transform = `translate(${x}px, ${y}px)`
+      tooltip.classList.add('piano-roll__velocity-tooltip--visible')
+      tooltip.classList.toggle('piano-roll__velocity-tooltip--selected', isSelected)
+      tooltip.setAttribute('aria-hidden', 'false')
+    },
+    []
+  )
+
+  const hideVelocityTooltip = useCallback(() => {
+    const tooltip = velocityTooltipRef.current
+    if (!tooltip) return
+
+    tooltip.classList.remove(
+      'piano-roll__velocity-tooltip--visible',
+      'piano-roll__velocity-tooltip--selected'
+    )
+    tooltip.setAttribute('aria-hidden', 'true')
+    tooltip.textContent = ''
+  }, [])
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       const pos = getGridPosition(e)
@@ -208,6 +256,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const handleVelocityMouseDown = useCallback(
     (note: MidiNote) => (e: React.MouseEvent) => {
       e.stopPropagation()
+      const velocity = getMidiVelocityValue(note.velocity)
       setSelectedNoteId(note.id)
       rootRef.current?.focus()
       editStateRef.current = {
@@ -218,10 +267,11 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalStartBeat: note.startBeat,
         originalDurationBeats: note.durationBeats,
         originalPitch: note.pitch,
-        originalVelocity: getMidiVelocityValue(note.velocity),
+        originalVelocity: velocity,
       }
+      updateVelocityTooltip(e, velocity, true)
     },
-    []
+    [updateVelocityTooltip]
   )
 
   const handleMouseMove = useCallback(
@@ -240,12 +290,14 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         const deltaVelocity = Math.round(
           ((editState.startClientY - e.clientY) / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY
         )
+        const velocity = clamp(
+          editState.originalVelocity + deltaVelocity,
+          MIN_MIDI_VELOCITY,
+          MAX_MIDI_VELOCITY
+        )
+        updateVelocityTooltip(e, velocity, true)
         updateNote(editState.noteId, {
-          velocity: clamp(
-            editState.originalVelocity + deltaVelocity,
-            MIN_MIDI_VELOCITY,
-            MAX_MIDI_VELOCITY
-          ),
+          velocity,
         })
         return
       }
@@ -274,12 +326,15 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       )
       updateNote(editState.noteId, { durationBeats: newDuration })
     },
-    [clipDurationBeats, snapIncrement, updateNote]
+    [clipDurationBeats, snapIncrement, updateNote, updateVelocityTooltip]
   )
 
   const handleMouseUp = useCallback(() => {
+    if (editStateRef.current?.mode === 'velocity') {
+      hideVelocityTooltip()
+    }
     editStateRef.current = null
-  }, [])
+  }, [hideVelocityTooltip])
 
   const handleDeleteNote = useCallback(
     (noteId: string) => {
@@ -299,14 +354,16 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
     updateNotes([])
     setSelectedNoteId(null)
-  }, [updateNotes])
+    hideVelocityTooltip()
+  }, [hideVelocityTooltip, updateNotes])
 
   const confirmClearNotes = useCallback(() => {
     updateNotes([])
     setSelectedNoteId(null)
     setIsClearConfirmOpen(false)
+    hideVelocityTooltip()
     rootRef.current?.focus()
-  }, [updateNotes])
+  }, [hideVelocityTooltip, updateNotes])
 
   const cancelClearNotes = useCallback(() => {
     setIsClearConfirmOpen(false)
@@ -483,10 +540,14 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
           <div
             className="piano-roll__velocity-lane"
+            ref={velocityLaneRef}
             style={{ height: VELOCITY_LANE_HEIGHT }}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
-            onMouseLeave={handleMouseUp}
+            onMouseLeave={() => {
+              handleMouseUp()
+              hideVelocityTooltip()
+            }}
           >
             <div className="piano-roll__velocity-gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }}>
               Velocity
@@ -521,14 +582,30 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
                     height,
                   }}
                   onMouseDown={handleVelocityMouseDown(note)}
-                  onMouseEnter={() => setHoveredVelocityNoteId(note.id)}
-                  onMouseLeave={() =>
+                  onMouseEnter={(event) => {
+                    setHoveredVelocityNoteId(note.id)
+                    updateVelocityTooltip(event, velocity, selectedNoteId === note.id)
+                  }}
+                  onMouseMove={(event) => {
+                    if (editStateRef.current?.mode === 'velocity') return
+                    updateVelocityTooltip(event, velocity, selectedNoteId === note.id)
+                  }}
+                  onMouseLeave={() => {
                     setHoveredVelocityNoteId((current) => (current === note.id ? null : current))
-                  }
+                    if (editStateRef.current?.mode !== 'velocity') {
+                      hideVelocityTooltip()
+                    }
+                  }}
                   title={`Velocity ${velocity}`}
                 />
               )
             })}
+            <div
+              ref={velocityTooltipRef}
+              className="piano-roll__velocity-tooltip"
+              role="tooltip"
+              aria-hidden="true"
+            />
           </div>
         </div>
       </div>

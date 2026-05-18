@@ -511,6 +511,26 @@ describe('PianoRoll', () => {
     )
   })
 
+  it('shows the velocity value tooltip when hovering a velocity bar', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.mouseEnter(screen.getByTitle('Velocity 102'), { clientX: 80, clientY: 520 })
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Velocity: 102')
+    expect(screen.getByRole('tooltip')).toHaveAttribute('aria-hidden', 'false')
+  })
+
+  it('hides the velocity value tooltip on mouse leave', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const velocityBar = screen.getByTitle('Velocity 102')
+    fireEvent.mouseEnter(velocityBar, { clientX: 80, clientY: 520 })
+    fireEvent.mouseLeave(velocityBar)
+
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('')
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveAttribute('aria-hidden', 'true')
+  })
+
   it('selects the note when selecting its velocity bar', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
@@ -544,6 +564,31 @@ describe('PianoRoll', () => {
         velocity: 92,
       }),
     ])
+  })
+
+  it('updates the velocity value tooltip while dragging a velocity bar', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ ...editableMidiClip.notes![0], velocity: 64 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const velocityBar = screen.getByTitle('Velocity 64')
+    fireEvent.mouseDown(velocityBar, { clientX: 80, clientY: 100 })
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Velocity: 64')
+    expect(screen.getByRole('tooltip')).toHaveClass('piano-roll__velocity-tooltip--selected')
+
+    fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+      clientX: 80,
+      clientY: 80,
+    })
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Velocity: 92')
   })
 
   it('updates only the dragged note when velocity bars share a start beat', () => {

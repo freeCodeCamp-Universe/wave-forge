@@ -2310,6 +2310,38 @@ button.mixer-slot {
   z-index: 4;
 }
 
+.piano-roll__velocity-tooltip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 6;
+  max-width: 7rem;
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--border-color, #3b3b4f);
+  background: var(--primary-background, #0a0a23);
+  color: var(--primary-color, #f5f6f7);
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 0.08s ease,
+    border-color 0.08s ease,
+    background 0.08s ease;
+}
+
+.piano-roll__velocity-tooltip--visible {
+  opacity: 1;
+}
+
+.piano-roll__velocity-tooltip--selected {
+  border-color: var(--primary-color, #f5f6f7);
+  background: var(--tertiary-background, #2a2a40);
+  box-shadow: 0 0 0 1px rgba(241, 190, 50, 0.45);
+}
+
 .piano-roll__modal-backdrop {
   position: absolute;
   inset: 0;
