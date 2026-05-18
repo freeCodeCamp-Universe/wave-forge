@@ -20,6 +20,7 @@ import {
   EMPTY_PLAYBACK_MESSAGE,
   timelineHasPlayableContent,
 } from './features/timeline/playbackEligibility'
+import { getWavExportReadiness } from './features/timeline/wavExportReadiness'
 import {
   TopBar,
   AppHeader,
@@ -730,6 +731,15 @@ function App() {
   }, [resetProjectState])
 
   const handleExport = useCallback(async () => {
+    const wavReadiness = getWavExportReadiness(timeline)
+
+    if (!wavReadiness.canExport && wavReadiness.message) {
+      setPlaybackMessage(wavReadiness.message)
+      return
+    }
+
+    setPlaybackMessage(wavReadiness.message)
+
     // Collect blob:// audio buffers referenced by clips in the timeline
     const blobMap = new Map<string, Blob>()
     const audioBufferIds = new Set<string>()
