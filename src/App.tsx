@@ -155,6 +155,7 @@ function App() {
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
+  const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
   const [saveAsName, setSaveAsName] = useState('Untitled Project')
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
@@ -512,24 +513,39 @@ function App() {
     setPlaybackMessage(null)
   }, [downloadProjectJson, mixerState, saveAsName, saveProject, shouldDownloadSaveAsJson, timeline])
 
-  const handleLoad = useCallback(async () => {
+  const openProjectFromFile = useCallback(async () => {
     const loaded = await loadProjectFromFile()
     if (!loaded) return
-    const hasContent = timeline.tracks.length > 0
-    if (hasContent) {
-      const confirmed = window.confirm(
-        'Loading a project will replace the current project. Any unsaved changes will be lost. Continue?'
-      )
-      if (!confirmed) return
-    }
-    // New project ID so subsequent saves don't collide with the old one
-    setProjectId(crypto.randomUUID())
-    setProjectName(loaded.name || 'Untitled Project')
+
+    stop()
+    setProjectId(null)
+    setProjectName(loaded.name?.trim() || 'Untitled Project')
     setLastSavedAt(loaded.updatedAt ?? null)
     setIsDirty(false)
+    setPlaybackMessage(null)
+    setSelectedTrackId(null)
+    setSelectedClipId(null)
     setTimeline(loaded.timeline)
     setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
-  }, [loadProjectFromFile, timeline.tracks.length])
+  }, [loadProjectFromFile, stop])
+
+  const handleLoad = useCallback(() => {
+    if (isDirty) {
+      setIsOpenProjectConfirmOpen(true)
+      return
+    }
+
+    void openProjectFromFile()
+  }, [isDirty, openProjectFromFile])
+
+  const cancelOpenProject = useCallback(() => {
+    setIsOpenProjectConfirmOpen(false)
+  }, [])
+
+  const confirmOpenProject = useCallback(() => {
+    setIsOpenProjectConfirmOpen(false)
+    void openProjectFromFile()
+  }, [openProjectFromFile])
 
   const {
     status: exportStatus,
@@ -553,6 +569,7 @@ function App() {
     setRecordingTargetTrackIds([])
     setRecordingError(null)
     setPlaybackMessage(null)
+    setIsOpenProjectConfirmOpen(false)
     setIsSaveAsOpen(false)
     setSaveAsName('Untitled Project')
     setSaveAsError(null)
@@ -1154,6 +1171,39 @@ function App() {
                   onClick={confirmNewProject}
                 >
                   New Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isOpenProjectConfirmOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="open-project-confirm-title"
+            >
+              <h2 id="open-project-confirm-title" className="app-confirm-modal__title">
+                Open project?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                You have unsaved changes. Opening another project will discard them.
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelOpenProject}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={confirmOpenProject}
+                >
+                  Open Project
                 </button>
               </div>
             </div>

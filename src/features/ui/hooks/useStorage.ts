@@ -37,6 +37,34 @@ export const downloadProjectJson = (project: Project): void => {
   URL.revokeObjectURL(url)
 }
 
+const isProjectFileShape = (value: unknown): value is Project =>
+  value !== null &&
+  typeof value === 'object' &&
+  'timeline' in value &&
+  typeof (value as Project).timeline === 'object' &&
+  (value as Project).timeline !== null &&
+  Array.isArray((value as Project).timeline.tracks)
+
+export const parseProjectJson = (contents: string): Project => {
+  let parsed: unknown
+
+  try {
+    parsed = JSON.parse(contents)
+  } catch {
+    throw new Error('Failed to parse project file. Make sure it is a valid WaveForge JSON file.')
+  }
+
+  if (!isProjectFileShape(parsed)) {
+    throw new Error('Invalid project file: missing timeline data.')
+  }
+
+  try {
+    return normalizeProject(parsed)
+  } catch {
+    throw new Error('Invalid project file: project data could not be normalized.')
+  }
+}
+
 export const useStorage = (): UseStorageReturn => {
   const serviceRef = useRef<StorageService | null>(null)
   const [status, setStatus] = useState<StorageStatus>('idle')
@@ -91,7 +119,7 @@ export const useStorage = (): UseStorageReturn => {
     return new Promise((resolve) => {
       const input = document.createElement('input')
       input.type = 'file'
-      input.accept = '.json'
+      input.accept = '.json,.waveforge.json'
 
       input.onchange = () => {
         const file = input.files?.[0]
@@ -104,21 +132,10 @@ export const useStorage = (): UseStorageReturn => {
 
         reader.onload = (e) => {
           try {
-            const parsed: unknown = JSON.parse(e.target?.result as string)
-            if (
-              parsed !== null &&
-              typeof parsed === 'object' &&
-              'timeline' in parsed &&
-              typeof (parsed as Project).timeline === 'object'
-            ) {
-              resolve(normalizeProject(parsed as Project))
-            } else {
-              setError('Invalid project file: missing timeline data.')
-              setStatus('error')
-              resolve(null)
-            }
-          } catch {
-            setError('Failed to parse project file. Make sure it is a valid WaveForge JSON file.')
+            resolve(parseProjectJson(e.target?.result as string))
+          } catch (err) {
+            const msg = err instanceof Error ? err.message : 'Failed to load project file.'
+            setError(msg)
             setStatus('error')
             resolve(null)
           }
@@ -132,6 +149,14 @@ export const useStorage = (): UseStorageReturn => {
 
         reader.readAsText(file)
       }
+
+      input.addEventListener(
+        'cancel',
+        () => {
+          resolve(null)
+        },
+        { once: true }
+      )
 
       input.click()
     })
