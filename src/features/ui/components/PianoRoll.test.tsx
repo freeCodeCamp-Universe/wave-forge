@@ -1,7 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import PianoRoll, { PIANO_ROLL_GUTTER_WIDTH, quantizeBeat, snapBeat } from './PianoRoll'
-import type { Clip } from '../../timeline/types'
+import PianoRoll, {
+  getMidiVelocityValue,
+  PIANO_ROLL_GUTTER_WIDTH,
+  quantizeBeat,
+  snapBeat,
+} from './PianoRoll'
+import type { Clip, MidiNote } from '../../timeline/types'
 
 const midiClip: Clip = {
   id: 'clip-midi',
@@ -51,6 +56,10 @@ describe('PianoRoll', () => {
     expect(quantizeBeat(-0.5, 0.25)).toBe(0)
   })
 
+  it('defaults missing velocity to 100', () => {
+    expect(getMidiVelocityValue(undefined)).toBe(100)
+  })
+
   it('asks the user to select a MIDI clip when no clip is selected', () => {
     render(<PianoRoll selectedClip={null} onUpdateMidiNotes={vi.fn()} />)
 
@@ -77,6 +86,16 @@ describe('PianoRoll', () => {
     fireEvent.mouseDown(note)
 
     expect(note).toHaveClass('piano-roll__note--selected')
+  })
+
+  it('highlights the selected note velocity bar', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+
+    expect(document.querySelector('.piano-roll__velocity-bar')).toHaveClass(
+      'piano-roll__velocity-bar--selected'
+    )
   })
 
   it('reports note changes through onUpdateMidiNotes', () => {
@@ -116,7 +135,7 @@ describe('PianoRoll', () => {
           pitch: 83,
           startBeat: 1,
           durationBeats: 1,
-          velocity: 0.8,
+          velocity: 100,
         }),
       ])
     } finally {
@@ -231,6 +250,7 @@ describe('PianoRoll', () => {
         expect.objectContaining({
           startBeat: 0.25,
           durationBeats: 0.25,
+          velocity: 100,
         }),
       ])
     } finally {
@@ -381,6 +401,219 @@ describe('PianoRoll', () => {
     expect(document.querySelector('.piano-roll__grid')).not.toContainElement(
       screen.getByText('No notes yet. Click in the grid to add one.')
     )
+  })
+
+  it('renders velocity bars with missing velocity defaulting to 100', () => {
+    const noteWithoutVelocity = {
+      id: 'note-no-velocity',
+      pitch: 60,
+      startBeat: 0,
+      durationBeats: 1,
+    } as MidiNote
+
+    render(
+      <PianoRoll
+        selectedClip={{ ...editableMidiClip, notes: [noteWithoutVelocity] }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTitle('Velocity 100')).toBeInTheDocument()
+  })
+
+  it('renders long note velocity bars as fixed-width note-on markers', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ ...editableMidiClip.notes![0], durationBeats: 8, velocity: 64 }],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTitle('Double-click to delete')).toHaveStyle({ width: '480px' })
+    expect(screen.getByTitle('Velocity 64')).toHaveStyle({ width: '12px' })
+  })
+
+  it('renders velocity bars for different start beats at separate positions', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 8, velocity: 64 },
+            { id: 'note-2', pitch: 64, startBeat: 2, durationBeats: 8, velocity: 80 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTitle('Velocity 64')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH}px`,
+    })
+    expect(screen.getByTitle('Velocity 80')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH + 120}px`,
+    })
+  })
+
+  it('offsets velocity bars that start on the same beat', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 4, velocity: 64 },
+            { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 4, velocity: 80 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTitle('Velocity 64')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH + 60}px`,
+    })
+    expect(screen.getByTitle('Velocity 80')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH + 65}px`,
+    })
+  })
+
+  it('renders the selected velocity bar above unselected bars', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 4, velocity: 64 },
+            { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 4, velocity: 80 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Velocity 64'), { clientY: 100 })
+
+    const velocityBars = document.querySelectorAll('.piano-roll__velocity-bar')
+    expect(velocityBars[velocityBars.length - 1]).toHaveClass('piano-roll__velocity-bar--selected')
+    expect(velocityBars[velocityBars.length - 1]).toHaveAttribute('title', 'Velocity 64')
+  })
+
+  it('highlights the matching note when hovering a velocity bar', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.mouseEnter(screen.getByTitle('Velocity 102'))
+
+    expect(screen.getByTitle('Double-click to delete')).toHaveClass(
+      'piano-roll__note--velocity-hovered'
+    )
+  })
+
+  it('selects the note when selecting its velocity bar', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Velocity 102'), { clientY: 100 })
+
+    expect(screen.getByTitle('Double-click to delete')).toHaveClass('piano-roll__note--selected')
+    expect(screen.getByTitle('Velocity 102')).toHaveClass('piano-roll__velocity-bar--selected')
+  })
+
+  it('updates note velocity by dragging a velocity bar', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ ...editableMidiClip.notes![0], velocity: 64 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const velocityBar = screen.getByTitle('Velocity 64')
+    fireEvent.mouseDown(velocityBar, { clientY: 100 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+      clientY: 80,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        velocity: 92,
+      }),
+    ])
+  })
+
+  it('updates only the dragged note when velocity bars share a start beat', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 8, velocity: 40 },
+            { id: 'note-2', pitch: 64, startBeat: 0, durationBeats: 8, velocity: 64 },
+          ],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Velocity 64'), { clientY: 100 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+      clientY: 80,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        velocity: 40,
+      }),
+      expect.objectContaining({
+        id: 'note-2',
+        velocity: 92,
+      }),
+    ])
+  })
+
+  it('clamps velocity changes between 1 and 127', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ ...editableMidiClip.notes![0], velocity: 100 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const velocityBar = screen.getByTitle('Velocity 100')
+    fireEvent.mouseDown(velocityBar, { clientY: 100 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+      clientY: -200,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        velocity: 127,
+      }),
+    ])
+
+    fireEvent.mouseDown(velocityBar, { clientY: 100 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+      clientY: 400,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        velocity: 1,
+      }),
+    ])
   })
 
   it('moves existing notes horizontally and vertically on the grid', () => {

@@ -21,6 +21,12 @@ const BEAT_WIDTH = 60
 const PITCH_HEIGHT = 20
 const TOTAL_BEATS = 32
 const RESIZE_HANDLE_WIDTH = 8
+const VELOCITY_LANE_HEIGHT = 92
+const VELOCITY_BAR_WIDTH = 12
+const VELOCITY_BAR_STACK_OFFSET = 5
+const MIN_MIDI_VELOCITY = 1
+const MAX_MIDI_VELOCITY = 127
+const DEFAULT_MIDI_VELOCITY = 100
 export const PIANO_ROLL_GUTTER_WIDTH = 64
 const CLEAR_NOTES_CONFIRM_THRESHOLD = 8
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
@@ -46,7 +52,7 @@ export const snapBeat = (value: number, snapIncrement: number): number => {
 export const quantizeBeat = (value: number, snapIncrement: number): number =>
   Math.max(0, snapBeat(value, snapIncrement))
 
-type EditMode = 'draw' | 'move' | 'resize'
+type EditMode = 'draw' | 'move' | 'resize' | 'velocity'
 
 interface NoteEditState {
   mode: EditMode
@@ -56,16 +62,30 @@ interface NoteEditState {
   originalStartBeat: number
   originalDurationBeats: number
   originalPitch: number
+  originalVelocity: number
 }
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value))
+
+export const getMidiVelocityValue = (velocity?: number): number => {
+  if (!Number.isFinite(velocity)) {
+    return DEFAULT_MIDI_VELOCITY
+  }
+
+  if (velocity !== undefined && velocity > 0 && velocity <= 1) {
+    return clamp(Math.round(velocity * MAX_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+  }
+
+  return clamp(Math.round(velocity ?? DEFAULT_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+}
 
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
+  const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
@@ -75,6 +95,24 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
   const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
+  const velocityLaneNotes = notes
+    .map((note, index) => ({
+      note,
+      index,
+      stackIndex: notes
+        .slice(0, index)
+        .filter((candidate) => candidate.startBeat === note.startBeat).length,
+    }))
+    .sort((a, b) => {
+      const aIsHovered = a.note.id === hoveredVelocityNoteId
+      const bIsHovered = b.note.id === hoveredVelocityNoteId
+      const aIsSelected = a.note.id === selectedNoteId
+      const bIsSelected = b.note.id === selectedNoteId
+
+      if (aIsSelected !== bIsSelected) return aIsSelected ? 1 : -1
+      if (aIsHovered !== bIsHovered) return aIsHovered ? 1 : -1
+      return a.index - b.index
+    })
 
   const updateNotes = useCallback(
     (nextNotes: MidiNote[]) => {
@@ -128,7 +166,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         pitch: pos.pitch,
         startBeat,
         durationBeats: snapIncrement,
-        velocity: 0.8,
+        velocity: DEFAULT_MIDI_VELOCITY,
       }
 
       updateNotes([...notesRef.current, newNote])
@@ -142,6 +180,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalStartBeat: newNote.startBeat,
         originalDurationBeats: newNote.durationBeats,
         originalPitch: newNote.pitch,
+        originalVelocity: getMidiVelocityValue(newNote.velocity),
       }
     },
     [clipDurationBeats, snapIncrement, updateNotes]
@@ -160,6 +199,26 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalStartBeat: note.startBeat,
         originalDurationBeats: note.durationBeats,
         originalPitch: note.pitch,
+        originalVelocity: getMidiVelocityValue(note.velocity),
+      }
+    },
+    []
+  )
+
+  const handleVelocityMouseDown = useCallback(
+    (note: MidiNote) => (e: React.MouseEvent) => {
+      e.stopPropagation()
+      setSelectedNoteId(note.id)
+      rootRef.current?.focus()
+      editStateRef.current = {
+        mode: 'velocity',
+        noteId: note.id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        originalStartBeat: note.startBeat,
+        originalDurationBeats: note.durationBeats,
+        originalPitch: note.pitch,
+        originalVelocity: getMidiVelocityValue(note.velocity),
       }
     },
     []
@@ -176,6 +235,20 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
       const deltaBeats = snapBeat((e.clientX - editState.startClientX) / BEAT_WIDTH, snapIncrement)
       const deltaPitches = Math.round((editState.startClientY - e.clientY) / PITCH_HEIGHT)
+
+      if (editState.mode === 'velocity') {
+        const deltaVelocity = Math.round(
+          ((editState.startClientY - e.clientY) / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY
+        )
+        updateNote(editState.noteId, {
+          velocity: clamp(
+            editState.originalVelocity + deltaVelocity,
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        })
+        return
+      }
 
       if (editState.mode === 'move') {
         const maxStartBeat = Math.max(0, clipDurationBeats - editState.originalDurationBeats)
@@ -212,6 +285,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     (noteId: string) => {
       updateNotes(notesRef.current.filter((note) => note.id !== noteId))
       setSelectedNoteId((current) => (current === noteId ? null : current))
+      setHoveredVelocityNoteId((current) => (current === noteId ? null : current))
     },
     [updateNotes]
   )
@@ -264,6 +338,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       setSelectedNoteId(null)
     }
   }, [notes, selectedNoteId])
+
+  useEffect(() => {
+    if (!hoveredVelocityNoteId) return
+    if (!notes.some((note) => note.id === hoveredVelocityNoteId)) {
+      setHoveredVelocityNoteId(null)
+    }
+  }, [hoveredVelocityNoteId, notes])
 
   if (!selectedClip) {
     return (
@@ -327,73 +408,128 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
       <div className="piano-roll__container" ref={containerRef}>
         <div
-          className="piano-roll__grid"
+          className="piano-roll__content"
           style={{ width: PIANO_ROLL_GUTTER_WIDTH + TOTAL_BEATS * BEAT_WIDTH }}
-          onMouseDown={handleMouseDown}
-          onMouseMove={handleMouseMove}
-          onMouseUp={handleMouseUp}
-          onMouseLeave={handleMouseUp}
         >
-          <div className="piano-roll__gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }} />
-          {Array.from({ length: PITCH_COUNT }, (_, i) => {
-            const pitch = MIN_PITCH + (PITCH_COUNT - 1 - i)
-            const isBlack = PITCH_NAMES[pitch % 12].includes('#')
-            return (
-              <div
-                key={pitch}
-                className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}`}
-                style={{ top: i * PITCH_HEIGHT, height: PITCH_HEIGHT }}
-              >
-                <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>
-              </div>
-            )
-          })}
+          <div
+            className="piano-roll__grid"
+            style={{ height: PITCH_COUNT * PITCH_HEIGHT }}
+            onMouseDown={handleMouseDown}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+          >
+            <div className="piano-roll__gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }} />
+            {Array.from({ length: PITCH_COUNT }, (_, i) => {
+              const pitch = MIN_PITCH + (PITCH_COUNT - 1 - i)
+              const isBlack = PITCH_NAMES[pitch % 12].includes('#')
+              return (
+                <div
+                  key={pitch}
+                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}`}
+                  style={{ top: i * PITCH_HEIGHT, height: PITCH_HEIGHT }}
+                >
+                  <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>
+                </div>
+              )
+            })}
+
+            <div
+              className="piano-roll__start-line"
+              style={{ left: PIANO_ROLL_GUTTER_WIDTH }}
+              aria-hidden="true"
+            />
+
+            {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
+              const beat = i * snapIncrement
+              const isBar = beat % 4 === 0
+              const isWholeBeat = beat % 1 === 0
+              return (
+                <div
+                  key={`beat-${beat}`}
+                  className={`piano-roll__beat-line${beat === 0 ? ' piano-roll__beat-line--start' : ''}${isBar ? ' piano-roll__beat-line--bar' : ''}${!isWholeBeat ? ' piano-roll__beat-line--subdivision' : ''}`}
+                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
+                />
+              )
+            })}
+
+            {notes.map((note) => {
+              const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
+              if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
+              return (
+                <div
+                  key={note.id}
+                  className={`piano-roll__note${selectedNoteId === note.id ? ' piano-roll__note--selected' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  style={{
+                    left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
+                    top: pitchIndex * PITCH_HEIGHT,
+                    width: note.durationBeats * BEAT_WIDTH,
+                    height: PITCH_HEIGHT,
+                  }}
+                  onMouseDown={handleNoteMouseDown(note, 'move')}
+                  onDoubleClick={() => handleDeleteNote(note.id)}
+                  title="Double-click to delete"
+                >
+                  <div
+                    className="piano-roll__note-resize"
+                    style={{ width: RESIZE_HANDLE_WIDTH }}
+                    onMouseDown={handleNoteMouseDown(note, 'resize')}
+                    aria-hidden="true"
+                  />
+                </div>
+              )
+            })}
+          </div>
 
           <div
-            className="piano-roll__start-line"
-            style={{ left: PIANO_ROLL_GUTTER_WIDTH }}
-            aria-hidden="true"
-          />
-
-          {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
-            const beat = i * snapIncrement
-            const isBar = beat % 4 === 0
-            const isWholeBeat = beat % 1 === 0
-            return (
-              <div
-                key={`beat-${beat}`}
-                className={`piano-roll__beat-line${beat === 0 ? ' piano-roll__beat-line--start' : ''}${isBar ? ' piano-roll__beat-line--bar' : ''}${!isWholeBeat ? ' piano-roll__beat-line--subdivision' : ''}`}
-                style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
-              />
-            )
-          })}
-
-          {notes.map((note) => {
-            const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
-            if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
-            return (
-              <div
-                key={note.id}
-                className={`piano-roll__note${selectedNoteId === note.id ? ' piano-roll__note--selected' : ''}`}
-                style={{
-                  left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
-                  top: pitchIndex * PITCH_HEIGHT,
-                  width: note.durationBeats * BEAT_WIDTH,
-                  height: PITCH_HEIGHT,
-                }}
-                onMouseDown={handleNoteMouseDown(note, 'move')}
-                onDoubleClick={() => handleDeleteNote(note.id)}
-                title="Double-click to delete"
-              >
+            className="piano-roll__velocity-lane"
+            style={{ height: VELOCITY_LANE_HEIGHT }}
+            onMouseMove={handleMouseMove}
+            onMouseUp={handleMouseUp}
+            onMouseLeave={handleMouseUp}
+          >
+            <div className="piano-roll__velocity-gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }}>
+              Velocity
+            </div>
+            {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
+              const beat = i * snapIncrement
+              const isBar = beat % 4 === 0
+              const isWholeBeat = beat % 1 === 0
+              return (
                 <div
-                  className="piano-roll__note-resize"
-                  style={{ width: RESIZE_HANDLE_WIDTH }}
-                  onMouseDown={handleNoteMouseDown(note, 'resize')}
-                  aria-hidden="true"
+                  key={`velocity-beat-${beat}`}
+                  className={`piano-roll__velocity-line${isBar ? ' piano-roll__velocity-line--bar' : ''}${!isWholeBeat ? ' piano-roll__velocity-line--subdivision' : ''}`}
+                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
                 />
-              </div>
-            )
-          })}
+              )
+            })}
+            {velocityLaneNotes.map(({ note, stackIndex }) => {
+              const velocity = getMidiVelocityValue(note.velocity)
+              const height = (velocity / MAX_MIDI_VELOCITY) * (VELOCITY_LANE_HEIGHT - 18)
+              const isSelected = selectedNoteId === note.id
+              const isHovered = hoveredVelocityNoteId === note.id
+              return (
+                <div
+                  key={`velocity-${note.id}`}
+                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}`}
+                  style={{
+                    left:
+                      PIANO_ROLL_GUTTER_WIDTH +
+                      note.startBeat * BEAT_WIDTH +
+                      stackIndex * VELOCITY_BAR_STACK_OFFSET,
+                    width: VELOCITY_BAR_WIDTH,
+                    height,
+                  }}
+                  onMouseDown={handleVelocityMouseDown(note)}
+                  onMouseEnter={() => setHoveredVelocityNoteId(note.id)}
+                  onMouseLeave={() =>
+                    setHoveredVelocityNoteId((current) => (current === note.id ? null : current))
+                  }
+                  title={`Velocity ${velocity}`}
+                />
+              )
+            })}
+          </div>
         </div>
       </div>
 

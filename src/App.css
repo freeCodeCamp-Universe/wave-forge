@@ -2133,8 +2133,11 @@ button.mixer-slot {
 
 .piano-roll__grid {
   position: relative;
-  min-height: 100%;
   background: var(--primary-background, #0a0a23);
+}
+
+.piano-roll__content {
+  min-height: 100%;
 }
 
 .piano-roll__gutter {
@@ -2220,6 +2223,12 @@ button.mixer-slot {
   background: rgba(153, 201, 255, 0.8);
 }
 
+.piano-roll__note--velocity-hovered {
+  background: rgba(153, 201, 255, 0.85);
+  border-color: var(--accent-blue, #99c9ff);
+  box-shadow: inset 0 0 0 1px var(--primary-background, #0a0a23);
+}
+
 .piano-roll__note--selected {
   border-color: var(--primary-color, #f5f6f7);
   box-shadow:
@@ -2235,6 +2244,70 @@ button.mixer-slot {
   cursor: ew-resize;
   background: rgba(10, 10, 35, 0.24);
   border-left: 1px solid rgba(255, 255, 255, 0.28);
+}
+
+.piano-roll__velocity-lane {
+  position: relative;
+  border-top: 1px solid var(--border-color, #3b3b4f);
+  background: var(--secondary-background, #1b1b32);
+}
+
+.piano-roll__velocity-gutter {
+  position: sticky;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 4;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  border-right: 2px solid var(--border-color, #3b3b4f);
+  background: var(--secondary-background, #1b1b32);
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.piano-roll__velocity-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(59, 59, 79, 0.35);
+}
+
+.piano-roll__velocity-line--subdivision {
+  background: rgba(59, 59, 79, 0.2);
+}
+
+.piano-roll__velocity-line--bar {
+  background: rgba(153, 201, 255, 0.4);
+}
+
+.piano-roll__velocity-bar {
+  position: absolute;
+  bottom: 8px;
+  min-height: 2px;
+  background: var(--accent-blue, #99c9ff);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  cursor: ns-resize;
+  z-index: 1;
+}
+
+.piano-roll__velocity-bar:hover,
+.piano-roll__velocity-bar--hovered {
+  border-color: var(--primary-color, #f5f6f7);
+  box-shadow: 0 0 0 1px rgba(153, 201, 255, 0.55);
+  z-index: 3;
+}
+
+.piano-roll__velocity-bar--selected {
+  background: var(--primary-color, #f1be32);
+  border-color: var(--primary-color, #f5f6f7);
+  z-index: 4;
 }
 
 .piano-roll__modal-backdrop {
