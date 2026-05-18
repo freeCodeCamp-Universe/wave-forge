@@ -11,6 +11,132 @@ import type { MixerState } from '../../mixer/types'
 
 export type StorageStatus = 'idle' | 'saving' | 'error'
 
+const JSON_AUDIO_ASSET_WARNING =
+  'Recorded audio assets are stored in this browser and are not included in project JSON exports.'
+
+const isObjectUrl = (value: string | undefined): value is string =>
+  typeof value === 'string' && value.startsWith('blob:')
+
+const getClipAudioAssetId = (
+  clip: TimelineState['tracks'][number]['clips'][number]
+): string | null =>
+  clip.audioAssetId ??
+  (clip.audioBufferId && !isObjectUrl(clip.audioBufferId) ? clip.audioBufferId : null)
+
+const createPersistentTimeline = (timeline: TimelineState): TimelineState => ({
+  ...timeline,
+  tracks: timeline.tracks.map((track) => ({
+    ...track,
+    clips: track.clips.map((clip) => {
+      const audioAssetId = getClipAudioAssetId(clip) ?? clip.id
+
+      if ((clip.type ?? 'audio') !== 'audio' || !clip.audioBufferId) {
+        return clip
+      }
+
+      return {
+        ...clip,
+        audioAssetId,
+        audioBufferId: audioAssetId,
+        audioMissing: undefined,
+      }
+    }),
+  })),
+})
+
+const persistTimelineAudioAssets = async (
+  service: StorageService,
+  projectId: string,
+  timeline: TimelineState,
+  createdAt: number
+): Promise<void> => {
+  const savedAssetIds = new Set<string>()
+
+  for (const track of timeline.tracks) {
+    for (const clip of track.clips) {
+      if ((clip.type ?? 'audio') !== 'audio' || !isObjectUrl(clip.audioBufferId)) continue
+
+      const audioAssetId = getClipAudioAssetId(clip) ?? clip.id
+      if (savedAssetIds.has(audioAssetId)) continue
+
+      const response = await fetch(clip.audioBufferId)
+      const blob = await response.blob()
+      await service.saveAudioBuffer({
+        id: audioAssetId,
+        projectId,
+        blob,
+        duration: 0,
+        sampleRate: 0,
+        createdAt,
+      })
+      savedAssetIds.add(audioAssetId)
+    }
+  }
+}
+
+export const restoreProjectAudioAssets = async (
+  service: Pick<StorageService, 'loadProjectAudioBuffers'>,
+  project: Project
+): Promise<Project> => {
+  const records = await service.loadProjectAudioBuffers(project.id)
+  const recordsById = new Map(records.map((record) => [record.id, record]))
+
+  return {
+    ...project,
+    timeline: {
+      ...project.timeline,
+      tracks: project.timeline.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((clip) => {
+          if ((clip.type ?? 'audio') !== 'audio') return clip
+
+          const audioAssetId = getClipAudioAssetId(clip)
+          if (!audioAssetId) return clip
+
+          const record = recordsById.get(audioAssetId)
+          if (!record) {
+            return {
+              ...clip,
+              audioAssetId,
+              audioBufferId: undefined,
+              audioMissing: true,
+            }
+          }
+
+          return {
+            ...clip,
+            audioAssetId,
+            audioBufferId: URL.createObjectURL(record.blob),
+            audioMissing: false,
+          }
+        }),
+      })),
+    },
+  }
+}
+
+export const markMissingAudioAssetReferences = (project: Project): Project => ({
+  ...project,
+  timeline: {
+    ...project.timeline,
+    tracks: project.timeline.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.map((clip) => {
+        const audioAssetId = getClipAudioAssetId(clip)
+
+        if ((clip.type ?? 'audio') !== 'audio' || !audioAssetId) return clip
+
+        return {
+          ...clip,
+          audioAssetId,
+          audioBufferId: undefined,
+          audioMissing: true,
+        }
+      }),
+    })),
+  },
+})
+
 interface UseStorageReturn {
   status: StorageStatus
   error: string | null
@@ -28,8 +154,17 @@ interface UseStorageReturn {
   loadSavedProject: (projectId: string) => Promise<Project | null>
 }
 
+const createJsonExportProject = (project: Project): Project =>
+  normalizeProject({
+    ...project,
+    timeline: createPersistentTimeline(project.timeline),
+  })
+
 export const downloadProjectJson = (project: Project): void => {
-  const json = serializeProjectToJson(project)
+  const json = serializeProjectToJson(createJsonExportProject(project), {
+    audioAssetsIncluded: false,
+    audioAssetWarning: JSON_AUDIO_ASSET_WARNING,
+  })
   const blob = new Blob([json], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const anchor = document.createElement('a')
@@ -61,7 +196,7 @@ export const parseProjectJson = (contents: string): Project => {
   }
 
   try {
-    return normalizeProject(parsed)
+    return markMissingAudioAssetReferences(normalizeProject(parsed))
   } catch {
     throw new Error('Invalid project file: project data could not be normalized.')
   }
@@ -97,11 +232,12 @@ export const useStorage = (): UseStorageReturn => {
         const project: Project = normalizeProject({
           id: projectId,
           name,
-          timeline,
+          timeline: createPersistentTimeline(timeline),
           mixerState,
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         })
+        await persistTimelineAudioAssets(service, projectId, timeline, now)
         await service.saveProject(project)
 
         setLastSaved(now)
@@ -182,7 +318,8 @@ export const useStorage = (): UseStorageReturn => {
       setError(null)
       try {
         const service = await getService()
-        return await service.loadProject(projectId)
+        const project = await service.loadProject(projectId)
+        return project ? await restoreProjectAudioAssets(service, project) : null
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Failed to load saved project'
         setError(msg)

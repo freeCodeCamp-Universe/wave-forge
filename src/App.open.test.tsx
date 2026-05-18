@@ -54,6 +54,23 @@ const createLoadedProject = (name = 'Loaded Project', id = 'loaded-id'): Project
   }
 }
 
+const createProjectWithMissingAudio = (): Project => {
+  const project = createLoadedProject('Missing Audio Project', 'missing-audio')
+  project.timeline.tracks[0].clips = [
+    {
+      id: 'clip-1',
+      name: 'Missing Recording',
+      type: 'audio',
+      startTime: { bars: 1, beats: 0, sixteenths: 0 },
+      duration: { bars: 1, beats: 1, sixteenths: 0 },
+      color: '#ffadad',
+      audioAssetId: 'asset-missing',
+      audioMissing: true,
+    },
+  ]
+  return project
+}
+
 describe('App file menu open project', () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
@@ -229,6 +246,29 @@ describe('App file menu open project', () => {
     await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))
     expect(await screen.findByText('Saved Session')).toBeInTheDocument()
     expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
+  })
+
+  it('shows a clear warning when loaded audio assets are missing', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'missing-audio',
+        name: 'Missing Audio Project',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 1,
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValue(createProjectWithMissingAudio())
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Missing Audio Project/ }))
+
+    expect(
+      await screen.findByText(
+        '1 recorded audio asset is missing. Affected clips will stay visible but cannot play.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('asks for confirmation before loading a saved project when dirty', async () => {

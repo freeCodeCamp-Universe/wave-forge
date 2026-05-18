@@ -36,6 +36,8 @@ export interface Clip {
   color: string
   type?: 'audio' | 'midi'
   audioBufferId?: string
+  audioAssetId?: string
+  audioMissing?: boolean
   waveformData?: number[]
   isRecordingPreview?: boolean
   notes?: MidiNote[]

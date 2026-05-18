@@ -104,7 +104,15 @@ export const createProjectListItem = (project: Project): ProjectListItem => ({
   clipCount: project.timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0),
 })
 
-export const serializeProjectToJson = (project: Project): string => JSON.stringify(project, null, 2)
+export interface ProjectJsonExportMetadata {
+  audioAssetsIncluded: boolean
+  audioAssetWarning?: string
+}
+
+export const serializeProjectToJson = (
+  project: Project,
+  exportMetadata?: ProjectJsonExportMetadata
+): string => JSON.stringify(exportMetadata ? { ...project, exportMetadata } : project, null, 2)
 
 export const getProjectJsonFilename = (name: string): string => {
   const safeName =

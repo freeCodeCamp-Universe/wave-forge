@@ -112,6 +112,13 @@ const initialTimeline: TimelineState = {
 }
 
 const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to the project first.'
+const JSON_AUDIO_ASSET_MESSAGE =
+  'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
+
+const timelineHasRecordedAudioAssets = (timeline: TimelineState): boolean =>
+  timeline.tracks.some((track) =>
+    track.clips.some((clip) => clip.audioAssetId || clip.audioBufferId?.startsWith('blob:'))
+  )
 
 const linearGainToDb = (gain: number): number => {
   if (gain <= 0) {
@@ -344,14 +351,17 @@ function App() {
     setIsDirty(true)
   }, [])
 
-  const handleProjectNameChange = useCallback((nextName: string) => {
-    const safeName = nextName.trim() || 'Untitled Project'
-    if (projectName === safeName) return
+  const handleProjectNameChange = useCallback(
+    (nextName: string) => {
+      const safeName = nextName.trim() || 'Untitled Project'
+      if (projectName === safeName) return
 
-    recordUndoSnapshot()
-    setProjectName(safeName)
-    setIsDirty(true)
-  }, [projectName, recordUndoSnapshot])
+      recordUndoSnapshot()
+      setProjectName(safeName)
+      setIsDirty(true)
+    },
+    [projectName, recordUndoSnapshot]
+  )
 
   useEffect(() => {
     setMixerState((current) => reconcileMixerStateWithTracks(timeline.tracks, current))
@@ -613,6 +623,11 @@ function App() {
 
   const applyLoadedProject = useCallback(
     (loaded: Project, nextProjectId: string | null) => {
+      const missingAudioCount = loaded.timeline.tracks.reduce(
+        (count, track) => count + track.clips.filter((clip) => clip.audioMissing).length,
+        0
+      )
+
       stop()
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
@@ -620,7 +635,11 @@ function App() {
       setProjectName(loaded.name?.trim() || 'Untitled Project')
       setLastSavedAt(loaded.updatedAt ?? null)
       setIsDirty(false)
-      setPlaybackMessage(null)
+      setPlaybackMessage(
+        missingAudioCount > 0
+          ? `${missingAudioCount} recorded audio ${missingAudioCount === 1 ? 'asset is' : 'assets are'} missing. Affected clips will stay visible but cannot play.`
+          : null
+      )
       setSelectedTrackId(null)
       setSelectedClipId(null)
       setTimeline(loaded.timeline)
@@ -679,7 +698,13 @@ function App() {
 
     if (!saved) return
 
+    const shouldShowJsonAudioWarning =
+      shouldDownloadSaveAsJson && timelineHasRecordedAudioAssets(timeline)
+
     if (shouldDownloadSaveAsJson) {
+      if (shouldShowJsonAudioWarning) {
+        setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
+      }
       downloadProjectJson(saved)
     }
 
@@ -689,10 +714,16 @@ function App() {
     setIsDirty(false)
     setIsSaveAsOpen(false)
     setSaveAsError(null)
-    setPlaybackMessage(null)
+    if (!shouldShowJsonAudioWarning) {
+      setPlaybackMessage(null)
+    }
   }, [downloadProjectJson, mixerState, saveAsName, saveProject, shouldDownloadSaveAsJson, timeline])
 
   const handleExportProjectFile = useCallback(() => {
+    if (timelineHasRecordedAudioAssets(timeline)) {
+      setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
+    }
+
     const now = Date.now()
     const timestamp = lastSavedAt ?? now
     const exportProject = normalizeProject({
@@ -940,6 +971,7 @@ function App() {
       blobSize: session.audioBlob.size,
       waveformSamples: waveformData.length,
     })
+    const audioAssetId = crypto.randomUUID()
     const audioBufferId = URL.createObjectURL(session.audioBlob)
     const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
     const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
@@ -958,15 +990,18 @@ function App() {
               ...t,
               clips: [
                 ...clipsWithoutPreview,
-                createClip(
-                  crypto.randomUUID(),
-                  'Recording',
-                  startPos,
-                  durationPos,
-                  '#ffadad',
-                  audioBufferId,
-                  waveformData
-                ),
+                {
+                  ...createClip(
+                    crypto.randomUUID(),
+                    'Recording',
+                    startPos,
+                    durationPos,
+                    '#ffadad',
+                    audioBufferId,
+                    waveformData
+                  ),
+                  audioAssetId,
+                },
               ],
             }
           : { ...t, clips: clipsWithoutPreview }
@@ -1211,8 +1246,8 @@ function App() {
         ? selectedTrack
         : selectedTrack
           ? null
-          : timeline.tracks.find((track) => track.isArmed && track.type === 'midi') ??
-            timeline.tracks.find((track) => track.type === 'midi')
+          : (timeline.tracks.find((track) => track.isArmed && track.type === 'midi') ??
+            timeline.tracks.find((track) => track.type === 'midi'))
 
     if (!targetTrack) {
       setPlaybackMessage(
@@ -1326,7 +1361,13 @@ function App() {
     }))
     setSelectedTrackId(fallbackTrackId)
     setSelectedClipId(null)
-  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks, timeline.tracks.length])
+  }, [
+    markProjectDirty,
+    recordUndoSnapshot,
+    selectedTrackId,
+    timeline.tracks,
+    timeline.tracks.length,
+  ])
 
   const confirmDeleteTrack = useCallback(() => {
     if (!pendingDeleteTrackId || timeline.tracks.length <= 1) {

@@ -1,7 +1,76 @@
-import { describe, expect, it } from 'vitest'
-import { parseProjectJson } from './useStorage'
+import { act, renderHook } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { StorageService } from '../../storage/storage'
+import { createMixerStateFromTracks } from '../../mixer'
+import type { Project } from '../../storage/types'
+import type { TimelineState } from '../../timeline/types'
+import {
+  markMissingAudioAssetReferences,
+  parseProjectJson,
+  restoreProjectAudioAssets,
+  useStorage,
+  downloadProjectJson,
+} from './useStorage'
+
+const createAudioTimeline = (audioBufferId = 'blob:recording-1'): TimelineState => ({
+  tracks: [
+    {
+      id: 'track-1',
+      name: 'Track 1',
+      type: 'audio',
+      volume: 1,
+      pan: 0,
+      muted: false,
+      solo: false,
+      isArmed: false,
+      clips: [
+        {
+          id: 'clip-1',
+          name: 'Recording',
+          type: 'audio',
+          startTime: { bars: 1, beats: 0, sixteenths: 0 },
+          duration: { bars: 1, beats: 1, sixteenths: 0 },
+          color: '#ffadad',
+          audioBufferId,
+          audioAssetId: 'asset-1',
+        },
+      ],
+      eqLow: 0,
+      eqMid: 0,
+      eqHigh: 0,
+    },
+  ],
+  bpm: 120,
+  timeSignature: [4, 4],
+  currentTime: { bars: 1, beats: 0, sixteenths: 0 },
+  loopEnabled: false,
+  loopStart: { bars: 1, beats: 0, sixteenths: 0 },
+  loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
+})
+
+const createProject = (timeline = createAudioTimeline('asset-1')): Project => ({
+  id: 'project-1',
+  name: 'Recorded Project',
+  timeline,
+  mixerState: createMixerStateFromTracks(timeline.tracks),
+  createdAt: 1,
+  updatedAt: 2,
+})
+
+const readBlobText = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsText(blob)
+  })
 
 describe('parseProjectJson', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
   it('throws a clear error for invalid JSON', () => {
     expect(() => parseProjectJson('{')).toThrow(
       'Failed to parse project file. Make sure it is a valid WaveForge JSON file.'
@@ -12,5 +81,161 @@ describe('parseProjectJson', () => {
     expect(() => parseProjectJson(JSON.stringify({ name: 'No Timeline' }))).toThrow(
       'Invalid project file: missing timeline data.'
     )
+  })
+
+  it('marks JSON audio asset references as missing because JSON does not include blobs', () => {
+    const parsed = parseProjectJson(JSON.stringify(createProject()))
+    const clip = parsed.timeline.tracks[0].clips[0]
+
+    expect(clip.audioAssetId).toBe('asset-1')
+    expect(clip.audioBufferId).toBeUndefined()
+    expect(clip.audioMissing).toBe(true)
+  })
+})
+
+describe('audio asset persistence helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('restores saved audio buffers as playable object URLs after reload', async () => {
+    const blob = new Blob(['recorded audio'], { type: 'audio/webm' })
+    const createObjectURL = vi.fn(() => 'blob:restored-recording')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+
+    const restored = await restoreProjectAudioAssets(
+      {
+        loadProjectAudioBuffers: vi.fn().mockResolvedValue([
+          {
+            id: 'asset-1',
+            projectId: 'project-1',
+            blob,
+            duration: 0,
+            sampleRate: 0,
+            createdAt: 1,
+          },
+        ]),
+      },
+      createProject()
+    )
+
+    const clip = restored.timeline.tracks[0].clips[0]
+    expect(createObjectURL).toHaveBeenCalledWith(blob)
+    expect(clip.audioBufferId).toBe('blob:restored-recording')
+    expect(clip.audioAssetId).toBe('asset-1')
+    expect(clip.audioMissing).toBe(false)
+  })
+
+  it('marks clips clearly when an IndexedDB audio buffer is missing', async () => {
+    const restored = await restoreProjectAudioAssets(
+      {
+        loadProjectAudioBuffers: vi.fn().mockResolvedValue([]),
+      },
+      createProject()
+    )
+
+    const clip = restored.timeline.tracks[0].clips[0]
+    expect(clip.audioBufferId).toBeUndefined()
+    expect(clip.audioAssetId).toBe('asset-1')
+    expect(clip.audioMissing).toBe(true)
+  })
+
+  it('marks imported projects with audio references as missing', () => {
+    const marked = markMissingAudioAssetReferences(createProject())
+    const clip = marked.timeline.tracks[0].clips[0]
+
+    expect(clip.audioBufferId).toBeUndefined()
+    expect(clip.audioMissing).toBe(true)
+  })
+})
+
+describe('useStorage audio assets', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it('persists recorded audio blobs and saves stable audio asset ids', async () => {
+    const blob = new Blob(['recorded audio'], { type: 'audio/webm' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        blob: vi.fn().mockResolvedValue(blob),
+      })
+    )
+    vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    const saveAudioBuffer = vi
+      .spyOn(StorageService.prototype, 'saveAudioBuffer')
+      .mockResolvedValue(undefined)
+    const saveProject = vi
+      .spyOn(StorageService.prototype, 'saveProject')
+      .mockResolvedValue(undefined)
+
+    const { result } = renderHook(() => useStorage())
+
+    await act(async () => {
+      await result.current.saveProject(
+        'project-1',
+        'Recorded Project',
+        createAudioTimeline(),
+        createMixerStateFromTracks(createAudioTimeline().tracks)
+      )
+    })
+
+    expect(saveAudioBuffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'asset-1',
+        projectId: 'project-1',
+        blob,
+      })
+    )
+    expect(saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timeline: expect.objectContaining({
+          tracks: [
+            expect.objectContaining({
+              clips: [
+                expect.objectContaining({
+                  audioAssetId: 'asset-1',
+                  audioBufferId: 'asset-1',
+                }),
+              ],
+            }),
+          ],
+        }),
+      })
+    )
+  })
+
+  it('exports JSON with explicit metadata that audio assets are excluded', async () => {
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const createObjectURL = vi.fn(() => 'blob:json-export')
+    const revokeObjectURL = vi.fn()
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    })
+
+    downloadProjectJson(createProject(createAudioTimeline()))
+
+    const blob = (createObjectURL.mock.calls as unknown as [[Blob]])[0][0]
+    const exported = JSON.parse(await readBlobText(blob))
+
+    expect(click).toHaveBeenCalledTimes(1)
+    expect(exported.exportMetadata).toEqual({
+      audioAssetsIncluded: false,
+      audioAssetWarning:
+        'Recorded audio assets are stored in this browser and are not included in project JSON exports.',
+    })
+    expect(exported.timeline.tracks[0].clips[0].audioBufferId).toBe('asset-1')
   })
 })

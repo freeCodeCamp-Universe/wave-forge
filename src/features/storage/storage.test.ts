@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
 import {
   StorageService,
   StorageError,
@@ -353,6 +353,47 @@ describe('StorageService', () => {
 
     it('throws when not initialized for load', async () => {
       await expect(service.loadProject('test-id')).rejects.toThrow(StorageError)
+    })
+  })
+
+  describe('deleteProject', () => {
+    it('deletes associated audio buffers through the projectId index', async () => {
+      const deleteProjectRequest: Partial<IDBRequest> = {}
+      const getAllKeysRequest: Partial<IDBRequest> = {}
+      const projectDelete = vi.fn(() => deleteProjectRequest)
+      const audioDelete = vi.fn()
+      const getAllKeys = vi.fn(() => getAllKeysRequest)
+      const transaction = {
+        objectStore: vi.fn((storeName: string) => {
+          if (storeName === STORES.PROJECTS) {
+            return { delete: projectDelete }
+          }
+          return {
+            index: vi.fn(() => ({ getAllKeys })),
+            delete: audioDelete,
+          }
+        }),
+        oncomplete: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        error: null,
+      }
+
+      ;(service as unknown as { db: IDBDatabase }).db = {
+        transaction: vi.fn(() => transaction),
+        close: vi.fn(),
+      } as unknown as IDBDatabase
+
+      const deletion = service.deleteProject('project-1')
+
+      Object.assign(getAllKeysRequest, { result: ['audio-1', 'audio-2'] })
+      getAllKeysRequest.onsuccess?.call(getAllKeysRequest as IDBRequest, {} as Event)
+      transaction.oncomplete?.()
+
+      await deletion
+
+      expect(getAllKeys).toHaveBeenCalledWith('project-1')
+      expect(audioDelete).toHaveBeenCalledWith('audio-1')
+      expect(audioDelete).toHaveBeenCalledWith('audio-2')
     })
   })
 
