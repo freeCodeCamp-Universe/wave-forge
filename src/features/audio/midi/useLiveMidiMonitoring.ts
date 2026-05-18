@@ -16,6 +16,7 @@ export interface LiveMidiMonitoringOptions {
   timeline: TimelineState
   isInitialized?: boolean
   synthFactory?: (track: Track) => LiveMidiSynth | null
+  onMidiNoteMessage?: (message: LiveMidiNoteMessage) => void
   onActiveNotesChange?: (activeNotes: number[]) => void
 }
 
@@ -29,6 +30,8 @@ interface MidiNoteMessage {
   velocity: number
 }
 
+export type LiveMidiNoteMessage = MidiNoteMessage
+
 const getAudibleArmedMidiTrack = (timeline: TimelineState): Track | null => {
   const armedMidiTrack = timeline.tracks.find((track) => track.type === 'midi' && track.isArmed)
   if (!armedMidiTrack) return null
@@ -39,6 +42,21 @@ const getAudibleArmedMidiTrack = (timeline: TimelineState): Track | null => {
   }
 
   return armedMidiTrack
+}
+
+const getTrackMonitoringSignature = (track: Track | null): string => {
+  if (!track) return 'none'
+
+  return [
+    track.id,
+    track.type,
+    track.isArmed,
+    track.muted,
+    track.solo,
+    track.volume,
+    track.instrument?.waveform ?? 'triangle',
+    track.instrument?.volume ?? 0.8,
+  ].join(':')
 }
 
 const parseMidiNoteMessage = (data: ArrayLike<number>): MidiNoteMessage | null => {
@@ -103,16 +121,23 @@ export const useLiveMidiMonitoring = ({
   timeline,
   isInitialized = true,
   synthFactory = createSimpleSynthForTrack,
+  onMidiNoteMessage,
   onActiveNotesChange,
 }: LiveMidiMonitoringOptions): LiveMidiMonitoringState => {
   const [activeMidiNotes, setActiveMidiNotes] = useState<number[]>([])
   const synthRef = useRef<LiveMidiSynth | null>(null)
+  const onMidiNoteMessageRef = useRef(onMidiNoteMessage)
 
   const selectedInput = useMemo(
     () => availableMidiInputs.find((input) => input.id === selectedMidiInputId)?.input ?? null,
     [availableMidiInputs, selectedMidiInputId]
   )
   const armedMidiTrack = useMemo(() => getAudibleArmedMidiTrack(timeline), [timeline])
+  const armedMidiTrackSignature = getTrackMonitoringSignature(armedMidiTrack)
+
+  useEffect(() => {
+    onMidiNoteMessageRef.current = onMidiNoteMessage
+  }, [onMidiNoteMessage])
 
   useEffect(() => {
     onActiveNotesChange?.(activeMidiNotes)
@@ -142,6 +167,7 @@ export const useLiveMidiMonitoring = ({
 
       if (message.type === 'note-on') {
         synth.noteOn(message.pitch, undefined, message.velocity)
+        onMidiNoteMessageRef.current?.(message)
         setActiveMidiNotes((current) =>
           current.includes(message.pitch) ? current : [...current, message.pitch]
         )
@@ -149,6 +175,7 @@ export const useLiveMidiMonitoring = ({
       }
 
       synth.noteOff(message.pitch)
+      onMidiNoteMessageRef.current?.(message)
       setActiveMidiNotes((current) => current.filter((pitch) => pitch !== message.pitch))
     }
 
@@ -162,7 +189,7 @@ export const useLiveMidiMonitoring = ({
         synthRef.current = null
       }
     }
-  }, [armedMidiTrack, isInitialized, selectedInput, synthFactory])
+  }, [armedMidiTrackSignature, isInitialized, selectedInput, synthFactory])
 
   return { activeMidiNotes }
 }

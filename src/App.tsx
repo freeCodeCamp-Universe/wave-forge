@@ -52,7 +52,16 @@ import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
-import { useLiveMidiMonitoring, useMidiDevices } from './features/audio/midi'
+import {
+  beginMidiRecordingSession,
+  finalizeMidiRecordingSession,
+  recordMidiNoteOff,
+  recordMidiNoteOn,
+  useLiveMidiMonitoring,
+  useMidiDevices,
+  type LiveMidiNoteMessage,
+  type MidiRecordingSession,
+} from './features/audio/midi'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
@@ -247,12 +256,6 @@ function App() {
     message: midiMessage,
     selectMidiInput,
   } = useMidiDevices()
-  const { activeMidiNotes } = useLiveMidiMonitoring({
-    availableMidiInputs,
-    selectedMidiInputId,
-    timeline,
-    isInitialized: true,
-  })
   const mixerAudioSignature = useMemo(() => createMixerAudioSignature(mixerState), [mixerState])
   const mixerAudioState = useMemo(
     () => createMixerAudioState(mixerState),
@@ -475,7 +478,10 @@ function App() {
   } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
   const [recordingTargetTrackIds, setRecordingTargetTrackIds] = useState<string[]>([])
+  const [isMidiRecording, setIsMidiRecording] = useState(false)
   const recordStartSecondsRef = useRef(0)
+  const midiRecordStartTimestampRef = useRef(0)
+  const midiRecordingSessionRef = useRef<MidiRecordingSession | null>(null)
   const recordingPreviewClipIdsRef = useRef<string[]>([])
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
@@ -483,11 +489,19 @@ function App() {
   const previousRecordingStateRef = useRef(recordingState)
 
   const resolveRecordingTargetTrackIds = useCallback((): string[] => {
-    const armedTrackIds = timeline.tracks
+    const armedAudioTrackIds = timeline.tracks
       .filter((track) => track.isArmed && track.type !== 'midi')
       .map((track) => track.id)
-    return armedTrackIds
-  }, [timeline.tracks])
+    const selectedArmedMidiTrack = timeline.tracks.find(
+      (track) => track.id === selectedTrackId && track.type === 'midi' && track.isArmed
+    )
+    const armedMidiTrack =
+      selectedArmedMidiTrack ??
+      timeline.tracks.find((track) => track.isArmed && track.type === 'midi') ??
+      null
+
+    return armedMidiTrack ? [...armedAudioTrackIds, armedMidiTrack.id] : armedAudioTrackIds
+  }, [selectedTrackId, timeline.tracks])
 
   const getRecordingTargetLabel = useCallback(
     (trackIds: string[]): string => {
@@ -511,6 +525,8 @@ function App() {
     () => getRecordingTargetLabel(armedRecordingTargetTrackIds),
     [armedRecordingTargetTrackIds, getRecordingTargetLabel]
   )
+  const effectiveRecordingState = isMidiRecording ? 'recording' : recordingState
+  const effectiveIsRecording = isRecording || isMidiRecording
   const selectedClip = useMemo<Clip | null>(() => {
     if (!selectedClipId) return null
 
@@ -543,13 +559,13 @@ function App() {
     [getRecordingTargetLabel, recordingTargetTrackIds]
   )
   const recordingDestinationLabel = useMemo(() => {
-    if (recordingState === 'countdown') {
+    if (effectiveRecordingState === 'countdown') {
       return recordingTargetLabel
         ? `Recording to: ${recordingTargetLabel}`
         : 'No track armed for recording.'
     }
 
-    if (recordingState === 'recording' || recordingState === 'stopping') {
+    if (effectiveRecordingState === 'recording' || effectiveRecordingState === 'stopping') {
       return recordingTargetLabel
         ? `Recording to: ${recordingTargetLabel}`
         : 'No track armed for recording.'
@@ -558,7 +574,7 @@ function App() {
     return armedRecordingTargetLabel
       ? `Ready to record: ${armedRecordingTargetLabel}`
       : 'No track armed. Click R on a track to arm it.'
-  }, [armedRecordingTargetLabel, recordingState, recordingTargetLabel])
+  }, [armedRecordingTargetLabel, effectiveRecordingState, recordingTargetLabel])
 
   useEffect(() => {
     currentTimeRef.current = currentTime
@@ -569,6 +585,72 @@ function App() {
   useEffect(() => {
     recordingDurationRef.current = recordingDuration
   }, [recordingDuration])
+
+  const beginMidiRecording = useCallback(
+    (trackId: string): boolean => {
+      recordStartSecondsRef.current = currentTimeRef.current
+      midiRecordStartTimestampRef.current = performance.now()
+      const result = beginMidiRecordingSession(
+        timeline,
+        trackId,
+        recordStartSecondsRef.current,
+        bpmRef.current
+      )
+      if (!result) {
+        return false
+      }
+
+      midiRecordingSessionRef.current = result.session
+      setTimeline(result.timeline)
+      setSelectedClipId(result.session.clipId)
+      setIsMidiRecording(true)
+      markProjectDirty()
+      return true
+    },
+    [markProjectDirty, timeline]
+  )
+
+  const finalizeMidiRecording = useCallback((): boolean => {
+    const session = midiRecordingSessionRef.current
+    if (!session) {
+      setIsMidiRecording(false)
+      return false
+    }
+
+    const elapsedSeconds = Math.max(0, (performance.now() - midiRecordStartTimestampRef.current) / 1000)
+    setTimeline((prev) => {
+      const result = finalizeMidiRecordingSession(prev, session, elapsedSeconds, bpmRef.current)
+      midiRecordingSessionRef.current = null
+      return result.timeline
+    })
+    setIsMidiRecording(false)
+    markProjectDirty()
+    return true
+  }, [markProjectDirty])
+
+  const handleLiveMidiNoteMessage = useCallback((message: LiveMidiNoteMessage) => {
+    const session = midiRecordingSessionRef.current
+    if (!session || !isMidiRecording) return
+
+    const elapsedSeconds = Math.max(0, (performance.now() - midiRecordStartTimestampRef.current) / 1000)
+    setTimeline((prev) => {
+      const result =
+        message.type === 'note-on'
+          ? recordMidiNoteOn(prev, session, message.pitch, message.velocity, elapsedSeconds, bpmRef.current)
+          : recordMidiNoteOff(prev, session, message.pitch, elapsedSeconds, bpmRef.current)
+
+      midiRecordingSessionRef.current = result.session
+      return result.timeline
+    })
+  }, [isMidiRecording])
+
+  const { activeMidiNotes } = useLiveMidiMonitoring({
+    availableMidiInputs,
+    selectedMidiInputId,
+    timeline,
+    isInitialized: true,
+    onMidiNoteMessage: handleLiveMidiNoteMessage,
+  })
 
   const removeRecordingPreviewClips = useCallback(() => {
     const previewClipIds = recordingPreviewClipIdsRef.current
@@ -589,10 +671,22 @@ function App() {
       recordStartSecondsRef.current = currentTimeRef.current
       const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
       const previewDuration = secondsToTimePosition(0.05, bpmRef.current)
-      const previewTargets = recordingTargetTrackIds.map((trackId) => ({
-        trackId,
-        clipId: crypto.randomUUID(),
-      }))
+      const midiRecordingTrackId =
+        recordingTargetTrackIds.find((trackId) =>
+          timeline.tracks.some((track) => track.id === trackId && track.type === 'midi')
+        ) ?? null
+      if (midiRecordingTrackId) {
+        beginMidiRecording(midiRecordingTrackId)
+      }
+
+      const previewTargets = recordingTargetTrackIds
+        .filter((trackId) =>
+          timeline.tracks.some((track) => track.id === trackId && track.type !== 'midi')
+        )
+        .map((trackId) => ({
+          trackId,
+          clipId: crypto.randomUUID(),
+        }))
       recordingPreviewClipIdsRef.current = previewTargets.map((target) => target.clipId)
 
       setTimeline((prev) => {
@@ -639,7 +733,7 @@ function App() {
     }
 
     previousRecordingStateRef.current = recordingState
-  }, [recordingState, recordingTargetTrackIds, removeRecordingPreviewClips])
+  }, [beginMidiRecording, recordingState, recordingTargetTrackIds, removeRecordingPreviewClips, timeline.tracks])
 
   useEffect(() => {
     if (recordingState !== 'recording') return
@@ -885,6 +979,7 @@ function App() {
     setSelectedTrackId(null)
     setSelectedClipId(null)
     setRecordingTargetTrackIds([])
+    setIsMidiRecording(false)
     setRecordingError(null)
     setPlaybackMessage(null)
     setIsOpenProjectConfirmOpen(false)
@@ -903,6 +998,8 @@ function App() {
     historyRef.current = { past: [], future: [] }
     refreshHistoryState()
     recordingPreviewClipIdsRef.current = []
+    midiRecordingSessionRef.current = null
+    midiRecordStartTimestampRef.current = 0
     recordStartSecondsRef.current = 0
   }, [cancelRecording, refreshHistoryState, removeRecordingPreviewClips, resetExport, stop])
 
@@ -1035,6 +1132,7 @@ function App() {
   }, [exportWAV, projectName, timeline])
 
   const finishRecording = useCallback(async () => {
+    finalizeMidiRecording()
     const session = await stopRecording()
     if (!session?.audioBlob || session.duration <= 0) {
       removeRecordingPreviewClips()
@@ -1091,10 +1189,16 @@ function App() {
     })
     recordingPreviewClipIdsRef.current = []
     setRecordingTargetTrackIds([])
-  }, [markProjectDirty, recordingTargetTrackIds, removeRecordingPreviewClips, stopRecording])
+  }, [
+    finalizeMidiRecording,
+    markProjectDirty,
+    recordingTargetTrackIds,
+    removeRecordingPreviewClips,
+    stopRecording,
+  ])
 
   const handleRecord = useCallback(async () => {
-    if (recordingState === 'recording') {
+    if (recordingState === 'recording' || isMidiRecording) {
       return
     }
 
@@ -1115,8 +1219,15 @@ function App() {
     }
 
     const targetTracks = timeline.tracks.filter((track) => targetTrackIds.includes(track.id))
+    const hasAudioTargets = targetTracks.some((track) => track.type !== 'midi')
+    const midiTargetTrack = targetTracks.find((track) => track.type === 'midi') ?? null
     setRecordingTargetTrackIds(targetTrackIds)
     setRecordingError(null)
+    if (!hasAudioTargets && midiTargetTrack) {
+      beginMidiRecording(midiTargetTrack.id)
+      return
+    }
+
     await ensureAudioReady('record')
     console.log('[App] recording requested', {
       targetTracks: targetTracks.map((track) => track.name),
@@ -1128,7 +1239,9 @@ function App() {
     }
   }, [
     cancelRecording,
+    beginMidiRecording,
     ensureAudioReady,
+    isMidiRecording,
     recordingState,
     resolveRecordingTargetTrackIds,
     startRecording,
@@ -1161,6 +1274,12 @@ function App() {
       handledRecording = true
     }
 
+    if (isMidiRecording) {
+      finalizeMidiRecording()
+      setRecordingTargetTrackIds([])
+      handledRecording = true
+    }
+
     if (recordingState === 'countdown') {
       cancelRecording()
       setRecordingTargetTrackIds([])
@@ -1170,7 +1289,7 @@ function App() {
     if (isPlaying || !handledRecording) {
       stop()
     }
-  }, [cancelRecording, finishRecording, isPlaying, recordingState, stop])
+  }, [cancelRecording, finalizeMidiRecording, finishRecording, isMidiRecording, isPlaying, recordingState, stop])
 
   const handleRewind = useCallback(() => {
     setPlaybackMessage(null)
@@ -1198,7 +1317,7 @@ function App() {
 
   useTransportShortcuts({
     isPlaying,
-    recordingState,
+    recordingState: effectiveRecordingState,
     onPause: pause,
     onPlay: () => {
       void handlePlay()
@@ -1991,8 +2110,8 @@ function App() {
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
-            isRecording={isRecording}
-            recordingState={recordingState}
+            isRecording={effectiveIsRecording}
+            recordingState={effectiveRecordingState}
             countdownValue={countdownValue}
             recordingDestinationLabel={recordingDestinationLabel}
             currentTime={currentTime}
@@ -2065,7 +2184,7 @@ function App() {
               Stopping recording…
             </div>
           )}
-          {recordingState === 'recording' && recordingTargetLabel && (
+          {effectiveRecordingState === 'recording' && recordingTargetLabel && (
             <div className="status-bar status-bar--info" role="status">
               Recording to {recordingTargetLabel}
             </div>
@@ -2156,7 +2275,7 @@ function App() {
                 onToggleArm={handleToggleArm}
                 onToggleMute={handleToggleMute}
                 onToggleSolo={handleToggleSolo}
-                recordingState={recordingState}
+                recordingState={effectiveRecordingState}
                 mediaRecorder={mediaRecorder}
                 viewCommand={timelineViewCommand}
               />

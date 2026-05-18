@@ -109,7 +109,7 @@ describe('Timeline track controls', () => {
     )
   })
 
-  it('does not expose recording arm controls for MIDI tracks', () => {
+  it('exposes recording arm controls for MIDI tracks', () => {
     const timeline = createTimeline()
     timeline.tracks[1] = {
       ...timeline.tracks[1],
@@ -120,8 +120,8 @@ describe('Timeline track controls', () => {
     render(<Timeline timeline={timeline} selectedClipId={null} onSelectedClipChange={vi.fn()} />)
 
     expect(
-      screen.queryByRole('button', { name: 'Arm track for recording: Track 2' })
-    ).not.toBeInTheDocument()
+      screen.getByRole('button', { name: 'Arm track for recording: Track 2' })
+    ).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Mute Track 2' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Solo Track 2' })).toBeInTheDocument()
   })

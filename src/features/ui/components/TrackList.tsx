@@ -69,7 +69,6 @@ export const TrackControlButtons = ({
   onToggleMute,
   onToggleSolo,
 }: TrackControlButtonsProps) => {
-  const canRecordAudio = track.type !== 'midi'
   const handleButtonClick =
     (handler: ((trackId: string) => void) | undefined) =>
     (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -87,18 +86,16 @@ export const TrackControlButtons = ({
       >
         {track.type === 'midi' ? 'MIDI' : 'Audio'}
       </span>
-      {canRecordAudio && (
-        <button
-          className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
-          title="Arm track for recording"
-          aria-label={`Arm track for recording: ${track.name}`}
-          aria-pressed={track.isArmed}
-          onClick={handleButtonClick(onToggleArm)}
-          type="button"
-        >
-          R
-        </button>
-      )}
+      <button
+        className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
+        title="Arm track for recording"
+        aria-label={`Arm track for recording: ${track.name}`}
+        aria-pressed={track.isArmed}
+        onClick={handleButtonClick(onToggleArm)}
+        type="button"
+      >
+        R
+      </button>
       <button
         className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
         title="Mute"
@@ -177,7 +174,7 @@ export const TrackList = memo(
       <div className="daw-tracks-panel">
         {tracks.map((track, index) => (
           <div
-            className={`track-strip${track.type !== 'midi' && track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
+            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
             key={track.id}
             onClick={() => onSelectTrack?.(track.id)}
             role="button"
