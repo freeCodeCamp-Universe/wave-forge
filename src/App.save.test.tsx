@@ -34,7 +34,7 @@ describe('App file menu save with playable project content', () => {
 
   const clickSaveAs = () => {
     openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Save As…' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Save As/ }))
   }
 
   const saveAs = async (name: string, downloadJson = false) => {

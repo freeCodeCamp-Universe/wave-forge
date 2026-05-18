@@ -122,7 +122,11 @@ export function AppHeader({
                   shortcut="⌘S"
                   onClick={() => handleItem(onSaveProject)}
                 />
-                <DropdownItem label="Save As…" onClick={() => handleItem(onSaveAsProject)} />
+                <DropdownItem
+                  label="Save As…"
+                  shortcut="⌘⇧S"
+                  onClick={() => handleItem(onSaveAsProject)}
+                />
                 <DropdownSeparator />
                 <DropdownItem
                   label={isExporting ? 'Exporting…' : 'Export WAV'}

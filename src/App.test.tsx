@@ -101,7 +101,7 @@ describe('App file menu save', () => {
 
   const clickSaveAs = () => {
     openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Save As…' }))
+    fireEvent.click(screen.getByRole('button', { name: /^Save As/ }))
   }
 
   it('shows an empty-project message when saving with no project content', () => {

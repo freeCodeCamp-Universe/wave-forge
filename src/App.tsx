@@ -52,6 +52,7 @@ import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import type { Project, ProjectListItem } from './features/storage'
+import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -665,6 +666,45 @@ function App() {
 
     resetProjectState()
   }, [isDirty, resetProjectState])
+
+  useEffect(() => {
+    const handleFileShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return
+      if (!event.metaKey && !event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+
+      const key = event.key.toLowerCase()
+
+      if (key === 'n') {
+        event.preventDefault()
+        handleNewProject()
+        return
+      }
+
+      if (key === 'o') {
+        event.preventDefault()
+        handleLoad()
+        return
+      }
+
+      if (key === 's' && event.shiftKey) {
+        event.preventDefault()
+        handleSaveAs()
+        return
+      }
+
+      if (key === 's') {
+        event.preventDefault()
+        void handleSave()
+      }
+    }
+
+    window.addEventListener('keydown', handleFileShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleFileShortcut)
+    }
+  }, [handleLoad, handleNewProject, handleSave, handleSaveAs])
 
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
