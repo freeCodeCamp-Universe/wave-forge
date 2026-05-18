@@ -5,6 +5,7 @@ import {
   clampTimelineScrollLeft,
   getClampedPlayheadX,
   getDefaultViewport,
+  getFitTimelineViewport,
   getMidiNotePreviewRects,
   gridXToTime,
   pixelsToTimePosition,
@@ -12,6 +13,7 @@ import {
   useTimelineScroll,
 } from './TimelineCanvas'
 import type { Clip } from '../types'
+import { createTimelineState, createTrack } from '../types'
 
 describe('getMidiNotePreviewRects', () => {
   const midiClip: Clip = {
@@ -111,5 +113,41 @@ describe('timeline grid coordinates', () => {
 
     expect(preventDefault).toHaveBeenCalledTimes(1)
     expect(result.current.viewport.scrollX).toBe(0)
+  })
+})
+
+describe('getFitTimelineViewport', () => {
+  it('zooms and scrolls so all clips fit in the visible timeline area', () => {
+    const timeline = createTimelineState()
+    timeline.tracks = [
+      {
+        ...createTrack('track-1', 'Track 1'),
+        clips: [
+          {
+            id: 'clip-1',
+            name: 'Clip 1',
+            startTime: { bars: 3, beats: 0, sixteenths: 0 },
+            duration: { bars: 2, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            type: 'audio',
+          },
+        ],
+      },
+    ]
+
+    const viewport = getFitTimelineViewport(timeline, getDefaultViewport(), 580)
+
+    expect(viewport.scrollX).toBeGreaterThan(0)
+    expect(timeToGridX(8, viewport)).toBe(TRACK_HEADER_WIDTH)
+    expect(timeToGridX(12, viewport)).toBeLessThanOrEqual(580)
+  })
+
+  it('resets zoom and scroll when there are no clips to fit', () => {
+    const timeline = createTimelineState()
+    timeline.tracks = [createTrack('track-1', 'Track 1')]
+
+    expect(
+      getFitTimelineViewport(timeline, { ...getDefaultViewport(), zoom: 4, scrollX: 200 }, 580)
+    ).toEqual(expect.objectContaining({ zoom: 1, scrollX: 0 }))
   })
 })

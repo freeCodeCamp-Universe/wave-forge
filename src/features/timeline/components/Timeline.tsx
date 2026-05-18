@@ -1,10 +1,11 @@
-import { useState, useCallback, type RefObject } from 'react'
+import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import {
   HEADER_HEIGHT,
   TimelineCanvas,
   TRACK_HEIGHT,
   useTimelineScroll,
   getDefaultViewport,
+  getFitTimelineViewport,
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { TimelineState, TimePosition } from '../types'
@@ -13,6 +14,13 @@ import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import { TrackControlButtons } from '../../ui/components/TrackList'
 
 const DEFAULT_BEATS_PER_BAR = 4
+
+export type TimelineViewCommandAction = 'zoom-in' | 'zoom-out' | 'fit'
+
+export interface TimelineViewCommand {
+  id: number
+  action: TimelineViewCommandAction
+}
 
 interface TimelineProps {
   timeline: TimelineState
@@ -31,6 +39,7 @@ interface TimelineProps {
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
+  viewCommand?: TimelineViewCommand | null
 }
 
 export const Timeline = ({
@@ -50,11 +59,14 @@ export const Timeline = ({
   recordingPreviewWaveformsRef,
   recordingState = 'idle',
   mediaRecorder = null,
+  viewCommand = null,
 }: TimelineProps) => {
-  const { viewport, handleWheel, setZoom } = useTimelineScroll(
+  const { viewport, handleWheel, setZoom, setViewport } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
+  const canvasAreaRef = useRef<HTMLDivElement>(null)
+  const handledViewCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
 
   const handleZoomIn = useCallback(() => {
@@ -64,6 +76,25 @@ export const Timeline = ({
   const handleZoomOut = useCallback(() => {
     setZoom(viewport.zoom / 1.25)
   }, [viewport.zoom, setZoom])
+
+  useEffect(() => {
+    if (!viewCommand) return
+    if (handledViewCommandIdRef.current === viewCommand.id) return
+    handledViewCommandIdRef.current = viewCommand.id
+
+    if (viewCommand.action === 'zoom-in') {
+      setZoom(viewport.zoom * 1.25)
+      return
+    }
+
+    if (viewCommand.action === 'zoom-out') {
+      setZoom(viewport.zoom / 1.25)
+      return
+    }
+
+    const width = canvasAreaRef.current?.getBoundingClientRect().width ?? 0
+    setViewport(getFitTimelineViewport(timeline, viewport, width))
+  }, [setViewport, setZoom, timeline, viewCommand, viewport])
 
   const handleClipSelect = useCallback(
     (clipId: string | null) => {
@@ -159,7 +190,7 @@ export const Timeline = ({
           New MIDI Clip
         </button>
       </div>
-      <div className="timeline__canvas-area">
+      <div className="timeline__canvas-area" ref={canvasAreaRef}>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {timeline.tracks.map((track, index) => (
             <div
@@ -212,4 +243,4 @@ export const Timeline = ({
 }
 
 export type { TimelineProps }
-export { getDefaultViewport } from './TimelineCanvas'
+export { getDefaultViewport }

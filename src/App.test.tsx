@@ -200,8 +200,37 @@ describe('App undo and redo history', () => {
   }
 
   const getFirstSavedClip = () =>
-    getLastSavedProject()
-      .timeline.tracks.flatMap((track) => track.clips)[0]
+    getLastSavedProject().timeline.tracks.flatMap((track) => track.clips)[0]
+
+  it('wires View menu tab commands and timeline zoom commands', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Mixer' })[0])
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Piano Roll' })[0])
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Timeline' })[0])
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+
+    expect(screen.getByText('100%')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Zoom In/ }))
+    expect(screen.getByText('125%')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Zoom Out/ }))
+    expect(screen.getByText('100%')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Fit to Window/ }))
+    expect(screen.getByText('100%')).toBeInTheDocument()
+  })
 
   it('undoes and redoes a clip move', async () => {
     render(<App />)
@@ -411,7 +440,9 @@ describe('App track menu actions', () => {
     expect(duplicate.id).not.toBe(sourceTrack.id)
     expect(duplicate.clips[0].id).not.toBe(sourceClip.id)
     expect(duplicate.clips[0].type).toBe('midi')
-    expect(afterDuplicate.mixerState.trackChannels).toHaveLength(afterDuplicate.timeline.tracks.length)
+    expect(afterDuplicate.mixerState.trackChannels).toHaveLength(
+      afterDuplicate.timeline.tracks.length
+    )
   })
 
   it('confirms before deleting a track with clips and reconciles mixer channels', async () => {

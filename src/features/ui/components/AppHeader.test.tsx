@@ -76,4 +76,48 @@ describe('AppHeader', () => {
 
     expect(onProjectNameChange).toHaveBeenCalledWith('Untitled Project')
   })
+
+  it('wires View menu commands to handlers', () => {
+    const onShowTimeline = vi.fn()
+    const onShowMixer = vi.fn()
+    const onShowPianoRoll = vi.fn()
+    const onTimelineZoomIn = vi.fn()
+    const onTimelineZoomOut = vi.fn()
+    const onTimelineFitToWindow = vi.fn()
+
+    render(
+      <AppHeader
+        onShowTimeline={onShowTimeline}
+        onShowMixer={onShowMixer}
+        onShowPianoRoll={onShowPianoRoll}
+        onTimelineZoomIn={onTimelineZoomIn}
+        onTimelineZoomOut={onTimelineZoomOut}
+        onTimelineFitToWindow={onTimelineFitToWindow}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    expect(onShowTimeline).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    expect(onShowMixer).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    expect(onShowPianoRoll).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Zoom In/ }))
+    expect(onTimelineZoomIn).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Zoom Out/ }))
+    expect(onTimelineZoomOut).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Fit to Window/ }))
+    expect(onTimelineFitToWindow).toHaveBeenCalledTimes(1)
+  })
 })

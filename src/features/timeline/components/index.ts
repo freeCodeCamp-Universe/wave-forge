@@ -1,5 +1,5 @@
 export { Timeline } from './Timeline'
-export type { TimelineProps } from './Timeline'
+export type { TimelineProps, TimelineViewCommand, TimelineViewCommandAction } from './Timeline'
 export { RecordingWaveformPreview } from './RecordingWaveformPreview'
 export {
   TimelineCanvas,
@@ -7,6 +7,7 @@ export {
   timePositionToPixels,
   pixelsToTimePosition,
   getDefaultViewport,
+  getFitTimelineViewport,
 } from './TimelineCanvas'
 export type { TimelineViewport } from './TimelineCanvas'
 export { TRACK_HEIGHT, TRACK_HEADER_WIDTH, HEADER_HEIGHT } from './TimelineCanvas'

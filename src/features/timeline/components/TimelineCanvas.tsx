@@ -126,6 +126,32 @@ const getClipBeatRange = (
   }
 }
 
+export const getFitTimelineViewport = (
+  timeline: TimelineState,
+  viewport: TimelineViewport,
+  viewportWidth: number
+): TimelineViewport => {
+  const ranges = timeline.tracks.flatMap((track) =>
+    track.clips.map((clip) => getClipBeatRange(clip, viewport.beatsPerBar))
+  )
+
+  if (ranges.length === 0) {
+    return { ...viewport, zoom: 1, scrollX: 0 }
+  }
+
+  const startBeat = Math.min(...ranges.map((range) => range.startBeat))
+  const endBeat = Math.max(...ranges.map((range) => range.endBeat))
+  const contentBeats = Math.max(SNAP_RESOLUTION, endBeat - startBeat)
+  const availableWidth = Math.max(1, viewportWidth - TRACK_HEADER_WIDTH - 24)
+  const zoom = Math.max(
+    MIN_ZOOM,
+    Math.min(MAX_ZOOM, availableWidth / (contentBeats * viewport.pixelsPerBeat))
+  )
+  const scrollX = clampTimelineScrollLeft(startBeat * viewport.pixelsPerBeat * zoom)
+
+  return { ...viewport, zoom, scrollX }
+}
+
 const clipsOverlap = (
   first: { startBeat: number; endBeat: number },
   second: { startBeat: number; endBeat: number }
@@ -915,6 +941,7 @@ interface UseTimelineScrollReturn {
   handleWheel: (e: React.WheelEvent<HTMLCanvasElement>) => void
   setZoom: (zoom: number) => void
   setScrollX: (scrollX: number) => void
+  setViewport: (viewport: TimelineViewport) => void
 }
 
 export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimelineScrollReturn => {
@@ -949,7 +976,7 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
     }))
   }, [])
 
-  return { viewport, handleWheel, setZoom, setScrollX }
+  return { viewport, handleWheel, setZoom, setScrollX, setViewport }
 }
 
 interface TimelineCanvasProps {

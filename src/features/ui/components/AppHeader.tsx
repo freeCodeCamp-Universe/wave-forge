@@ -18,6 +18,12 @@ export interface AppHeaderProps {
   onExportProjectFile?: () => void
   onExportWAV?: () => void
   onProjectNameChange?: (name: string) => void
+  onShowTimeline?: () => void
+  onShowPianoRoll?: () => void
+  onShowMixer?: () => void
+  onTimelineZoomIn?: () => void
+  onTimelineZoomOut?: () => void
+  onTimelineFitToWindow?: () => void
   onUndo?: () => void
   onRedo?: () => void
   canUndo?: boolean
@@ -66,6 +72,12 @@ export function AppHeader({
   onExportProjectFile,
   onExportWAV,
   onProjectNameChange,
+  onShowTimeline,
+  onShowPianoRoll,
+  onShowMixer,
+  onTimelineZoomIn,
+  onTimelineZoomOut,
+  onTimelineFitToWindow,
   onUndo,
   onRedo,
   canUndo = false,
@@ -239,12 +251,25 @@ export function AppHeader({
             </button>
             {openMenu === 'view' && (
               <div className="app-header__dropdown">
-                <DropdownItem label="Mixer" />
-                <DropdownItem label="Piano Roll" />
+                <DropdownItem label="Timeline" onClick={() => handleItem(onShowTimeline)} />
+                <DropdownItem label="Mixer" onClick={() => handleItem(onShowMixer)} />
+                <DropdownItem label="Piano Roll" onClick={() => handleItem(onShowPianoRoll)} />
                 <DropdownSeparator />
-                <DropdownItem label="Zoom In" />
-                <DropdownItem label="Zoom Out" />
-                <DropdownItem label="Fit to Window" />
+                <DropdownItem
+                  label="Zoom In"
+                  shortcut="⌘="
+                  onClick={() => handleItem(onTimelineZoomIn)}
+                />
+                <DropdownItem
+                  label="Zoom Out"
+                  shortcut="⌘-"
+                  onClick={() => handleItem(onTimelineZoomOut)}
+                />
+                <DropdownItem
+                  label="Fit to Window"
+                  shortcut="⌘0"
+                  onClick={() => handleItem(onTimelineFitToWindow)}
+                />
               </div>
             )}
           </div>
@@ -265,7 +290,9 @@ export function AppHeader({
                 <DropdownSeparator />
                 <DropdownItem
                   label={
-                    selectedTrackType === 'midi' ? 'Convert to Audio Track' : 'Convert to MIDI Track'
+                    selectedTrackType === 'midi'
+                      ? 'Convert to Audio Track'
+                      : 'Convert to MIDI Track'
                   }
                   onClick={() => handleItem(onConvertSelectedTrackType)}
                   disabled={!onConvertSelectedTrackType}

@@ -158,6 +158,23 @@ describe('App file menu keyboard shortcuts', () => {
     expect(screen.getByRole('dialog', { name: 'Save project copy' })).toBeInTheDocument()
   })
 
+  it('Cmd/Ctrl+=, Cmd/Ctrl+-, and Cmd/Ctrl+0 drive timeline zoom commands', () => {
+    render(<App />)
+
+    let event = dispatchFileShortcut('=')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByText('125%')).toBeInTheDocument()
+
+    event = dispatchFileShortcut('-')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByText('100%')).toBeInTheDocument()
+
+    event = dispatchFileShortcut('0')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(screen.getByText('100%')).toBeInTheDocument()
+  })
+
   it('ignores file shortcuts from inputs', () => {
     render(<App />)
     const input = document.createElement('input')

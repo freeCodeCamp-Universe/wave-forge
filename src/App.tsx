@@ -53,6 +53,7 @@ import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
+import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 
 const initialTimeline: TimelineState = {
@@ -236,11 +237,36 @@ function App() {
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
+  const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
   const mixerAudioSignature = useMemo(() => createMixerAudioSignature(mixerState), [mixerState])
   const mixerAudioState = useMemo(
     () => createMixerAudioState(mixerState),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mixerAudioSignature]
+  )
+
+  const issueTimelineViewCommand = useCallback((action: TimelineViewCommandAction) => {
+    setActiveTab('arrangement')
+    setTimelineViewCommand((current) => ({
+      id: (current?.id ?? 0) + 1,
+      action,
+    }))
+  }, [])
+
+  const showTimelineTab = useCallback(() => setActiveTab('arrangement'), [])
+  const showPianoRollTab = useCallback(() => setActiveTab('piano'), [])
+  const showMixerTab = useCallback(() => setActiveTab('mixer'), [])
+  const handleTimelineZoomIn = useCallback(
+    () => issueTimelineViewCommand('zoom-in'),
+    [issueTimelineViewCommand]
+  )
+  const handleTimelineZoomOut = useCallback(
+    () => issueTimelineViewCommand('zoom-out'),
+    [issueTimelineViewCommand]
+  )
+  const handleTimelineFitToWindow = useCallback(
+    () => issueTimelineViewCommand('fit'),
+    [issueTimelineViewCommand]
   )
 
   const {
@@ -921,6 +947,37 @@ function App() {
       window.removeEventListener('keydown', handleFileShortcut)
     }
   }, [handleLoad, handleNewProject, handleRedo, handleSave, handleSaveAs, handleUndo])
+
+  useEffect(() => {
+    const handleViewShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return
+      if (!event.metaKey && !event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+
+      if (event.key === '=' || event.key === '+') {
+        event.preventDefault()
+        handleTimelineZoomIn()
+        return
+      }
+
+      if (event.key === '-') {
+        event.preventDefault()
+        handleTimelineZoomOut()
+        return
+      }
+
+      if (event.key === '0') {
+        event.preventDefault()
+        handleTimelineFitToWindow()
+      }
+    }
+
+    window.addEventListener('keydown', handleViewShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleViewShortcut)
+    }
+  }, [handleTimelineFitToWindow, handleTimelineZoomIn, handleTimelineZoomOut])
 
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
@@ -1639,6 +1696,12 @@ function App() {
         onExportWAV={() => {
           void handleExport()
         }}
+        onShowTimeline={showTimelineTab}
+        onShowPianoRoll={showPianoRollTab}
+        onShowMixer={showMixerTab}
+        onTimelineZoomIn={handleTimelineZoomIn}
+        onTimelineZoomOut={handleTimelineZoomOut}
+        onTimelineFitToWindow={handleTimelineFitToWindow}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
         onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
@@ -2011,6 +2074,7 @@ function App() {
                 onToggleSolo={handleToggleSolo}
                 recordingState={recordingState}
                 mediaRecorder={mediaRecorder}
+                viewCommand={timelineViewCommand}
               />
             ) : activeTab === 'piano' ? (
               <PianoRoll
