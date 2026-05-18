@@ -24,6 +24,8 @@ export interface TimelineContainerProps {
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
   viewCommand?: TimelineViewCommand | null
+  isPlayheadFollowActive?: boolean
+  playheadFollowResetKey?: number
 }
 
 export const TimelineContainer = ({
@@ -45,6 +47,8 @@ export const TimelineContainer = ({
   recordingState,
   mediaRecorder,
   viewCommand,
+  isPlayheadFollowActive,
+  playheadFollowResetKey,
 }: TimelineContainerProps) => {
   const playheadBeat =
     playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
@@ -79,6 +83,8 @@ export const TimelineContainer = ({
         recordingState={recordingState}
         mediaRecorder={mediaRecorder}
         viewCommand={viewCommand}
+        isPlayheadFollowActive={isPlayheadFollowActive}
+        playheadFollowResetKey={playheadFollowResetKey}
       />
     </div>
   )

@@ -79,6 +79,57 @@ export const getClampedPlayheadX = (
   gridLeft = visibleGridLeft
 ): number => Math.max(gridLeft, timeToGridX(beat, viewport, gridLeft))
 
+export interface TimelineContentClipRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export const getTimelineContentClipRect = (
+  viewportWidth: number,
+  viewportHeight: number
+): TimelineContentClipRect => ({
+  x: TRACK_HEADER_WIDTH,
+  y: 0,
+  width: Math.max(0, viewportWidth - TRACK_HEADER_WIDTH),
+  height: Math.max(0, viewportHeight),
+})
+
+export const applyTimelineContentClip = (
+  ctx: Pick<CanvasRenderingContext2D, 'beginPath' | 'rect' | 'clip'>,
+  viewportWidth: number,
+  viewportHeight: number
+): TimelineContentClipRect => {
+  const clipRect = getTimelineContentClipRect(viewportWidth, viewportHeight)
+  ctx.beginPath()
+  ctx.rect(clipRect.x, clipRect.y, clipRect.width, clipRect.height)
+  ctx.clip()
+  return clipRect
+}
+
+export const getFollowPlayheadScrollX = (
+  playheadBeat: number,
+  viewport: TimelineViewport,
+  viewportWidth: number
+): number => {
+  const safeBeat = Number.isFinite(playheadBeat) ? Math.max(0, playheadBeat) : 0
+  const gridWidth = Math.max(0, viewportWidth - TRACK_HEADER_WIDTH)
+  if (safeBeat === 0 || gridWidth === 0) return 0
+
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+  const playheadTimelineX = safeBeat * pixelsPerBeat
+  const playheadVisibleX = playheadTimelineX - getTimelineScrollLeft(viewport)
+  const rightThresholdX = gridWidth * 0.8
+  const targetVisibleX = gridWidth * 0.3
+
+  if (playheadVisibleX >= rightThresholdX) {
+    return clampTimelineScrollLeft(playheadTimelineX - targetVisibleX)
+  }
+
+  return getTimelineScrollLeft(viewport)
+}
+
 const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
   const beatsPerBar = timeSignature[0]
   return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
@@ -292,16 +343,17 @@ const drawRuler = (
 ): void => {
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBar = Math.floor(startBeat / viewport.beatsPerBar) + 1
+  const gridWidth = Math.max(0, width - TRACK_HEADER_WIDTH)
 
   ctx.fillStyle = '#1b1b32'
-  ctx.fillRect(0, 0, width, HEADER_HEIGHT)
+  ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, HEADER_HEIGHT)
 
   // Beat subdivision ticks between bar lines
   for (let bar = startBar - 1; bar <= startBar + 22; bar++) {
     for (let beat = 1; beat < viewport.beatsPerBar; beat++) {
       const beatNumber = (bar - 1) * viewport.beatsPerBar + beat
-      const x = (beatNumber - startBeat) * pixelsPerBeat
-      if (x < 0 || x > width) continue
+      const x = TRACK_HEADER_WIDTH + (beatNumber - startBeat) * pixelsPerBeat
+      if (x < TRACK_HEADER_WIDTH || x > width) continue
       ctx.strokeStyle = 'rgba(75, 75, 95, 0.7)'
       ctx.lineWidth = 1
       ctx.beginPath()
@@ -317,9 +369,9 @@ const drawRuler = (
 
   for (let bar = startBar; bar <= startBar + 20; bar++) {
     const beat = (bar - 1) * viewport.beatsPerBar
-    const x = (beat - startBeat) * pixelsPerBeat
+    const x = TRACK_HEADER_WIDTH + (beat - startBeat) * pixelsPerBeat
 
-    if (x < -50 || x > width + 50) continue
+    if (x < TRACK_HEADER_WIDTH - 50 || x > width + 50) continue
 
     ctx.fillText(String(bar), x, 18)
 
@@ -913,11 +965,14 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
   const { timeline, viewport, dragState, playheadBeat, scrubBeats } = data
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
+  const canvasWidth = ctx.canvas.getBoundingClientRect().width || ctx.canvas.width
+  const canvasHeight = ctx.canvas.getBoundingClientRect().height || ctx.canvas.height
 
-  ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
+  ctx.clearRect(0, 0, canvasWidth, canvasHeight)
 
-  drawRuler(ctx, viewport, ctx.canvas.width, startBeat)
-  drawTrackHeaders(ctx, timeline.tracks, data.selectedTrackId)
+  ctx.save()
+  applyTimelineContentClip(ctx, canvasWidth, canvasHeight)
+  drawRuler(ctx, viewport, canvasWidth, startBeat)
   drawTracks(
     ctx,
     timeline.tracks,
@@ -936,6 +991,9 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
           timeline.currentTime.beats +
           timeline.currentTime.sixteenths / 4
   drawPlayhead(ctx, currentBeat, viewport)
+  ctx.restore()
+
+  drawTrackHeaders(ctx, timeline.tracks, data.selectedTrackId)
 }
 
 interface UseTimelineScrollReturn {
@@ -972,10 +1030,10 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
   }, [])
 
   const setScrollX = useCallback((scrollX: number) => {
-    setViewport((prev: TimelineViewport) => ({
-      ...prev,
-      scrollX: clampTimelineScrollLeft(scrollX),
-    }))
+    setViewport((prev: TimelineViewport) => {
+      const nextScrollX = clampTimelineScrollLeft(scrollX)
+      return nextScrollX === prev.scrollX ? prev : { ...prev, scrollX: nextScrollX }
+    })
   }, [])
 
   return { viewport, handleWheel, setZoom, setScrollX, setViewport }

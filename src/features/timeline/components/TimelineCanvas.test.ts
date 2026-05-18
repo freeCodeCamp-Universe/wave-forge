@@ -6,8 +6,11 @@ import {
   getClampedPlayheadX,
   getDefaultViewport,
   getFitTimelineViewport,
+  getFollowPlayheadScrollX,
   getMidiNotePreviewRects,
+  getTimelineContentClipRect,
   gridXToTime,
+  applyTimelineContentClip,
   pixelsToTimePosition,
   timeToGridX,
   useTimelineScroll,
@@ -74,6 +77,10 @@ describe('timeline grid coordinates', () => {
     expect(getClampedPlayheadX(0, getDefaultViewport())).toBe(TRACK_HEADER_WIDTH)
   })
 
+  it('renders a clip at time 0 at the grid boundary', () => {
+    expect(timeToGridX(0, getDefaultViewport())).toBe(TRACK_HEADER_WIDTH)
+  })
+
   it('keeps playhead out of the track header when scrolled past time 0', () => {
     const viewport = { ...getDefaultViewport(), scrollX: 240 }
 
@@ -113,6 +120,55 @@ describe('timeline grid coordinates', () => {
 
     expect(preventDefault).toHaveBeenCalledTimes(1)
     expect(result.current.viewport.scrollX).toBe(0)
+  })
+
+  it('scrolls when the playhead approaches the right edge', () => {
+    const viewport = getDefaultViewport()
+
+    expect(getFollowPlayheadScrollX(10, viewport, 780)).toBe(320)
+  })
+
+  it('does not scroll when the playhead is inside the safe zone', () => {
+    const viewport = { ...getDefaultViewport(), scrollX: 120 }
+
+    expect(getFollowPlayheadScrollX(6, viewport, 780)).toBe(120)
+  })
+
+  it('uses the same follow behavior for recording callers', () => {
+    const viewport = getDefaultViewport()
+
+    expect(getFollowPlayheadScrollX(14, viewport, 780)).toBeGreaterThan(0)
+  })
+
+  it('never returns negative follow scroll', () => {
+    expect(getFollowPlayheadScrollX(-2, { ...getDefaultViewport(), scrollX: -80 }, 780)).toBe(0)
+  })
+
+  it('returns timeline start for rewind to beat 0', () => {
+    expect(getFollowPlayheadScrollX(0, { ...getDefaultViewport(), scrollX: 600 }, 780)).toBe(0)
+  })
+
+  it('keeps the fixed track header outside the timeline content clip', () => {
+    expect(getTimelineContentClipRect(780, 320)).toEqual({
+      x: TRACK_HEADER_WIDTH,
+      y: 0,
+      width: 600,
+      height: 320,
+    })
+  })
+
+  it('clips timeline content at the grid boundary', () => {
+    const ctx = {
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+    }
+
+    applyTimelineContentClip(ctx, 780, 320)
+
+    expect(ctx.beginPath).toHaveBeenCalledTimes(1)
+    expect(ctx.rect).toHaveBeenCalledWith(TRACK_HEADER_WIDTH, 0, 600, 320)
+    expect(ctx.clip).toHaveBeenCalledTimes(1)
   })
 })
 

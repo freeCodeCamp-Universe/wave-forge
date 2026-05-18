@@ -249,6 +249,7 @@ function App() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
+  const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
   const {
     availableMidiInputs,
     selectedMidiInputId,
@@ -1294,6 +1295,7 @@ function App() {
   const handleRewind = useCallback(() => {
     setPlaybackMessage(null)
     rewind()
+    setPlayheadFollowResetKey((key) => key + 1)
     setTimeline((prev) => ({
       ...prev,
       currentTime: secondsToTimePosition(0, prev.bpm),
@@ -2278,6 +2280,8 @@ function App() {
                 recordingState={effectiveRecordingState}
                 mediaRecorder={mediaRecorder}
                 viewCommand={timelineViewCommand}
+                isPlayheadFollowActive={isPlaying || effectiveRecordingState === 'recording'}
+                playheadFollowResetKey={playheadFollowResetKey}
               />
             ) : activeTab === 'piano' ? (
               <PianoRoll
