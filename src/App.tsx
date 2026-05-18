@@ -105,6 +105,8 @@ const initialTimeline: TimelineState = {
   loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
 }
 
+const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to the project first.'
+
 const linearGainToDb = (gain: number): number => {
   if (gain <= 0) {
     return -60
@@ -443,6 +445,12 @@ function App() {
   } = useStorage()
 
   const handleSave = useCallback(async () => {
+    if (!timelineHasPlayableContent(timeline)) {
+      setPlaybackMessage(EMPTY_PROJECT_SAVE_MESSAGE)
+      return
+    }
+
+    setPlaybackMessage(null)
     const nextProjectId = projectId ?? crypto.randomUUID()
     const nextProjectName = projectName.trim() || 'Untitled Project'
     const saved = await saveProject(nextProjectId, nextProjectName, timeline, mixerState)
@@ -454,6 +462,15 @@ function App() {
     setLastSavedAt(Date.now())
     setIsDirty(false)
   }, [mixerState, projectId, projectName, saveProject, timeline])
+
+  const handleSaveAs = useCallback(() => {
+    if (!timelineHasPlayableContent(timeline)) {
+      setPlaybackMessage(EMPTY_PROJECT_SAVE_MESSAGE)
+      return
+    }
+
+    setPlaybackMessage(null)
+  }, [timeline])
 
   const handleLoad = useCallback(async () => {
     const loaded = await loadProjectFromFile()
@@ -1060,6 +1077,7 @@ function App() {
         isDirty={isDirty}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
+        onSaveAsProject={handleSaveAs}
         onLoadProject={() => {
           void handleLoad()
         }}

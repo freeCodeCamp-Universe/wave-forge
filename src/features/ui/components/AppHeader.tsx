@@ -7,6 +7,7 @@ export interface AppHeaderProps {
   onAddTrack?: () => void
   onNewProject?: () => void
   onSaveProject?: () => void
+  onSaveAsProject?: () => void
   onLoadProject?: () => void
   onExportWAV?: () => void
 }
@@ -42,6 +43,7 @@ export function AppHeader({
   onAddTrack,
   onNewProject,
   onSaveProject,
+  onSaveAsProject,
   onLoadProject,
   onExportWAV,
 }: AppHeaderProps) {
@@ -114,7 +116,7 @@ export function AppHeader({
                   shortcut="⌘S"
                   onClick={() => handleItem(onSaveProject)}
                 />
-                <DropdownItem label="Save As…" />
+                <DropdownItem label="Save As…" onClick={() => handleItem(onSaveAsProject)} />
                 <DropdownSeparator />
                 <DropdownItem
                   label={isExporting ? 'Exporting…' : 'Export WAV'}
