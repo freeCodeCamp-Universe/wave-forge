@@ -232,6 +232,31 @@ describe('App undo and redo history', () => {
     expect(screen.getByText('100%')).toBeInTheDocument()
   })
 
+  it('edits selected clip metadata from the clip inspector', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+    expect(screen.getAllByText('MIDI Track 1').length).toBeGreaterThan(0)
+
+    fireEvent.change(screen.getByDisplayValue('MIDI Clip'), { target: { value: 'Hook Notes' } })
+    fireEvent.change(screen.getAllByLabelText('Bar')[0], { target: { value: '2' } })
+    fireEvent.change(screen.getAllByLabelText('Bar')[1], { target: { value: '1' } })
+    fireEvent.change(screen.getAllByLabelText('Beat')[1], { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#99c9ff' } })
+
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+
+    await saveProject()
+    const clip = getFirstSavedClip()
+
+    expect(clip.name).toBe('Hook Notes')
+    expect(clip.startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    expect(clip.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
+    expect(clip.color).toBe('#99c9ff')
+  })
+
   it('undoes and redoes a clip move', async () => {
     render(<App />)
     createMidiClipWithNote()

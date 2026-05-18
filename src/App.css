@@ -2047,6 +2047,98 @@ button.mixer-slot {
   accent-color: var(--accent-purple, #dbb8ff);
 }
 
+.clip-inspector__control {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.clip-inspector__control span,
+.clip-inspector__meta span,
+.clip-inspector__time-group legend,
+.clip-inspector__time-control span {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--muted-color);
+  text-transform: uppercase;
+}
+
+.clip-inspector__control input[type='text'],
+.clip-inspector__time-control input {
+  min-width: 0;
+  background: var(--primary-background, #0a0a23);
+  border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 3px;
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  padding: 0.3rem 0.45rem;
+}
+
+.clip-inspector__control--color input {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 3px;
+  background: transparent;
+}
+
+.clip-inspector__meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: var(--primary-color);
+}
+
+.clip-inspector__meta strong {
+  color: var(--secondary-color);
+  font-size: 0.68rem;
+  text-align: right;
+}
+
+.clip-inspector__time-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.clip-inspector__time-group legend {
+  grid-column: 1 / -1;
+  padding: 0;
+}
+
+.clip-inspector__time-control {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.clip-inspector__action {
+  width: 100%;
+  border: 1px solid var(--accent-purple, #dbb8ff);
+  border-radius: 4px;
+  background: rgba(219, 184, 255, 0.12);
+  color: var(--accent-purple, #dbb8ff);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 700;
+  padding: 0.45rem 0.6rem;
+}
+
+.clip-inspector__action:hover,
+.clip-inspector__action:focus-visible {
+  background: rgba(219, 184, 255, 0.2);
+  outline: none;
+}
+
 .device-chain__heading {
   font-family: var(--font-mono);
   font-size: 0.65rem;

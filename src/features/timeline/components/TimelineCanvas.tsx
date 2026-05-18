@@ -233,6 +233,8 @@ export const hitTestClip = (
     .sort((a, b) => (b.visual?.lane ?? 0) - (a.visual?.lane ?? 0) || b.index - a.index)
 
   for (const { clip, visual } of clipsByVisualStack) {
+    if (clip.isRecordingPreview) continue
+
     const { startBeat: clipStartBeats } = getClipBeatRange(clip, viewport.beatsPerBar)
     const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
 
@@ -1114,12 +1116,16 @@ export const TimelineCanvas = ({
       const pos = getMousePos(e)
       if (!pos) return
 
-      if (pos.y <= HEADER_HEIGHT && pos.x > TRACK_HEADER_WIDTH) {
+      const beginScrub = () => {
         isScrubbingRef.current = true
         const beats = gridXToTime(pos.x, viewportRef.current)
         scrubBeatsRef.current = Math.max(0, beats)
         canvasRef.current!.style.cursor = 'ew-resize'
         if (onSeek) onSeek(Math.max(0, beats))
+      }
+
+      if (pos.y <= HEADER_HEIGHT && pos.x > TRACK_HEADER_WIDTH) {
+        beginScrub()
         return
       }
 
@@ -1149,6 +1155,10 @@ export const TimelineCanvas = ({
       } else {
         onClipSelect(null)
         dragRef.current = null
+
+        if (pos.x > TRACK_HEADER_WIDTH && pos.y > HEADER_HEIGHT) {
+          beginScrub()
+        }
       }
     },
     [getMousePos, onClipSelect, onSeek]

@@ -154,4 +154,59 @@ describe('Timeline track controls', () => {
 
     expect(onSelectedClipChange).toHaveBeenCalledWith('clip-1')
   })
+
+  it('moves the playhead when clicking an empty armed track lane', () => {
+    const onSeek = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onSeek={onSeek}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 280,
+      clientY: 45,
+    })
+
+    expect(onSeek).toHaveBeenCalledWith(2)
+  })
+
+  it('keeps recording preview clips from intercepting playhead moves', () => {
+    const onSeek = vi.fn()
+    const onSelectedClipChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      {
+        ...createClip(
+          'recording-preview-1',
+          'Recording',
+          { bars: 1, beats: 0, sixteenths: 0 },
+          { bars: 1, beats: 1, sixteenths: 0 },
+          '#ffadad'
+        ),
+        isRecordingPreview: true,
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={onSelectedClipChange}
+        onSeek={onSeek}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 205,
+      clientY: 45,
+    })
+
+    expect(onSelectedClipChange).toHaveBeenCalledWith(null)
+    expect(onSeek).toHaveBeenCalledWith(0.5)
+  })
 })

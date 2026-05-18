@@ -27,6 +27,7 @@ import {
   TimelineContainer,
   MasterStrip,
   TrackList,
+  ClipInspector,
   type TrackListItem,
 } from './features/ui/components'
 import TrackInspector from './features/ui/components/TrackInspector'
@@ -506,6 +507,15 @@ function App() {
 
     return null
   }, [selectedClipId, timeline.tracks])
+  const selectedClipTrack = useMemo(
+    () =>
+      selectedClipId
+        ? (timeline.tracks.find((track) =>
+            track.clips.some((clip) => clip.id === selectedClipId)
+          ) ?? null)
+        : null,
+    [selectedClipId, timeline.tracks]
+  )
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
@@ -1296,6 +1306,30 @@ function App() {
     if (!selectedClipId) return
     recordUndoSnapshot()
   }, [recordUndoSnapshot, selectedClipId])
+
+  const handleClipMetadataChange = useCallback(
+    (patch: Partial<Clip>) => {
+      if (!selectedClipId) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === selectedClipId ? { ...clip, ...patch } : clip
+          ),
+        })),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot, selectedClipId]
+  )
+
+  const handleOpenSelectedClipInPianoRoll = useCallback(() => {
+    if (!selectedClip || selectedClip.type !== 'midi') return
+    setActiveTab('piano')
+  }, [selectedClip])
 
   const handleCreateMidiClip = useCallback(() => {
     const targetTrack =
@@ -2139,7 +2173,14 @@ function App() {
                   />
                 </div>
                 <div className="daw-workspace__inspector">
-                  {selectedTrackId ? (
+                  {selectedClip && selectedClipTrack ? (
+                    <ClipInspector
+                      clip={selectedClip}
+                      track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
+                      onClipChange={handleClipMetadataChange}
+                      onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
+                    />
+                  ) : selectedTrackId ? (
                     (() => {
                       const track = timeline.tracks.find((t) => t.id === selectedTrackId)
                       if (!track) return null
