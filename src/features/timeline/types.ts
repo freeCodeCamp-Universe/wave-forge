@@ -20,6 +20,13 @@ export interface MidiNote {
   velocity: number
 }
 
+export type TrackInstrumentWaveform = 'sine' | 'triangle' | 'square' | 'sawtooth'
+
+export interface TrackInstrumentSettings {
+  waveform: TrackInstrumentWaveform
+  volume: number
+}
+
 export interface Clip {
   id: ClipId
   name: string
@@ -45,6 +52,7 @@ export interface Track {
   eqLow: number
   eqMid: number
   eqHigh: number
+  instrument?: TrackInstrumentSettings
 }
 
 export interface TimelineState {
@@ -98,6 +106,11 @@ export const createMidiClip = (
   notes,
 })
 
+export const createDefaultInstrumentSettings = (): TrackInstrumentSettings => ({
+  waveform: 'triangle',
+  volume: 0.8,
+})
+
 export const createTrack = (id: TrackId, name: string): Track => ({
   id,
   name,
@@ -110,6 +123,7 @@ export const createTrack = (id: TrackId, name: string): Track => ({
   eqLow: 0,
   eqMid: 0,
   eqHigh: 0,
+  instrument: createDefaultInstrumentSettings(),
 })
 
 export const createTimelineState = (

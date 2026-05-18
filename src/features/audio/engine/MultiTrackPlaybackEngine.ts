@@ -543,6 +543,7 @@ export class MultiTrackPlaybackEngine {
     if (!audioContext?.createGain) return null
 
     const output = audioContext.createGain()
+    output.gain.value = chain.track.instrument?.volume ?? 0.8
     const destination = chain.gain.input as unknown as AudioNode | undefined
     if (destination?.connect) {
       output.connect(destination)
@@ -553,7 +554,7 @@ export class MultiTrackPlaybackEngine {
     const synth = new SimpleSynth({
       context: audioContext,
       output,
-      waveform: 'triangle',
+      waveform: chain.track.instrument?.waveform ?? 'triangle',
     })
     this.midiSynths.set(trackId, synth)
     return synth

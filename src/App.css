@@ -1742,6 +1742,57 @@ button.mixer-slot {
   gap: 0.5rem;
 }
 
+.instrument-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  background: var(--tertiary-background, #2a2a40);
+  border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 6px;
+}
+
+.instrument-panel__heading {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--secondary-color);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.instrument-control {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr) 42px;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.instrument-control__label,
+.instrument-control__value {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--muted-color);
+  text-transform: uppercase;
+}
+
+.instrument-control__select {
+  grid-column: 2 / 4;
+  min-width: 0;
+  background: var(--primary-background, #0a0a23);
+  border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 3px;
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  padding: 0.3rem 0.45rem;
+}
+
+.instrument-control__range {
+  min-width: 0;
+  accent-color: var(--accent-purple, #dbb8ff);
+}
+
 .device-chain__heading {
   font-family: var(--font-mono);
   font-size: 0.65rem;

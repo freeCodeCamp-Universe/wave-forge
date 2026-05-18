@@ -121,7 +121,13 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     )
     const timeline: TimelineState = {
       ...createTimelineState(),
-      tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+      tracks: [
+        {
+          ...createTrack('track-1', 'Track 1'),
+          instrument: { waveform: 'square', volume: 0.35 },
+          clips: [midiClip],
+        },
+      ],
     }
 
     const engine = new MultiTrackPlaybackEngine()
@@ -132,6 +138,12 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(vi.mocked(Tone.Player)).not.toHaveBeenCalled()
     expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(1)
     expect(Tone.getContext().rawContext.createOscillator).toHaveBeenCalledTimes(1)
+    const rawContext = Tone.getContext().rawContext as unknown as {
+      createOscillator: ReturnType<typeof vi.fn>
+      createGain: ReturnType<typeof vi.fn>
+    }
+    expect(rawContext.createOscillator.mock.results[0].value.type).toBe('square')
+    expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.35)
 
     engine.dispose()
   })

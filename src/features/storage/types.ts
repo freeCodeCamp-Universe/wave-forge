@@ -1,4 +1,5 @@
 import type { Clip, TimelineState } from '../timeline/types'
+import { createDefaultInstrumentSettings } from '../timeline/types'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
 
@@ -77,6 +78,7 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
   tracks: timeline.tracks.map((track) => ({
     ...track,
+    instrument: track.instrument ?? createDefaultInstrumentSettings(),
     clips: track.clips.map(normalizeClip),
   })),
 })

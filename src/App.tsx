@@ -1,7 +1,16 @@
 import './App.css'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Clip, MidiNote, TimelineState } from './features/timeline/types'
-import { createClip, createMidiClip } from './features/timeline/types'
+import type {
+  Clip,
+  MidiNote,
+  TimelineState,
+  TrackInstrumentSettings,
+} from './features/timeline/types'
+import {
+  createClip,
+  createDefaultInstrumentSettings,
+  createMidiClip,
+} from './features/timeline/types'
 import {
   beatsToTimePosition,
   secondsToTimePosition,
@@ -52,6 +61,7 @@ const initialTimeline: TimelineState = {
       eqLow: 0,
       eqMid: 0,
       eqHigh: 0,
+      instrument: createDefaultInstrumentSettings(),
     },
     {
       id: 'track-2',
@@ -65,6 +75,7 @@ const initialTimeline: TimelineState = {
       eqLow: 0,
       eqMid: 0,
       eqHigh: 0,
+      instrument: createDefaultInstrumentSettings(),
     },
     {
       id: 'track-3',
@@ -78,6 +89,7 @@ const initialTimeline: TimelineState = {
       eqLow: 0,
       eqMid: 0,
       eqHigh: 0,
+      instrument: createDefaultInstrumentSettings(),
     },
   ],
   bpm: 120,
@@ -660,6 +672,26 @@ function App() {
     setTimeline((current) => toggleTrackArmInTimeline(current, trackId))
   }, [])
 
+  const handleInstrumentChange = useCallback(
+    (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId
+            ? {
+                ...track,
+                instrument: {
+                  ...(track.instrument ?? createDefaultInstrumentSettings()),
+                  ...patch,
+                },
+              }
+            : track
+        ),
+      }))
+    },
+    []
+  )
+
   const handleUpdateMidiNotes = useCallback(
     (notes: MidiNote[]) => {
       if (!selectedClipId) return
@@ -1118,8 +1150,10 @@ function App() {
                           track={{
                             id: track.id,
                             name: track.name,
+                            instrument: track.instrument ?? createDefaultInstrumentSettings(),
                             devices: [],
                           }}
+                          onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
                         />
                       )
                     })()
