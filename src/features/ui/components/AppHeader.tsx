@@ -2,6 +2,8 @@ import { useState, useRef, useEffect, useCallback } from 'react'
 
 export interface AppHeaderProps {
   isExporting?: boolean
+  projectName?: string
+  isDirty?: boolean
   onAddTrack?: () => void
   onSaveProject?: () => void
   onLoadProject?: () => void
@@ -32,14 +34,22 @@ function DropdownSeparator() {
   return <div className="app-header__dropdown-separator" />
 }
 
-export function AppHeader({ isExporting, onAddTrack, onSaveProject, onLoadProject, onExportWAV }: AppHeaderProps) {
+export function AppHeader({
+  isExporting,
+  projectName = 'Untitled Project',
+  isDirty = false,
+  onAddTrack,
+  onSaveProject,
+  onLoadProject,
+  onExportWAV,
+}: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const navRef = useRef<HTMLElement>(null)
 
   const closeMenu = useCallback(() => setOpenMenu(null), [])
 
   const toggleMenu = useCallback((menu: string) => {
-    setOpenMenu(prev => prev === menu ? null : menu)
+    setOpenMenu((prev) => (prev === menu ? null : menu))
   }, [])
 
   useEffect(() => {
@@ -59,10 +69,13 @@ export function AppHeader({ isExporting, onAddTrack, onSaveProject, onLoadProjec
     }
   }, [closeMenu])
 
-  const handleItem = useCallback((action?: () => void) => {
-    action?.()
-    closeMenu()
-  }, [closeMenu])
+  const handleItem = useCallback(
+    (action?: () => void) => {
+      action?.()
+      closeMenu()
+    },
+    [closeMenu]
+  )
 
   return (
     <header className="app-header">
@@ -84,9 +97,17 @@ export function AppHeader({ isExporting, onAddTrack, onSaveProject, onLoadProjec
             {openMenu === 'file' && (
               <div className="app-header__dropdown">
                 <DropdownItem label="New Project" shortcut="⌘N" />
-                <DropdownItem label="Open" shortcut="⌘O" onClick={() => handleItem(onLoadProject)} />
+                <DropdownItem
+                  label="Open"
+                  shortcut="⌘O"
+                  onClick={() => handleItem(onLoadProject)}
+                />
                 <DropdownSeparator />
-                <DropdownItem label="Save" shortcut="⌘S" onClick={() => handleItem(onSaveProject)} />
+                <DropdownItem
+                  label="Save"
+                  shortcut="⌘S"
+                  onClick={() => handleItem(onSaveProject)}
+                />
                 <DropdownItem label="Save As…" />
                 <DropdownSeparator />
                 <DropdownItem
@@ -163,7 +184,10 @@ export function AppHeader({ isExporting, onAddTrack, onSaveProject, onLoadProjec
       </div>
 
       <div className="app-header__center">
-        <span className="app-header__project-name">Untitled Project</span>
+        <span className="app-header__project-name">
+          {projectName}
+          {isDirty ? ' *' : ''}
+        </span>
       </div>
     </header>
   )
