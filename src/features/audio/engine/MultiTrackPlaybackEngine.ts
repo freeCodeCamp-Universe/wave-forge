@@ -1,8 +1,9 @@
 import * as Tone from 'tone'
 import type { TimelineState, Track } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
-import { beatsToSeconds } from '../scheduler'
+import { beatsToSeconds, getPlayheadPosition, midiClipToScheduledNotes } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
+import { SimpleSynth } from '../synth'
 import type {
   MixerAuxBusChannel,
   MixerInsertSlot,
@@ -31,6 +32,8 @@ export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
+  private midiSynths: Map<string, SimpleSynth> = new Map()
+  private midiEventIds: number[] = []
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
   private masterAnalyser: Tone.Analyser | null = null
@@ -153,6 +156,7 @@ export class MultiTrackPlaybackEngine {
 
   async scheduleClips(timeline: TimelineState, mixerState?: MixerState): Promise<void> {
     this.disposePlayers()
+    this.disposeMidiPlayback()
     if (mixerState) {
       this.updateMixerState(mixerState)
     }
@@ -198,6 +202,37 @@ export class MultiTrackPlaybackEngine {
       })
 
       for (const clip of track.clips) {
+        if (clip.type === 'midi') {
+          const synth = this.getOrCreateMidiSynth(track.id, chain)
+          if (!synth || !clip.notes || clip.notes.length === 0) {
+            continue
+          }
+
+          const transportSeconds = Tone.getTransport().seconds
+          const playheadPosition = getPlayheadPosition(
+            transportSeconds,
+            timeline.bpm,
+            timeline.timeSignature
+          )
+          const scheduledNotes = midiClipToScheduledNotes(
+            clip,
+            playheadPosition,
+            transportSeconds,
+            timeline.bpm,
+            timeline.timeSignature
+          )
+
+          for (const note of scheduledNotes) {
+            const eventId = Tone.getTransport().scheduleOnce((audioTime: number) => {
+              synth.triggerNote(note.pitch, audioTime, note.duration, note.velocity)
+            }, note.startTime)
+            this.midiEventIds.push(Number(eventId))
+            scheduledCount++
+          }
+
+          continue
+        }
+
         if (!clip.audioBufferId) {
           // eslint-disable-next-line no-console
           console.log('[MultiTrackPlaybackEngine] clip has no audioBufferId', clip.id)
@@ -275,6 +310,7 @@ export class MultiTrackPlaybackEngine {
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
     this.disposePlayers()
+    this.disposeMidiPlayback()
     this.isPlaying = false
 
     // eslint-disable-next-line no-console
@@ -283,6 +319,7 @@ export class MultiTrackPlaybackEngine {
 
   pause(): void {
     Tone.getTransport().pause()
+    this.releaseMidiVoices()
     this.isPlaying = false
   }
 
@@ -494,6 +531,59 @@ export class MultiTrackPlaybackEngine {
     }
   }
 
+  private getOrCreateMidiSynth(trackId: string, chain: TrackSignalChain): SimpleSynth | null {
+    const existing = this.midiSynths.get(trackId)
+    if (existing) return existing
+
+    const toneContext = Tone.getContext() as unknown as {
+      rawContext?: AudioContext
+      context?: AudioContext
+    }
+    const audioContext = toneContext.rawContext ?? toneContext.context
+    if (!audioContext?.createGain) return null
+
+    const output = audioContext.createGain()
+    const destination = chain.gain.input as unknown as AudioNode | undefined
+    if (destination?.connect) {
+      output.connect(destination)
+    } else {
+      output.connect(audioContext.destination)
+    }
+
+    const synth = new SimpleSynth({
+      context: audioContext,
+      output,
+      waveform: 'triangle',
+    })
+    this.midiSynths.set(trackId, synth)
+    return synth
+  }
+
+  private releaseMidiVoices(): void {
+    const toneContext = Tone.getContext() as unknown as {
+      rawContext?: AudioContext
+      context?: AudioContext
+    }
+    const audioContext = toneContext.rawContext ?? toneContext.context
+    const time = audioContext?.currentTime ?? 0
+
+    for (const synth of this.midiSynths.values()) {
+      synth.releaseAll(time)
+    }
+  }
+
+  private disposeMidiPlayback(): void {
+    this.releaseMidiVoices()
+    for (const eventId of this.midiEventIds) {
+      ;(Tone.getTransport() as { clear?: (eventId: number) => void }).clear?.(eventId)
+    }
+    this.midiEventIds = []
+    for (const synth of this.midiSynths.values()) {
+      synth.dispose()
+    }
+    this.midiSynths.clear()
+  }
+
   private syncInsertSlots(
     signatureKey: string,
     effectsChain: EffectsChain,
@@ -527,6 +617,7 @@ export class MultiTrackPlaybackEngine {
   }
 
   private disposeTrackChains(): void {
+    this.disposeMidiPlayback()
     for (const chain of this.trackChains.values()) {
       for (const sendGain of chain.sendGains.values()) {
         sendGain.disconnect()

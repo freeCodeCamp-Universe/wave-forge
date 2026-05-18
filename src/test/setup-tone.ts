@@ -13,11 +13,35 @@ const mockTransport = {
     callback(0)
     return 1
   }),
+  clear: vi.fn(),
   cancel: vi.fn(),
 }
 
 const mockContext = {
-  rawContext: { state: 'suspended' },
+  rawContext: {
+    state: 'suspended',
+    currentTime: 0,
+    destination: { connect: vi.fn(), disconnect: vi.fn() },
+    createGain: vi.fn(() => ({
+      gain: {
+        value: 0,
+        cancelScheduledValues: vi.fn(),
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+      },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    })),
+    createOscillator: vi.fn(() => ({
+      type: 'sine',
+      frequency: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    })),
+  },
 }
 
 mockTransport.start = vi.fn().mockImplementation(() => {

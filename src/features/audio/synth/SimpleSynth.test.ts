@@ -66,14 +66,14 @@ describe('SimpleSynth', () => {
     synth.noteOn(69, 1, 0.7)
 
     const oscillator = context.oscillators[0]
-    const gain = context.gains[0]
+    const gain = context.gains[1]
 
     expect(oscillator.type).toBe('triangle')
     expect(oscillator.frequency.setValueAtTime).toHaveBeenCalledWith(440, 1)
     expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 1)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.7, 1.02)
     expect(oscillator.connect).toHaveBeenCalledWith(gain)
-    expect(gain.connect).toHaveBeenCalledWith(context.destination)
+    expect(gain.connect).toHaveBeenCalledWith(context.gains[0])
     expect(oscillator.start).toHaveBeenCalledWith(1)
     expect(synth.getActiveVoiceCount()).toBe(1)
   })
@@ -89,7 +89,7 @@ describe('SimpleSynth', () => {
     synth.noteOff(69, 2)
 
     const oscillator = context.oscillators[0]
-    const gain = context.gains[0]
+    const gain = context.gains[1]
 
     expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(2)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.1)
@@ -107,7 +107,7 @@ describe('SimpleSynth', () => {
     synth.triggerNote(72, 3, 0.5, 0.6)
 
     const oscillator = context.oscillators[0]
-    const gain = context.gains[0]
+    const gain = context.gains[1]
 
     expect(oscillator.frequency.setValueAtTime).toHaveBeenCalledWith(midiPitchToFrequency(72), 3)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.6, 3.01)
@@ -123,7 +123,7 @@ describe('SimpleSynth', () => {
 
     expect(synth.getActiveVoiceCount()).toBe(0)
     expect(context.oscillators[0].disconnect).toHaveBeenCalled()
-    expect(context.gains[0].disconnect).toHaveBeenCalled()
+    expect(context.gains[1].disconnect).toHaveBeenCalled()
   })
 
   it('throws when used after dispose', () => {

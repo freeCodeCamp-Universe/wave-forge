@@ -26,6 +26,7 @@ export const midiPitchToFrequency = (pitch: number): number => 440 * 2 ** ((pitc
 export class SimpleSynth {
   private readonly context: AudioContext
   private readonly output: AudioNode
+  private readonly ownsOutput: boolean
   private readonly waveform: SimpleSynthWaveform
   private readonly attackSeconds: number
   private readonly releaseSeconds: number
@@ -37,7 +38,11 @@ export class SimpleSynth {
       window.AudioContext ??
       (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
     this.context = options.context ?? new AudioContextConstructor()
-    this.output = options.output ?? this.context.destination
+    this.output = options.output ?? this.context.createGain()
+    this.ownsOutput = !options.output
+    if (!options.output) {
+      this.output.connect(this.context.destination)
+    }
     this.waveform = options.waveform ?? DEFAULT_WAVEFORM
     this.attackSeconds = Math.max(0.001, options.attackSeconds ?? DEFAULT_ATTACK_SECONDS)
     this.releaseSeconds = Math.max(0.001, options.releaseSeconds ?? DEFAULT_RELEASE_SECONDS)
@@ -93,6 +98,12 @@ export class SimpleSynth {
     voice.stopTime = stopTime
   }
 
+  releaseAll(time = this.context.currentTime): void {
+    for (const pitch of this.voices.keys()) {
+      this.noteOff(pitch, time)
+    }
+  }
+
   triggerNote(pitch: number, startTime: number, duration: number, velocity = 0.8): void {
     this.noteOn(pitch, startTime, velocity)
     this.noteOff(pitch, startTime + Math.max(0, duration))
@@ -123,6 +134,10 @@ export class SimpleSynth {
       voice.oscillator.disconnect()
       voice.gain.disconnect()
       this.voices.delete(pitch)
+    }
+
+    if (this.ownsOutput) {
+      this.output.disconnect()
     }
 
     this.disposed = true
