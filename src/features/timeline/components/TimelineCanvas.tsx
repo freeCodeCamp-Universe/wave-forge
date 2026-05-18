@@ -44,6 +44,41 @@ export const getDefaultViewport = (beatsPerBar = 4): TimelineViewport => ({
   beatsPerBar,
 })
 
+export const visibleGridLeft = TRACK_HEADER_WIDTH
+
+export const clampTimelineScrollLeft = (scrollLeft: number): number =>
+  Number.isFinite(scrollLeft) ? Math.max(0, scrollLeft) : 0
+
+export const getTimelineScrollLeft = (viewport: TimelineViewport): number =>
+  clampTimelineScrollLeft(viewport.scrollX)
+
+const getPixelsPerBeat = (viewport: TimelineViewport): number =>
+  viewport.pixelsPerBeat * viewport.zoom
+
+export const timeToGridX = (
+  beat: number,
+  viewport: TimelineViewport,
+  gridLeft = visibleGridLeft
+): number => {
+  const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
+  return gridLeft + safeBeat * getPixelsPerBeat(viewport) - getTimelineScrollLeft(viewport)
+}
+
+export const gridXToTime = (
+  x: number,
+  viewport: TimelineViewport,
+  gridLeft = visibleGridLeft
+): number => {
+  const pixelsIntoGrid = Number.isFinite(x) ? Math.max(0, x - gridLeft) : 0
+  return (getTimelineScrollLeft(viewport) + pixelsIntoGrid) / getPixelsPerBeat(viewport)
+}
+
+export const getClampedPlayheadX = (
+  beat: number,
+  viewport: TimelineViewport,
+  gridLeft = visibleGridLeft
+): number => Math.max(gridLeft, timeToGridX(beat, viewport, gridLeft))
+
 const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
   const beatsPerBar = timeSignature[0]
   return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
@@ -55,7 +90,8 @@ export const timePositionToPixels = (time: TimePosition, viewport: TimelineViewp
 }
 
 export const pixelsToTimePosition = (pixels: number, viewport: TimelineViewport): TimePosition => {
-  const totalBeats = pixels / (viewport.pixelsPerBeat * viewport.zoom)
+  const safePixels = Number.isFinite(pixels) ? Math.max(0, pixels) : 0
+  const totalBeats = safePixels / getPixelsPerBeat(viewport)
   const bars = Math.floor(totalBeats / viewport.beatsPerBar) + 1
   const remainingBeats = Math.floor(totalBeats % viewport.beatsPerBar)
   const sixteenths = Math.floor((totalBeats % 1) * 4)
@@ -150,8 +186,8 @@ export const hitTestClip = (
   timeline: TimelineState,
   viewport: TimelineViewport
 ): ClipHitResult | null => {
-  const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-  const startBeat = viewport.scrollX / pixelsPerBeat
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+  const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
 
   const trackIndex = Math.floor((y - HEADER_HEIGHT) / TRACK_HEIGHT)
   if (trackIndex < 0 || trackIndex >= timeline.tracks.length) {
@@ -162,7 +198,7 @@ export const hitTestClip = (
   const xInTimeline = x - TRACK_HEADER_WIDTH
 
   if (xInTimeline < 0) {
-    return { clip: track.clips[0], trackIndex, edge: null }
+    return null
   }
 
   const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.beatsPerBar)
@@ -273,13 +309,12 @@ const drawClip = (
   clip: Clip,
   trackIndex: number,
   viewport: TimelineViewport,
-  startBeat: number,
   isSelected: boolean,
   dragState: DragState | null,
   overlapVisual: ClipOverlapVisual,
   liveWaveformData?: Float32Array
 ): void => {
-  const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
 
   let clipStartBeats = timePositionToBeats(clip.startTime, [viewport.beatsPerBar, 4])
 
@@ -289,7 +324,7 @@ const drawClip = (
 
   const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
 
-  const x = (clipStartBeats - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
+  const x = timeToGridX(clipStartBeats, viewport)
   const laneOffset = overlapVisual.lane * CLIP_OVERLAP_LANE_OFFSET
   const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
   const width = clipDurationBeats * pixelsPerBeat
@@ -776,7 +811,6 @@ const drawTracks = (
   ctx: CanvasRenderingContext2D,
   tracks: Track[],
   viewport: TimelineViewport,
-  startBeat: number,
   selectedClipId: string | null,
   dragState: DragState | null,
   recordingPreviewWaveforms: Map<string, Float32Array> | null
@@ -821,7 +855,6 @@ const drawTracks = (
           clip,
           displayTrackIndex,
           viewport,
-          startBeat,
           clip.id === selectedClipId,
           dragState,
           overlapVisual,
@@ -834,11 +867,9 @@ const drawTracks = (
 const drawPlayhead = (
   ctx: CanvasRenderingContext2D,
   currentBeat: number,
-  viewport: TimelineViewport,
-  startBeat: number
+  viewport: TimelineViewport
 ): void => {
-  const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-  const x = (currentBeat - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
+  const x = getClampedPlayheadX(currentBeat, viewport)
 
   ctx.strokeStyle = '#acd157'
   ctx.lineWidth = 2
@@ -859,8 +890,8 @@ const drawPlayhead = (
 
 const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void => {
   const { timeline, viewport, dragState, playheadBeat, scrubBeats } = data
-  const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-  const startBeat = viewport.scrollX / pixelsPerBeat
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+  const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
 
   ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height)
 
@@ -870,7 +901,6 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     ctx,
     timeline.tracks,
     viewport,
-    startBeat,
     data.selectedClipId,
     dragState,
     data.recordingPreviewWaveforms
@@ -884,7 +914,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
         : (timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
           timeline.currentTime.beats +
           timeline.currentTime.sixteenths / 4
-  drawPlayhead(ctx, currentBeat, viewport, startBeat)
+  drawPlayhead(ctx, currentBeat, viewport)
 }
 
 interface UseTimelineScrollReturn {
@@ -907,7 +937,7 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
         return { ...prev, zoom: newZoom }
       }
 
-      const newScrollX = Math.max(0, prev.scrollX + e.deltaX + e.deltaY)
+      const newScrollX = clampTimelineScrollLeft(prev.scrollX + e.deltaX + e.deltaY)
       return { ...prev, scrollX: newScrollX }
     })
   }, [])
@@ -920,7 +950,10 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
   }, [])
 
   const setScrollX = useCallback((scrollX: number) => {
-    setViewport((prev: TimelineViewport) => ({ ...prev, scrollX: Math.max(0, scrollX) }))
+    setViewport((prev: TimelineViewport) => ({
+      ...prev,
+      scrollX: clampTimelineScrollLeft(scrollX),
+    }))
   }, [])
 
   return { viewport, handleWheel, setZoom, setScrollX }
@@ -1056,11 +1089,6 @@ export const TimelineCanvas = ({
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }, [])
 
-  const pixelsToBeats = useCallback((pixels: number): number => {
-    const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
-    return viewportRef.current.scrollX + pixels / pixelsPerBeat
-  }, [])
-
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const pos = getMousePos(e)
@@ -1068,7 +1096,7 @@ export const TimelineCanvas = ({
 
       if (pos.y <= HEADER_HEIGHT && pos.x > TRACK_HEADER_WIDTH) {
         isScrubbingRef.current = true
-        const beats = pixelsToBeats(pos.x - TRACK_HEADER_WIDTH)
+        const beats = gridXToTime(pos.x, viewportRef.current)
         scrubBeatsRef.current = Math.max(0, beats)
         canvasRef.current!.style.cursor = 'ew-resize'
         if (onSeek) onSeek(Math.max(0, beats))
@@ -1103,7 +1131,7 @@ export const TimelineCanvas = ({
         dragRef.current = null
       }
     },
-    [getMousePos, pixelsToBeats, onClipSelect, onSeek]
+    [getMousePos, onClipSelect, onSeek]
   )
 
   const handleMouseMove = useCallback(
@@ -1112,7 +1140,7 @@ export const TimelineCanvas = ({
       if (!pos) return
 
       if (isScrubbingRef.current) {
-        const beats = pixelsToBeats(pos.x - TRACK_HEADER_WIDTH)
+        const beats = gridXToTime(pos.x, viewportRef.current)
         scrubBeatsRef.current = Math.max(0, beats)
         if (onSeek) onSeek(Math.max(0, beats))
         return
@@ -1148,7 +1176,7 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getMousePos, pixelsToBeats, handleMouseDown]
+    [getMousePos, handleMouseDown]
   )
 
   const handleMouseUp = useCallback(() => {

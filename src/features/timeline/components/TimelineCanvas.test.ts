@@ -1,5 +1,16 @@
-import { describe, expect, it } from 'vitest'
-import { getMidiNotePreviewRects } from './TimelineCanvas'
+import { act, renderHook } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import {
+  TRACK_HEADER_WIDTH,
+  clampTimelineScrollLeft,
+  getClampedPlayheadX,
+  getDefaultViewport,
+  getMidiNotePreviewRects,
+  gridXToTime,
+  pixelsToTimePosition,
+  timeToGridX,
+  useTimelineScroll,
+} from './TimelineCanvas'
 import type { Clip } from '../types'
 
 describe('getMidiNotePreviewRects', () => {
@@ -47,5 +58,58 @@ describe('getMidiNotePreviewRects', () => {
     const rects = getMidiNotePreviewRects({ ...midiClip, notes: [] }, 100, 40, 240, 60, 4)
 
     expect(rects).toEqual([])
+  })
+})
+
+describe('timeline grid coordinates', () => {
+  it('clamps scrollLeft to 0', () => {
+    expect(clampTimelineScrollLeft(-24)).toBe(0)
+    expect(clampTimelineScrollLeft(Number.NaN)).toBe(0)
+    expect(clampTimelineScrollLeft(96)).toBe(96)
+  })
+
+  it('keeps playhead at time 0 aligned with the grid start', () => {
+    expect(getClampedPlayheadX(0, getDefaultViewport())).toBe(TRACK_HEADER_WIDTH)
+  })
+
+  it('keeps playhead out of the track header when scrolled past time 0', () => {
+    const viewport = { ...getDefaultViewport(), scrollX: 240 }
+
+    expect(timeToGridX(0, viewport)).toBeLessThan(TRACK_HEADER_WIDTH)
+    expect(getClampedPlayheadX(0, viewport)).toBe(TRACK_HEADER_WIDTH)
+  })
+
+  it('clamps x-to-time before the grid start to 0', () => {
+    expect(gridXToTime(TRACK_HEADER_WIDTH - 40, getDefaultViewport())).toBe(0)
+    expect(pixelsToTimePosition(-40, getDefaultViewport())).toEqual({
+      bars: 1,
+      beats: 0,
+      sixteenths: 0,
+    })
+  })
+
+  it('uses scrollLeft as pixels when converting grid x to time', () => {
+    const viewport = { ...getDefaultViewport(), scrollX: 50 }
+
+    expect(gridXToTime(TRACK_HEADER_WIDTH, viewport)).toBe(1)
+    expect(timeToGridX(2, viewport)).toBe(TRACK_HEADER_WIDTH + 50)
+  })
+
+  it('keeps wheel scrolling left clamped at timeline start', () => {
+    const { result } = renderHook(() => useTimelineScroll(getDefaultViewport()))
+    const preventDefault = vi.fn()
+
+    act(() => {
+      result.current.handleWheel({
+        ctrlKey: false,
+        metaKey: false,
+        deltaX: -120,
+        deltaY: 0,
+        preventDefault,
+      } as unknown as Parameters<typeof result.current.handleWheel>[0])
+    })
+
+    expect(preventDefault).toHaveBeenCalledTimes(1)
+    expect(result.current.viewport.scrollX).toBe(0)
   })
 })
