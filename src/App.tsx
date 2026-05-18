@@ -1253,7 +1253,8 @@ function App() {
 
   const handleAddTrack = useCallback(
     (kind: 'audio' | 'midi') => {
-      const trackNumber = timeline.tracks.length + 1
+      const trackNumber =
+        timeline.tracks.filter((track) => (track.type ?? 'audio') === kind).length + 1
       const trackName = kind === 'midi' ? `MIDI Track ${trackNumber}` : `Track ${trackNumber}`
       const track = createTrack(crypto.randomUUID(), trackName, kind)
 
@@ -1266,7 +1267,7 @@ function App() {
       setSelectedTrackId(track.id)
       setPlaybackMessage(null)
     },
-    [markProjectDirty, recordUndoSnapshot, timeline.tracks.length]
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
   const handleDuplicateSelectedTrack = useCallback(() => {

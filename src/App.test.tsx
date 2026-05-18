@@ -341,7 +341,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
     expect(screen.getAllByText('Audio').length).toBeGreaterThan(0)
-    expect(screen.getByText('MIDI')).toBeInTheDocument()
+    expect(screen.getAllByText('MIDI').length).toBeGreaterThan(0)
 
     await saveProject()
     const saved = getLastSavedProject()
@@ -352,6 +352,13 @@ describe('App track menu actions', () => {
       'audio',
       'audio',
       'midi',
+    ])
+    expect(saved.timeline.tracks.map((track) => track.name)).toEqual([
+      'Track 1',
+      'Track 2',
+      'Track 3',
+      'Track 4',
+      'MIDI Track 1',
     ])
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
@@ -364,7 +371,7 @@ describe('App track menu actions', () => {
 
     expect(
       screen.getByText(
-        'Selected track is an audio track. Add or select a MIDI track before creating a MIDI clip.'
+        'Selected track is an audio track. Use Track > Convert to MIDI Track, or add/select a MIDI track.'
       )
     ).toBeInTheDocument()
 
@@ -447,7 +454,7 @@ describe('App track menu actions', () => {
 
     expect(
       screen.getByText(
-        'Selected track is an audio track. Add or select a MIDI track before creating a MIDI clip.'
+        'Selected track is an audio track. Use Track > Convert to MIDI Track, or add/select a MIDI track.'
       )
     ).toBeInTheDocument()
   })
