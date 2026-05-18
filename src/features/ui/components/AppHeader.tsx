@@ -5,6 +5,7 @@ export interface AppHeaderProps {
   projectName?: string
   isDirty?: boolean
   onAddTrack?: () => void
+  onNewProject?: () => void
   onSaveProject?: () => void
   onLoadProject?: () => void
   onExportWAV?: () => void
@@ -39,6 +40,7 @@ export function AppHeader({
   projectName = 'Untitled Project',
   isDirty = false,
   onAddTrack,
+  onNewProject,
   onSaveProject,
   onLoadProject,
   onExportWAV,
@@ -96,7 +98,11 @@ export function AppHeader({
             </button>
             {openMenu === 'file' && (
               <div className="app-header__dropdown">
-                <DropdownItem label="New Project" shortcut="⌘N" />
+                <DropdownItem
+                  label="New Project"
+                  shortcut="⌘N"
+                  onClick={() => handleItem(onNewProject)}
+                />
                 <DropdownItem
                   label="Open"
                   shortcut="⌘O"

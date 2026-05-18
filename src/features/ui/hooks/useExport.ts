@@ -12,6 +12,7 @@ interface UseExportReturn {
   progress: number
   error: string | null
   clearError: () => void
+  resetExport: () => void
   exportWAV: (
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
@@ -114,6 +115,12 @@ export const useExport = (): UseExportReturn => {
     clearError: () => {
       setError(null)
       setStatus('idle')
+    },
+    resetExport: () => {
+      setError(null)
+      setStatus('idle')
+      setPhase(null)
+      setProgress(0)
     },
     exportWAV,
   }

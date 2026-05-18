@@ -143,6 +143,68 @@
   flex-direction: column;
 }
 
+.app-confirm-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 10, 35, 0.82);
+  padding: 1rem;
+}
+
+.app-confirm-modal {
+  width: min(420px, 100%);
+  background: var(--tertiary-background);
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+  padding: 1rem;
+}
+
+.app-confirm-modal__title {
+  margin: 0 0 0.5rem;
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 1rem;
+}
+
+.app-confirm-modal__copy {
+  margin: 0;
+  color: var(--secondary-color);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.app-confirm-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.app-confirm-modal__btn {
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--secondary-background);
+  color: var(--primary-color);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  padding: 0.45rem 0.7rem;
+}
+
+.app-confirm-modal__btn:hover,
+.app-confirm-modal__btn:focus-visible {
+  border-color: var(--accent-blue);
+}
+
+.app-confirm-modal__btn--danger {
+  background: var(--accent-red);
+  border-color: var(--accent-red);
+  color: var(--primary-background);
+}
+
 .daw-container {
   flex: 1;
   display: flex;

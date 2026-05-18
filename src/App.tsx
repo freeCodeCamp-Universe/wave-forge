@@ -152,6 +152,7 @@ function App() {
   const [projectName, setProjectName] = useState('Untitled Project')
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [isDirty, setIsDirty] = useState(false)
+  const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
@@ -477,8 +478,47 @@ function App() {
     progress: exportProgress,
     error: exportError,
     clearError: clearExportError,
+    resetExport,
     exportWAV,
   } = useExport()
+
+  const resetProjectState = useCallback(() => {
+    stop()
+    cancelRecording()
+    removeRecordingPreviewClips()
+    resetExport()
+    setTimeline(initialTimeline)
+    setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
+    setSelectedTrackId(null)
+    setSelectedClipId(null)
+    setRecordingTargetTrackIds([])
+    setRecordingError(null)
+    setPlaybackMessage(null)
+    setProjectId(null)
+    setProjectName('Untitled Project')
+    setLastSavedAt(null)
+    setIsDirty(false)
+    setIsNewProjectConfirmOpen(false)
+    recordingPreviewClipIdsRef.current = []
+    recordStartSecondsRef.current = 0
+  }, [cancelRecording, removeRecordingPreviewClips, resetExport, stop])
+
+  const handleNewProject = useCallback(() => {
+    if (isDirty) {
+      setIsNewProjectConfirmOpen(true)
+      return
+    }
+
+    resetProjectState()
+  }, [isDirty, resetProjectState])
+
+  const cancelNewProject = useCallback(() => {
+    setIsNewProjectConfirmOpen(false)
+  }, [])
+
+  const confirmNewProject = useCallback(() => {
+    resetProjectState()
+  }, [resetProjectState])
 
   const handleExport = useCallback(async () => {
     // Collect blob:// audio buffers referenced by clips in the timeline
@@ -1016,6 +1056,7 @@ function App() {
         isExporting={exportStatus === 'exporting'}
         projectName={projectName}
         isDirty={isDirty}
+        onNewProject={handleNewProject}
         onSaveProject={handleSave}
         onLoadProject={() => {
           void handleLoad()
@@ -1025,6 +1066,35 @@ function App() {
         }}
       />
       <main className="app-main">
+        {isNewProjectConfirmOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="new-project-confirm-title"
+            >
+              <h2 id="new-project-confirm-title" className="app-confirm-modal__title">
+                Create new project?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                You have unsaved changes. Creating a new project will discard them.
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button type="button" className="app-confirm-modal__btn" onClick={cancelNewProject}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--danger"
+                  onClick={confirmNewProject}
+                >
+                  New Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
