@@ -1,7 +1,14 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
+  createSeededRandom,
+  getVelocityPaintHits,
+  humanizeMidiNoteVelocities,
+  interpolateVelocityAtX,
+  isPitchInScale,
   getMidiVelocityValue,
+  normalizeRootNote,
   PIANO_ROLL_GUTTER_WIDTH,
   quantizeBeat,
   snapBeat,
@@ -49,6 +56,26 @@ const editableMidiClip: Clip = {
   ],
 }
 
+const VelocityPaintHarness = ({
+  clip,
+  onUpdateMidiNotes,
+}: {
+  clip: Clip
+  onUpdateMidiNotes: (notes: MidiNote[]) => void
+}) => {
+  const [notes, setNotes] = useState(clip.notes ?? [])
+
+  return (
+    <PianoRoll
+      selectedClip={{ ...clip, notes }}
+      onUpdateMidiNotes={(nextNotes) => {
+        setNotes(nextNotes)
+        onUpdateMidiNotes(nextNotes)
+      }}
+    />
+  )
+}
+
 describe('PianoRoll', () => {
   it('snaps beats to the selected increment', () => {
     expect(snapBeat(1.2, 0.5)).toBe(1)
@@ -58,6 +85,77 @@ describe('PianoRoll', () => {
 
   it('defaults missing velocity to 100', () => {
     expect(getMidiVelocityValue(undefined)).toBe(100)
+  })
+
+  it('normalizes root notes for scale helpers', () => {
+    expect(normalizeRootNote('C#')).toBe(1)
+    expect(normalizeRootNote(14)).toBe(2)
+    expect(normalizeRootNote(-1)).toBe(11)
+    expect(normalizeRootNote('bad-note')).toBe(0)
+  })
+
+  it('detects whether a pitch belongs to a selected scale', () => {
+    expect(isPitchInScale(64, 'C', 'major')).toBe(true)
+    expect(isPitchInScale(61, 'C', 'major')).toBe(false)
+    expect(isPitchInScale(63, 'C', 'minor')).toBe(true)
+    expect(isPitchInScale(61, 'C', 'chromatic')).toBe(true)
+  })
+
+  it('interpolates painted velocity values consistently', () => {
+    expect(
+      interpolateVelocityAtX(
+        [
+          { x: 0, velocity: 10 },
+          { x: 100, velocity: 110 },
+        ],
+        50
+      )
+    ).toBe(60)
+    expect(interpolateVelocityAtX([{ x: 0, velocity: 300 }], 20)).toBe(127)
+    expect(interpolateVelocityAtX([], 20)).toBe(100)
+  })
+
+  it('detects velocity bars crossed by a paint gesture path', () => {
+    expect(
+      getVelocityPaintHits(
+        [
+          { noteId: 'note-1', left: 10, right: 22 },
+          { noteId: 'note-2', left: 50, right: 62 },
+          { noteId: 'note-3', left: 110, right: 122 },
+        ],
+        [
+          { x: 16, velocity: 100 },
+          { x: 56, velocity: 80 },
+        ]
+      )
+    ).toEqual(['note-1', 'note-2'])
+  })
+
+  it('keeps humanized velocity values in MIDI range', () => {
+    const notes: MidiNote[] = [
+      { id: 'soft', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 2 },
+      { id: 'loud', pitch: 64, startBeat: 1, durationBeats: 1, velocity: 126 },
+    ]
+
+    expect(humanizeMidiNoteVelocities(notes, 'strong', null, () => 0)).toEqual([
+      expect.objectContaining({ id: 'soft', velocity: 1 }),
+      expect.objectContaining({ id: 'loud', velocity: 110 }),
+    ])
+    expect(humanizeMidiNoteVelocities(notes, 'strong', null, () => 1)).toEqual([
+      expect.objectContaining({ id: 'soft', velocity: 18 }),
+      expect.objectContaining({ id: 'loud', velocity: 127 }),
+    ])
+  })
+
+  it('uses seeded randomness deterministically when humanizing velocities', () => {
+    const notes: MidiNote[] = [
+      { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 80 },
+      { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 1, velocity: 80 },
+    ]
+
+    expect(humanizeMidiNoteVelocities(notes, 'medium', null, createSeededRandom(7))).toEqual(
+      humanizeMidiNoteVelocities(notes, 'medium', null, createSeededRandom(7))
+    )
   })
 
   it('asks the user to select a MIDI clip when no clip is selected', () => {
@@ -127,6 +225,89 @@ describe('PianoRoll', () => {
         velocity: 77,
       }),
     ])
+  })
+
+  it('humanizes only the selected note velocity when a note is selected', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(1)
+
+    try {
+      render(
+        <PianoRoll
+          selectedClip={{
+            ...editableMidiClip,
+            notes: [
+              { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 50 },
+              { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 1, velocity: 60 },
+            ],
+          }}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.mouseDown(screen.getByTitle('Velocity 60'))
+      fireEvent.click(screen.getByRole('button', { name: 'Humanize Velocity' }))
+
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({
+          id: 'note-1',
+          pitch: 60,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 50,
+        }),
+        expect.objectContaining({
+          id: 'note-2',
+          pitch: 64,
+          startBeat: 1,
+          durationBeats: 1,
+          velocity: 64,
+        }),
+      ])
+    } finally {
+      randomSpy.mockRestore()
+    }
+  })
+
+  it('humanizes all note velocities when no note is selected', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(1)
+
+    try {
+      render(
+        <PianoRoll
+          selectedClip={{
+            ...editableMidiClip,
+            notes: [
+              { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 50 },
+              { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 2, velocity: 60 },
+            ],
+          }}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Humanize Velocity' }))
+
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({
+          id: 'note-1',
+          pitch: 60,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 54,
+        }),
+        expect.objectContaining({
+          id: 'note-2',
+          pitch: 64,
+          startBeat: 1,
+          durationBeats: 2,
+          velocity: 64,
+        }),
+      ])
+    } finally {
+      randomSpy.mockRestore()
+    }
   })
 
   it('clamps invalid selected note inspector edits safely', () => {
@@ -209,6 +390,34 @@ describe('PianoRoll', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
     expect(screen.getByLabelText('Snap')).toHaveValue('1/4')
+  })
+
+  it('highlights pitch rows that belong to the selected scale', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.getByText('E4').parentElement).toHaveClass('piano-roll__pitch-row--in-scale')
+    expect(screen.getByText('C#4').parentElement).toHaveClass(
+      'piano-roll__pitch-row--out-of-scale'
+    )
+  })
+
+  it('emphasizes root rows and octave boundary rows', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.change(screen.getByLabelText('Root'), { target: { value: 'D' } })
+
+    expect(screen.getByText('D4').parentElement).toHaveClass('piano-roll__pitch-row--root')
+    expect(screen.getByText('C4').parentElement).toHaveClass('piano-roll__pitch-row--octave')
+    expect(screen.getByText('C4').parentElement).not.toHaveClass('piano-roll__pitch-row--root')
+  })
+
+  it('highlights all pitch rows for the chromatic scale', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.change(screen.getByLabelText('Scale'), { target: { value: 'chromatic' } })
+
+    expect(document.querySelectorAll('.piano-roll__pitch-row--in-scale')).toHaveLength(24)
+    expect(document.querySelectorAll('.piano-roll__pitch-row--out-of-scale')).toHaveLength(0)
   })
 
   it('does not add notes when clicking in the pitch-label gutter', () => {
@@ -460,6 +669,7 @@ describe('PianoRoll', () => {
     expect(screen.getByText('No notes yet. Click in the grid to add one.')).toHaveClass(
       'piano-roll__empty-hint'
     )
+    expect(screen.queryByText('Select a note to inspect MIDI values')).not.toBeInTheDocument()
     expect(document.querySelector('.piano-roll__grid')).not.toContainElement(
       screen.getByText('No notes yet. Click in the grid to add one.')
     )
@@ -683,6 +893,69 @@ describe('PianoRoll', () => {
         velocity: 92,
       }),
     ])
+  })
+
+  it('paints multiple crossed note velocities with shift-drag', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 92,
+          width: 1200,
+          height: 92,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(
+        <VelocityPaintHarness
+          clip={{
+            ...editableMidiClip,
+            notes: [
+              { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 40 },
+              { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 1, velocity: 60 },
+              { id: 'note-3', pitch: 67, startBeat: 4, durationBeats: 1, velocity: 70 },
+            ],
+          }}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.mouseDown(screen.getByTitle('Velocity 40'), {
+        shiftKey: true,
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 6,
+        clientY: 20,
+      })
+      fireEvent.mouseMove(document.querySelector('.piano-roll__velocity-lane')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 66,
+        clientY: 60,
+      })
+
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({
+          id: 'note-1',
+          velocity: 99,
+        }),
+        expect.objectContaining({
+          id: 'note-2',
+          velocity: 44,
+        }),
+        expect.objectContaining({
+          id: 'note-3',
+          velocity: 70,
+        }),
+      ])
+      expect(document.querySelectorAll('.piano-roll__velocity-bar--painted')).toHaveLength(2)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
   })
 
   it('clamps velocity changes between 1 and 127', () => {

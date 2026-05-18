@@ -36,8 +36,12 @@ const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_GUTTER_WIDTH = 64
 const CLEAR_NOTES_CONFIRM_THRESHOLD = 8
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
+const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
+const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
 
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
+export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
+export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
 
 const SNAP_BEAT_INCREMENTS: Record<PianoRollSnapResolution, number> = {
   '1/1': 4,
@@ -45,6 +49,19 @@ const SNAP_BEAT_INCREMENTS: Record<PianoRollSnapResolution, number> = {
   '1/4': 1,
   '1/8': 0.5,
   '1/16': 0.25,
+}
+
+const HUMANIZE_VELOCITY_RANGES: Record<HumanizeVelocityAmount, number> = {
+  subtle: 4,
+  medium: 9,
+  strong: 16,
+}
+
+const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
+  major: [0, 2, 4, 5, 7, 9, 11],
+  minor: [0, 2, 3, 5, 7, 8, 10],
+  pentatonic: [0, 2, 4, 7, 9],
+  chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 }
 
 export const snapBeat = (value: number, snapIncrement: number): number => {
@@ -60,6 +77,17 @@ export const quantizeBeat = (value: number, snapIncrement: number): number =>
 
 type EditMode = 'draw' | 'move' | 'resize' | 'velocity'
 
+export interface VelocityPaintPoint {
+  x: number
+  velocity: number
+}
+
+export interface VelocityPaintTarget {
+  noteId: string
+  left: number
+  right: number
+}
+
 interface NoteEditState {
   mode: EditMode
   noteId: string
@@ -69,6 +97,10 @@ interface NoteEditState {
   originalDurationBeats: number
   originalPitch: number
   originalVelocity: number
+}
+
+interface VelocityPaintState {
+  points: VelocityPaintPoint[]
 }
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -86,6 +118,148 @@ export const getMidiVelocityValue = (velocity?: number): number => {
   return clamp(Math.round(velocity ?? DEFAULT_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
 }
 
+export const interpolateVelocityAtX = (points: VelocityPaintPoint[], x: number): number => {
+  if (points.length === 0) {
+    return DEFAULT_MIDI_VELOCITY
+  }
+
+  const sortedPoints = [...points].sort((a, b) => a.x - b.x)
+  if (x <= sortedPoints[0].x) {
+    return clamp(Math.round(sortedPoints[0].velocity), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+  }
+
+  const lastPoint = sortedPoints[sortedPoints.length - 1]
+  if (x >= lastPoint.x) {
+    return clamp(Math.round(lastPoint.velocity), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+  }
+
+  for (let index = 1; index < sortedPoints.length; index += 1) {
+    const previousPoint = sortedPoints[index - 1]
+    const nextPoint = sortedPoints[index]
+    if (x > nextPoint.x) continue
+
+    if (previousPoint.x === nextPoint.x) {
+      return clamp(Math.round(nextPoint.velocity), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+    }
+
+    const progress = (x - previousPoint.x) / (nextPoint.x - previousPoint.x)
+    return clamp(
+      Math.round(previousPoint.velocity + (nextPoint.velocity - previousPoint.velocity) * progress),
+      MIN_MIDI_VELOCITY,
+      MAX_MIDI_VELOCITY
+    )
+  }
+
+  return clamp(Math.round(lastPoint.velocity), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+}
+
+export const getVelocityPaintHits = (
+  targets: VelocityPaintTarget[],
+  points: VelocityPaintPoint[]
+): string[] => {
+  if (points.length === 0) {
+    return []
+  }
+
+  const hitIds = new Set<string>()
+  const segments =
+    points.length === 1
+      ? [{ startX: points[0].x, endX: points[0].x }]
+      : points.slice(1).map((point, index) => ({
+          startX: points[index].x,
+          endX: point.x,
+        }))
+
+  targets.forEach((target) => {
+    segments.forEach((segment) => {
+      const segmentLeft = Math.min(segment.startX, segment.endX)
+      const segmentRight = Math.max(segment.startX, segment.endX)
+      const targetCenter = (target.left + target.right) / 2
+      const segmentIntersectsTarget = segmentRight >= target.left && segmentLeft <= target.right
+      const targetCenterInSegment = targetCenter >= segmentLeft && targetCenter <= segmentRight
+
+      if (segmentIntersectsTarget || targetCenterInSegment) {
+        hitIds.add(target.noteId)
+      }
+    })
+  })
+
+  return Array.from(hitIds)
+}
+
+export const createSeededRandom = (seed: number): (() => number) => {
+  let state = seed >>> 0
+
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0
+    return state / 0x100000000
+  }
+}
+
+export const humanizeMidiNoteVelocities = (
+  notes: MidiNote[],
+  amount: HumanizeVelocityAmount,
+  targetNoteIds: string[] | null = null,
+  random: () => number = Math.random
+): MidiNote[] => {
+  const range = HUMANIZE_VELOCITY_RANGES[amount]
+  const targetIdSet = targetNoteIds ? new Set(targetNoteIds) : null
+
+  return notes.map((note) => {
+    if (targetIdSet && !targetIdSet.has(note.id)) {
+      return note
+    }
+
+    const delta = Math.round((random() * 2 - 1) * range)
+
+    return {
+      ...note,
+      velocity: clamp(
+        getMidiVelocityValue(note.velocity) + delta,
+        MIN_MIDI_VELOCITY,
+        MAX_MIDI_VELOCITY
+      ),
+    }
+  })
+}
+
+export const normalizeRootNote = (root: string | number): number => {
+  if (typeof root === 'number') {
+    return ((Math.round(root) % 12) + 12) % 12
+  }
+
+  const rootIndex = PITCH_NAMES.findIndex((pitchName) => pitchName === root.trim().toUpperCase())
+  return rootIndex === -1 ? 0 : rootIndex
+}
+
+export const isPitchInScale = (pitch: number, root: string | number, scale: PianoRollScale): boolean => {
+  const pitchClass = normalizeRootNote(pitch)
+  const rootClass = normalizeRootNote(root)
+  const interval = (pitchClass - rootClass + 12) % 12
+
+  return SCALE_INTERVALS[scale].includes(interval)
+}
+
+const snapPitchToScale = (pitch: number, root: string | number, scale: PianoRollScale): number => {
+  if (isPitchInScale(pitch, root, scale)) {
+    return pitch
+  }
+
+  for (let distance = 1; distance < 12; distance += 1) {
+    const higherPitch = pitch + distance
+    if (higherPitch <= MAX_MIDI_PITCH && isPitchInScale(higherPitch, root, scale)) {
+      return higherPitch
+    }
+
+    const lowerPitch = pitch - distance
+    if (lowerPitch >= MIN_MIDI_PITCH && isPitchInScale(lowerPitch, root, scale)) {
+      return lowerPitch
+    }
+  }
+
+  return pitch
+}
+
 const getNumericInputValue = (value: string, fallback: number): number => {
   const numericValue = Number(value)
   return Number.isFinite(numericValue) ? numericValue : fallback
@@ -97,12 +271,19 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const velocityLaneRef = useRef<HTMLDivElement>(null)
   const velocityTooltipRef = useRef<HTMLDivElement>(null)
   const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
+  const [humanizeVelocityAmount, setHumanizeVelocityAmount] =
+    useState<HumanizeVelocityAmount>('subtle')
+  const [scaleRoot, setScaleRoot] = useState('C')
+  const [scaleType, setScaleType] = useState<PianoRollScale>('major')
+  const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
+  const [paintedVelocityNoteIds, setPaintedVelocityNoteIds] = useState<string[]>([])
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
+  const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
   notesRef.current = notes
   const rawClipDurationBeats =
     selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
@@ -169,6 +350,69 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     [updateNotes]
   )
 
+  const getVelocityPaintPoint = useCallback((event: React.MouseEvent): VelocityPaintPoint | null => {
+    const lane = velocityLaneRef.current
+    if (!lane) return null
+
+    const rect = lane.getBoundingClientRect()
+    const localY = event.clientY - rect.top
+    const velocity = clamp(
+      Math.round(MAX_MIDI_VELOCITY - (localY / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY),
+      MIN_MIDI_VELOCITY,
+      MAX_MIDI_VELOCITY
+    )
+
+    return {
+      x: event.clientX - rect.left,
+      velocity,
+    }
+  }, [])
+
+  const getVelocityPaintTargets = useCallback((paintNotes: MidiNote[]): VelocityPaintTarget[] => {
+    const startCounts = new Map<number, number>()
+
+    return paintNotes.map((note) => {
+      const stackIndex = startCounts.get(note.startBeat) ?? 0
+      startCounts.set(note.startBeat, stackIndex + 1)
+      const left =
+        PIANO_ROLL_GUTTER_WIDTH +
+        note.startBeat * BEAT_WIDTH +
+        stackIndex * VELOCITY_BAR_STACK_OFFSET
+
+      return {
+        noteId: note.id,
+        left,
+        right: left + VELOCITY_BAR_WIDTH,
+      }
+    })
+  }, [])
+
+  const applyVelocityPaint = useCallback(
+    (points: VelocityPaintPoint[]) => {
+      const currentNotes = notesRef.current
+      const targets = getVelocityPaintTargets(currentNotes)
+      const hitNoteIds = getVelocityPaintHits(targets, points)
+
+      setPaintedVelocityNoteIds(hitNoteIds)
+      if (hitNoteIds.length === 0) return
+
+      const hitNoteIdSet = new Set(hitNoteIds)
+      updateNotes(
+        currentNotes.map((note) => {
+          if (!hitNoteIdSet.has(note.id)) return note
+          const target = targets.find((candidate) => candidate.noteId === note.id)
+          if (!target) return note
+
+          return {
+            ...note,
+            velocity: interpolateVelocityAtX(points, (target.left + target.right) / 2),
+          }
+        })
+      )
+    },
+    [getVelocityPaintTargets, updateNotes]
+  )
+
   const updateVelocityTooltip = useCallback(
     (event: React.MouseEvent, velocity: number, isSelected: boolean) => {
       const lane = velocityLaneRef.current
@@ -211,6 +455,21 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     tooltip.setAttribute('aria-hidden', 'true')
     tooltip.textContent = ''
   }, [])
+
+  const startVelocityPaint = useCallback(
+    (event: React.MouseEvent) => {
+      const point = getVelocityPaintPoint(event)
+      if (!point) return
+
+      event.preventDefault()
+      rootRef.current?.focus()
+      editStateRef.current = null
+      velocityPaintStateRef.current = { points: [point] }
+      updateVelocityTooltip(event, point.velocity, true)
+      applyVelocityPaint([point])
+    },
+    [applyVelocityPaint, getVelocityPaintPoint, updateVelocityTooltip]
+  )
 
   const updateSelectedNote = useCallback(
     (patch: Partial<MidiNote>) => {
@@ -267,15 +526,30 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     [updateSelectedNote]
   )
 
+  const handleHumanizeVelocity = useCallback(() => {
+    if (notesRef.current.length === 0) return
+
+    updateNotes(
+      humanizeMidiNoteVelocities(
+        notesRef.current,
+        humanizeVelocityAmount,
+        selectedNote ? [selectedNote.id] : null
+      )
+    )
+  }, [humanizeVelocityAmount, selectedNote, updateNotes])
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       const pos = getGridPosition(e)
       if (!pos) return
       const startBeat = clamp(pos.beat, 0, Math.max(0, clipDurationBeats - snapIncrement))
+      const pitch = isScaleSnapEnabled
+        ? snapPitchToScale(pos.pitch, scaleRoot, scaleType)
+        : pos.pitch
 
       const newNote: MidiNote = {
         id: crypto.randomUUID(),
-        pitch: pos.pitch,
+        pitch,
         startBeat,
         durationBeats: snapIncrement,
         velocity: DEFAULT_MIDI_VELOCITY,
@@ -295,7 +569,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalVelocity: getMidiVelocityValue(newNote.velocity),
       }
     },
-    [clipDurationBeats, snapIncrement, updateNotes]
+    [clipDurationBeats, isScaleSnapEnabled, scaleRoot, scaleType, snapIncrement, updateNotes]
   )
 
   const handleNoteMouseDown = useCallback(
@@ -320,6 +594,11 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const handleVelocityMouseDown = useCallback(
     (note: MidiNote) => (e: React.MouseEvent) => {
       e.stopPropagation()
+      if (e.shiftKey) {
+        startVelocityPaint(e)
+        return
+      }
+
       const velocity = getMidiVelocityValue(note.velocity)
       setSelectedNoteId(note.id)
       rootRef.current?.focus()
@@ -335,11 +614,23 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       }
       updateVelocityTooltip(e, velocity, true)
     },
-    [updateVelocityTooltip]
+    [startVelocityPaint, updateVelocityTooltip]
   )
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
+      const paintState = velocityPaintStateRef.current
+      if (paintState) {
+        const point = getVelocityPaintPoint(e)
+        if (!point) return
+
+        const nextPoints = [...paintState.points, point]
+        velocityPaintStateRef.current = { points: nextPoints }
+        updateVelocityTooltip(e, point.velocity, true)
+        applyVelocityPaint(nextPoints)
+        return
+      }
+
       const editState = editStateRef.current
       if (!editState) return
 
@@ -390,15 +681,35 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       )
       updateNote(editState.noteId, { durationBeats: newDuration })
     },
-    [clipDurationBeats, snapIncrement, updateNote, updateVelocityTooltip]
+    [
+      applyVelocityPaint,
+      clipDurationBeats,
+      getVelocityPaintPoint,
+      snapIncrement,
+      updateNote,
+      updateVelocityTooltip,
+    ]
   )
 
   const handleMouseUp = useCallback(() => {
     if (editStateRef.current?.mode === 'velocity') {
       hideVelocityTooltip()
     }
+    if (velocityPaintStateRef.current) {
+      hideVelocityTooltip()
+    }
     editStateRef.current = null
+    velocityPaintStateRef.current = null
+    setPaintedVelocityNoteIds([])
   }, [hideVelocityTooltip])
+
+  const handleVelocityLaneMouseDown = useCallback(
+    (event: React.MouseEvent) => {
+      if (!event.shiftKey) return
+      startVelocityPaint(event)
+    },
+    [startVelocityPaint]
+  )
 
   const handleDeleteNote = useCallback(
     (noteId: string) => {
@@ -511,6 +822,69 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
               </option>
             ))}
           </select>
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-humanize-velocity">
+            Humanize
+          </label>
+          <select
+            id="piano-roll-humanize-velocity"
+            className="piano-roll__snap-select"
+            value={humanizeVelocityAmount}
+            onChange={(event) =>
+              setHumanizeVelocityAmount(event.currentTarget.value as HumanizeVelocityAmount)
+            }
+          >
+            {HUMANIZE_VELOCITY_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__humanize-btn"
+            onClick={handleHumanizeVelocity}
+            disabled={notes.length === 0}
+          >
+            Humanize Velocity
+          </button>
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
+            Root
+          </label>
+          <select
+            id="piano-roll-scale-root"
+            className="piano-roll__snap-select"
+            value={scaleRoot}
+            onChange={(event) => setScaleRoot(event.currentTarget.value)}
+          >
+            {PITCH_NAMES.map((pitchName) => (
+              <option key={pitchName} value={pitchName}>
+                {pitchName}
+              </option>
+            ))}
+          </select>
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-scale">
+            Scale
+          </label>
+          <select
+            id="piano-roll-scale"
+            className="piano-roll__snap-select"
+            value={scaleType}
+            onChange={(event) => setScaleType(event.currentTarget.value as PianoRollScale)}
+          >
+            {SCALE_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+          <label className="piano-roll__scale-snap">
+            <input
+              type="checkbox"
+              checked={isScaleSnapEnabled}
+              onChange={(event) => setIsScaleSnapEnabled(event.currentTarget.checked)}
+            />
+            Scale Snap
+          </label>
           <button
             type="button"
             className="piano-roll__clear-btn"
@@ -577,8 +951,10 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
               />
             </label>
           </>
-        ) : (
+        ) : notes.length > 0 ? (
           <div className="piano-roll__inspector-empty">Select a note to inspect MIDI values</div>
+        ) : (
+          <div className="piano-roll__inspector-empty" aria-hidden="true" />
         )}
       </div>
 
@@ -603,10 +979,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
             {Array.from({ length: PITCH_COUNT }, (_, i) => {
               const pitch = MIN_PITCH + (PITCH_COUNT - 1 - i)
               const isBlack = PITCH_NAMES[pitch % 12].includes('#')
+              const isInScale = isPitchInScale(pitch, scaleRoot, scaleType)
+              const isRoot = normalizeRootNote(pitch) === normalizeRootNote(scaleRoot)
+              const isOctaveBoundary = normalizeRootNote(pitch) === 0
               return (
                 <div
                   key={pitch}
-                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}`}
+                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}`}
                   style={{ top: i * PITCH_HEIGHT, height: PITCH_HEIGHT }}
                 >
                   <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>
@@ -667,6 +1046,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
             style={{ height: VELOCITY_LANE_HEIGHT }}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
+            onMouseDown={handleVelocityLaneMouseDown}
             onMouseLeave={() => {
               handleMouseUp()
               hideVelocityTooltip()
@@ -692,10 +1072,11 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
               const height = (velocity / MAX_MIDI_VELOCITY) * (VELOCITY_LANE_HEIGHT - 18)
               const isSelected = selectedNoteId === note.id
               const isHovered = hoveredVelocityNoteId === note.id
+              const isPainted = paintedVelocityNoteIds.includes(note.id)
               return (
                 <div
                   key={`velocity-${note.id}`}
-                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}`}
+                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}${isPainted ? ' piano-roll__velocity-bar--painted' : ''}`}
                   style={{
                     left:
                       PIANO_ROLL_GUTTER_WIDTH +

@@ -2062,6 +2062,7 @@ button.mixer-slot {
 .piano-roll__header-controls {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -2102,6 +2103,26 @@ button.mixer-slot {
 .piano-roll__clear-btn:not(:disabled):focus-visible {
   border-color: var(--danger-color, #ffadad);
   color: var(--danger-color, #ffadad);
+}
+
+.piano-roll__humanize-btn:not(:disabled):hover,
+.piano-roll__humanize-btn:not(:disabled):focus-visible {
+  border-color: var(--accent-blue, #99c9ff);
+  color: var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__scale-snap {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+}
+
+.piano-roll__scale-snap input {
+  accent-color: var(--accent-blue, #99c9ff);
 }
 
 .piano-roll__empty {
@@ -2220,6 +2241,32 @@ button.mixer-slot {
 
 .piano-roll__pitch-row--black {
   background: rgba(27, 27, 50, 0.3);
+}
+
+.piano-roll__pitch-row--in-scale {
+  background: rgba(153, 201, 255, 0.08);
+}
+
+.piano-roll__pitch-row--black.piano-roll__pitch-row--in-scale {
+  background: rgba(153, 201, 255, 0.12);
+}
+
+.piano-roll__pitch-row--out-of-scale {
+  opacity: 0.58;
+}
+
+.piano-roll__pitch-row--root {
+  background: rgba(172, 209, 87, 0.16);
+  border-bottom-color: rgba(172, 209, 87, 0.48);
+}
+
+.piano-roll__pitch-row--octave {
+  box-shadow: inset 0 1px 0 rgba(245, 246, 247, 0.28);
+}
+
+.piano-roll__pitch-row--root .piano-roll__pitch-label {
+  color: var(--primary-color, #f5f6f7);
+  font-weight: 600;
 }
 
 .piano-roll__pitch-label {
@@ -2357,6 +2404,13 @@ button.mixer-slot {
 .piano-roll__velocity-bar--hovered {
   border-color: var(--primary-color, #f5f6f7);
   box-shadow: 0 0 0 1px rgba(153, 201, 255, 0.55);
+  z-index: 3;
+}
+
+.piano-roll__velocity-bar--painted {
+  background: var(--success-color, #acd157);
+  border-color: var(--primary-color, #f5f6f7);
+  box-shadow: 0 0 0 1px rgba(172, 209, 87, 0.55);
   z-index: 3;
 }
 
