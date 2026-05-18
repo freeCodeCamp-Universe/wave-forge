@@ -12,6 +12,7 @@ export interface AppHeaderProps {
   onOpenSavedProjects?: () => void
   onExportProjectFile?: () => void
   onExportWAV?: () => void
+  onProjectNameChange?: (name: string) => void
 }
 
 interface DropdownItemProps {
@@ -50,11 +51,32 @@ export function AppHeader({
   onOpenSavedProjects,
   onExportProjectFile,
   onExportWAV,
+  onProjectNameChange,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const [isRenaming, setIsRenaming] = useState(false)
+  const [draftProjectName, setDraftProjectName] = useState(projectName)
   const navRef = useRef<HTMLElement>(null)
+  const renameInputRef = useRef<HTMLInputElement>(null)
 
   const closeMenu = useCallback(() => setOpenMenu(null), [])
+
+  const beginRename = useCallback(() => {
+    setDraftProjectName(projectName)
+    setIsRenaming(true)
+  }, [projectName])
+
+  const commitRename = useCallback(() => {
+    const nextName = draftProjectName.trim() || 'Untitled Project'
+    setIsRenaming(false)
+    setDraftProjectName(nextName)
+    onProjectNameChange?.(nextName)
+  }, [draftProjectName, onProjectNameChange])
+
+  const cancelRename = useCallback(() => {
+    setDraftProjectName(projectName)
+    setIsRenaming(false)
+  }, [projectName])
 
   const toggleMenu = useCallback((menu: string) => {
     setOpenMenu((prev) => (prev === menu ? null : menu))
@@ -76,6 +98,19 @@ export function AppHeader({
       document.removeEventListener('keydown', handleKey)
     }
   }, [closeMenu])
+
+  useEffect(() => {
+    if (!isRenaming) {
+      setDraftProjectName(projectName)
+    }
+  }, [isRenaming, projectName])
+
+  useEffect(() => {
+    if (!isRenaming) return
+
+    renameInputRef.current?.focus()
+    renameInputRef.current?.select()
+  }, [isRenaming])
 
   const handleItem = useCallback(
     (action?: () => void) => {
@@ -118,6 +153,7 @@ export function AppHeader({
                   label="Open Saved Project"
                   onClick={() => handleItem(onOpenSavedProjects)}
                 />
+                <DropdownItem label="Rename Project…" onClick={() => handleItem(beginRename)} />
                 <DropdownSeparator />
                 <DropdownItem
                   label="Save"
@@ -208,10 +244,49 @@ export function AppHeader({
       </div>
 
       <div className="app-header__center">
-        <span className="app-header__project-name">
-          {projectName}
-          {isDirty ? ' *' : ''}
-        </span>
+        {isRenaming ? (
+          <input
+            ref={renameInputRef}
+            className="app-header__project-name-input"
+            value={draftProjectName}
+            aria-label="Project name"
+            onChange={(event) => setDraftProjectName(event.target.value)}
+            onBlur={commitRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                commitRename()
+              }
+
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                cancelRename()
+              }
+            }}
+          />
+        ) : (
+          <button
+            type="button"
+            className="app-header__project-name"
+            aria-label="Rename project"
+            title="Rename project"
+            onDoubleClick={beginRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault()
+                beginRename()
+              }
+            }}
+          >
+            <span>
+              {projectName}
+              {isDirty ? ' *' : ''}
+            </span>
+            <span className="app-header__project-name-edit" aria-hidden="true">
+              Edit
+            </span>
+          </button>
+        )}
       </div>
     </header>
   )

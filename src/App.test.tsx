@@ -126,3 +126,21 @@ describe('App file menu save', () => {
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
   })
 })
+
+describe('App project rename', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+
+  it('updates the displayed project title and marks the project dirty', () => {
+    render(<App />)
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Renamed Session' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Project name'), { key: 'Enter' })
+
+    expect(screen.getByText('Renamed Session *')).toBeInTheDocument()
+  })
+})

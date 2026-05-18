@@ -153,6 +153,17 @@ const formatProjectModifiedDate = (timestamp: number): string =>
     timeStyle: 'short',
   })
 
+const getProjectWavFilename = (name: string): string => {
+  const safeName =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '') || 'untitled-project'
+
+  return `${safeName}.wav`
+}
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -215,6 +226,15 @@ function App() {
 
   const markProjectDirty = useCallback(() => {
     setIsDirty(true)
+  }, [])
+
+  const handleProjectNameChange = useCallback((nextName: string) => {
+    const safeName = nextName.trim() || 'Untitled Project'
+    setProjectName((currentName) => {
+      if (currentName === safeName) return currentName
+      setIsDirty(true)
+      return safeName
+    })
   }, [])
 
   useEffect(() => {
@@ -749,8 +769,8 @@ function App() {
         // Skip buffers that can't be fetched (e.g. expired object URLs)
       }
     }
-    await exportWAV(timeline, blobMap, 'waveforge-export.wav')
-  }, [exportWAV, timeline])
+    await exportWAV(timeline, blobMap, getProjectWavFilename(projectName))
+  }, [exportWAV, projectName, timeline])
 
   const finishRecording = useCallback(async () => {
     const session = await stopRecording()
@@ -1267,6 +1287,7 @@ function App() {
         isExporting={exportStatus === 'exporting'}
         projectName={projectName}
         isDirty={isDirty}
+        onProjectNameChange={handleProjectNameChange}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
         onSaveAsProject={handleSaveAs}
