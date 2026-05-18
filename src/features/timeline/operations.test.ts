@@ -567,6 +567,17 @@ describe('TimelineState', () => {
 
       expect(result.tracks[0].isArmed).toBe(false)
     })
+
+    it('does not arm MIDI tracks', () => {
+      let state = createTimelineState()
+      state = addTrackToTimeline(state, createTrack('track-1', 'Track 1'))
+      state = addTrackToTimeline(state, createTrack('track-2', 'MIDI Track', 'midi'))
+
+      const result = toggleTrackArmInTimeline(state, 'track-2')
+
+      expect(result.tracks[0].isArmed).toBe(false)
+      expect(result.tracks[1].isArmed).toBe(false)
+    })
   })
 
   describe('removeTrackFromTimeline', () => {

@@ -298,13 +298,18 @@ export const updateTrackInTimeline = (
 export const toggleTrackArmInTimeline = (
   timeline: TimelineState,
   trackId: string
-): TimelineState => ({
-  ...timeline,
-  tracks: timeline.tracks.map((track) => ({
-    ...track,
-    isArmed: track.id === trackId ? !track.isArmed : false,
-  })),
-})
+): TimelineState => {
+  const targetTrack = timeline.tracks.find((track) => track.id === trackId)
+  if (targetTrack?.type === 'midi') return timeline
+
+  return {
+    ...timeline,
+    tracks: timeline.tracks.map((track) => ({
+      ...track,
+      isArmed: track.id === trackId ? !track.isArmed : false,
+    })),
+  }
+}
 
 export const removeTrackFromTimeline = (
   timeline: TimelineState,

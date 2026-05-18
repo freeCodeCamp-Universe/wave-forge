@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from './features/storage'
 import { createMixerStateFromTracks } from './features/mixer'
@@ -269,6 +269,34 @@ describe('App file menu open project', () => {
         '1 recorded audio asset is missing. Affected clips will stay visible but cannot play.'
       )
     ).toBeInTheDocument()
+  })
+
+  it('shows the clip inspector when selecting an audio clip on the timeline', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'missing-audio',
+        name: 'Missing Audio Project',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 1,
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValue(createProjectWithMissingAudio())
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /Missing Audio Project/ }))
+    await screen.findByText('Missing Audio Project')
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 205,
+      clientY: 45,
+    })
+
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Missing Recording')).toBeInTheDocument()
+    expect(within(screen.getByLabelText('Clip details')).getByText('Audio')).toBeInTheDocument()
+    expect(screen.getByText('Loaded Track')).toBeInTheDocument()
   })
 
   it('asks for confirmation before loading a saved project when dirty', async () => {

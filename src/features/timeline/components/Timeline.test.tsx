@@ -109,6 +109,23 @@ describe('Timeline track controls', () => {
     )
   })
 
+  it('does not expose recording arm controls for MIDI tracks', () => {
+    const timeline = createTimeline()
+    timeline.tracks[1] = {
+      ...timeline.tracks[1],
+      type: 'midi',
+      isArmed: true,
+    }
+
+    render(<Timeline timeline={timeline} selectedClipId={null} onSelectedClipChange={vi.fn()} />)
+
+    expect(
+      screen.queryByRole('button', { name: 'Arm track for recording: Track 2' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mute Track 2' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Solo Track 2' })).toBeInTheDocument()
+  })
+
   it('exposes a command for creating a MIDI clip', () => {
     const onCreateMidiClip = vi.fn()
 

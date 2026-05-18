@@ -194,7 +194,7 @@ export const Timeline = ({
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {timeline.tracks.map((track, index) => (
             <div
-              className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
+              className={`timeline-track-controls__row${track.type !== 'midi' && track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
               key={track.id}
               style={{ top: HEADER_HEIGHT + index * TRACK_HEIGHT }}
               onClick={() => handleTrackSelect(track.id)}

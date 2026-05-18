@@ -59,13 +59,24 @@ describe('TrackControlButtons', () => {
       'true'
     )
   })
+
+  it('does not show recording arm controls for MIDI tracks', () => {
+    render(<TrackControlButtons track={createTrack({ type: 'midi' })} />)
+
+    expect(screen.getByLabelText('MIDI track')).toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Arm track for recording: Track 1' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mute Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
+  })
 })
 
 describe('TrackList', () => {
   it('renders mixer controls from the same track state used by timeline controls', () => {
     const tracks = [
       createTrack({ id: 'track-1', name: 'Track 1', isArmed: true }),
-      createTrack({ id: 'track-2', name: 'Track 2', muted: true, solo: true }),
+      createTrack({ id: 'track-2', name: 'Track 2', type: 'midi', muted: true, solo: true }),
     ]
 
     render(<TrackList tracks={tracks} />)
@@ -74,8 +85,8 @@ describe('TrackList', () => {
       screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
     ).toHaveAttribute('aria-pressed', 'true')
     expect(
-      screen.getByRole('button', { name: 'Arm track for recording: Track 2' })
-    ).toHaveAttribute('aria-pressed', 'false')
+      screen.queryByRole('button', { name: 'Arm track for recording: Track 2' })
+    ).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mute Track 2' })).toHaveAttribute(
       'aria-pressed',
       'true'

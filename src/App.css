@@ -1193,7 +1193,7 @@ button.mixer-slot {
 }
 
 @media (max-width: 900px) {
-  .daw-workspace--mixer {
+  .daw-workspace {
     flex-direction: column;
   }
 

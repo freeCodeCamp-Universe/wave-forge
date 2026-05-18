@@ -1706,6 +1706,37 @@ function App() {
     [engine, markProjectDirty, recordUndoSnapshot]
   )
 
+  const workspaceInspector = (
+    <div className="daw-workspace__inspector">
+      {selectedClip && selectedClipTrack ? (
+        <ClipInspector
+          clip={selectedClip}
+          track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
+          onClipChange={handleClipMetadataChange}
+          onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
+        />
+      ) : selectedTrackId ? (
+        (() => {
+          const track = timeline.tracks.find((t) => t.id === selectedTrackId)
+          if (!track) return null
+          return (
+            <TrackInspector
+              track={{
+                id: track.id,
+                name: track.name,
+                instrument: track.instrument ?? createDefaultInstrumentSettings(),
+                devices: [],
+              }}
+              onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
+            />
+          )
+        })()
+      ) : (
+        <div className="track-inspector__placeholder">No clip or track selected</div>
+      )}
+    </div>
+  )
+
   return (
     <div className="app">
       <AppHeader
@@ -2117,91 +2148,62 @@ function App() {
                 onBeginMidiEdit={handleBeginMidiEdit}
               />
             ) : (
-              <>
-                <div className="mixer-tab-scroll" aria-label="Mixer channels">
-                  <TrackList
-                    tracks={trackListItems}
-                    levels={mixerTrackLevels}
-                    selectedTrackId={selectedTrackId}
-                    onSelectTrack={setSelectedTrackId}
-                    onToggleMute={handleToggleMute}
-                    onToggleSolo={handleToggleSolo}
-                    onToggleArm={handleToggleArm}
-                    onVolumeChange={handleVolumeChange}
-                    onPanChange={handlePanChange}
-                    onEqLowChange={handleEqLowChange}
-                    onEqMidChange={handleEqMidChange}
-                    onEqHighChange={handleEqHighChange}
-                    onToggleInsertEnabled={handleToggleInsertEnabled}
-                    onAddInsertEffect={handleAddInsertEffect}
-                    onRemoveInsertEffect={handleRemoveInsertEffect}
-                    onSendLevelChange={handleSendLevelChange}
-                  />
-                  {mixerState.auxBusChannels.map((auxBus) => (
-                    <MasterStrip
-                      key={auxBus.id}
-                      name={auxBus.name}
-                      level={auxBus.outputLevel}
-                      volume={dbToLinearGain(auxBus.volumeDb)}
-                      volumeDb={auxBus.volumeDb}
-                      muted={auxBus.muted}
-                      inserts={auxBus.inserts}
-                      onVolumeChange={(volume) => handleAuxVolumeChange(auxBus.id, volume)}
-                      onToggleMute={() => handleToggleAuxMute(auxBus.id)}
-                      onToggleInsertEnabled={(insertId) =>
-                        handleToggleAuxInsertEnabled(auxBus.id, insertId)
-                      }
-                      onAddInsertEffect={(insertId, effectType) =>
-                        handleAddAuxInsertEffect(auxBus.id, insertId, effectType)
-                      }
-                      onRemoveInsertEffect={(insertId) =>
-                        handleRemoveAuxInsertEffect(auxBus.id, insertId)
-                      }
-                    />
-                  ))}
+              <div className="mixer-tab-scroll" aria-label="Mixer channels">
+                <TrackList
+                  tracks={trackListItems}
+                  levels={mixerTrackLevels}
+                  selectedTrackId={selectedTrackId}
+                  onSelectTrack={setSelectedTrackId}
+                  onToggleMute={handleToggleMute}
+                  onToggleSolo={handleToggleSolo}
+                  onToggleArm={handleToggleArm}
+                  onVolumeChange={handleVolumeChange}
+                  onPanChange={handlePanChange}
+                  onEqLowChange={handleEqLowChange}
+                  onEqMidChange={handleEqMidChange}
+                  onEqHighChange={handleEqHighChange}
+                  onToggleInsertEnabled={handleToggleInsertEnabled}
+                  onAddInsertEffect={handleAddInsertEffect}
+                  onRemoveInsertEffect={handleRemoveInsertEffect}
+                  onSendLevelChange={handleSendLevelChange}
+                />
+                {mixerState.auxBusChannels.map((auxBus) => (
                   <MasterStrip
-                    name={mixerState.masterChannel.name}
-                    level={mixerState.masterChannel.outputLevel}
-                    volume={masterVolume}
-                    volumeDb={mixerState.masterChannel.volumeDb}
-                    inserts={mixerState.masterChannel.inserts}
-                    variant="master"
-                    onVolumeChange={handleMasterVolumeChange}
-                    onToggleInsertEnabled={handleToggleMasterInsertEnabled}
-                    onAddInsertEffect={handleAddMasterInsertEffect}
-                    onRemoveInsertEffect={handleRemoveMasterInsertEffect}
+                    key={auxBus.id}
+                    name={auxBus.name}
+                    level={auxBus.outputLevel}
+                    volume={dbToLinearGain(auxBus.volumeDb)}
+                    volumeDb={auxBus.volumeDb}
+                    muted={auxBus.muted}
+                    inserts={auxBus.inserts}
+                    onVolumeChange={(volume) => handleAuxVolumeChange(auxBus.id, volume)}
+                    onToggleMute={() => handleToggleAuxMute(auxBus.id)}
+                    onToggleInsertEnabled={(insertId) =>
+                      handleToggleAuxInsertEnabled(auxBus.id, insertId)
+                    }
+                    onAddInsertEffect={(insertId, effectType) =>
+                      handleAddAuxInsertEffect(auxBus.id, insertId, effectType)
+                    }
+                    onRemoveInsertEffect={(insertId) =>
+                      handleRemoveAuxInsertEffect(auxBus.id, insertId)
+                    }
                   />
-                </div>
-                <div className="daw-workspace__inspector">
-                  {selectedClip && selectedClipTrack ? (
-                    <ClipInspector
-                      clip={selectedClip}
-                      track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
-                      onClipChange={handleClipMetadataChange}
-                      onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
-                    />
-                  ) : selectedTrackId ? (
-                    (() => {
-                      const track = timeline.tracks.find((t) => t.id === selectedTrackId)
-                      if (!track) return null
-                      return (
-                        <TrackInspector
-                          track={{
-                            id: track.id,
-                            name: track.name,
-                            instrument: track.instrument ?? createDefaultInstrumentSettings(),
-                            devices: [],
-                          }}
-                          onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
-                        />
-                      )
-                    })()
-                  ) : (
-                    <div className="track-inspector__placeholder">No track selected</div>
-                  )}
-                </div>
-              </>
+                ))}
+                <MasterStrip
+                  name={mixerState.masterChannel.name}
+                  level={mixerState.masterChannel.outputLevel}
+                  volume={masterVolume}
+                  volumeDb={mixerState.masterChannel.volumeDb}
+                  inserts={mixerState.masterChannel.inserts}
+                  variant="master"
+                  onVolumeChange={handleMasterVolumeChange}
+                  onToggleInsertEnabled={handleToggleMasterInsertEnabled}
+                  onAddInsertEffect={handleAddMasterInsertEffect}
+                  onRemoveInsertEffect={handleRemoveMasterInsertEffect}
+                />
+              </div>
             )}
+            {workspaceInspector}
           </div>
         </div>
       </main>
