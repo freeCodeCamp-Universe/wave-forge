@@ -1062,12 +1062,6 @@ function App() {
               Mixer
             </button>
           </div>
-          <div className="daw-ruler">
-            <span className="ruler-label">1</span>
-            <span className="ruler-label">2</span>
-            <span className="ruler-label">3</span>
-            <span className="ruler-label">4</span>
-          </div>
           <div className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer' : ''}`}>
             {activeTab === 'arrangement' ? (
               <TimelineContainer
