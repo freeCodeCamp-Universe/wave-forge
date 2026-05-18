@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
   getMidiVelocityValue,
@@ -86,6 +86,68 @@ describe('PianoRoll', () => {
     fireEvent.mouseDown(note)
 
     expect(note).toHaveClass('piano-roll__note--selected')
+  })
+
+  it('shows an empty selected note inspector before a note is selected', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.getByText('Select a note to inspect MIDI values')).toBeInTheDocument()
+  })
+
+  it('populates the selected note inspector when a note is selected', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    const inspector = screen.getByLabelText('Selected MIDI note inspector')
+
+    expect(within(inspector).getByText('C4')).toBeInTheDocument()
+    expect(within(inspector).getByText('MIDI 60')).toBeInTheDocument()
+    expect(screen.getByLabelText('Pitch')).toHaveValue(60)
+    expect(screen.getByLabelText('Start')).toHaveValue(0)
+    expect(screen.getByLabelText('Duration')).toHaveValue(1)
+    expect(screen.getByLabelText('Velocity')).toHaveValue(102)
+  })
+
+  it('updates the selected note from inspector field edits', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.change(screen.getByLabelText('Pitch'), { target: { value: '63' } })
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '1.5' } })
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '2.25' } })
+    fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '77' } })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 63,
+        startBeat: 1.5,
+        durationBeats: 2.25,
+        velocity: 77,
+      }),
+    ])
+  })
+
+  it('clamps invalid selected note inspector edits safely', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.change(screen.getByLabelText('Pitch'), { target: { value: '-4' } })
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '-2' } })
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '0' } })
+    fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '999' } })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 0,
+        startBeat: 0,
+        durationBeats: 0.01,
+        velocity: 127,
+      }),
+    ])
   })
 
   it('highlights the selected note velocity bar', () => {

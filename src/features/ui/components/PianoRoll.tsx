@@ -30,6 +30,9 @@ const VELOCITY_TOOLTIP_OFFSET = 10
 const MIN_MIDI_VELOCITY = 1
 const MAX_MIDI_VELOCITY = 127
 const DEFAULT_MIDI_VELOCITY = 100
+const MIN_MIDI_PITCH = 0
+const MAX_MIDI_PITCH = 127
+const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_GUTTER_WIDTH = 64
 const CLEAR_NOTES_CONFIRM_THRESHOLD = 8
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
@@ -83,6 +86,11 @@ export const getMidiVelocityValue = (velocity?: number): number => {
   return clamp(Math.round(velocity ?? DEFAULT_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
 }
 
+const getNumericInputValue = (value: string, fallback: number): number => {
+  const numericValue = Number(value)
+  return Number.isFinite(numericValue) ? numericValue : fallback
+}
+
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -100,6 +108,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
   const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
+  const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
   const velocityLaneNotes = notes
     .map((note, index) => ({
       note,
@@ -202,6 +211,61 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     tooltip.setAttribute('aria-hidden', 'true')
     tooltip.textContent = ''
   }, [])
+
+  const updateSelectedNote = useCallback(
+    (patch: Partial<MidiNote>) => {
+      if (!selectedNoteId) return
+      updateNote(selectedNoteId, patch)
+    },
+    [selectedNoteId, updateNote]
+  )
+
+  const handleInspectorPitchChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      updateSelectedNote({
+        pitch: clamp(
+          Math.round(getNumericInputValue(event.currentTarget.value, MIN_MIDI_PITCH)),
+          MIN_MIDI_PITCH,
+          MAX_MIDI_PITCH
+        ),
+      })
+    },
+    [updateSelectedNote]
+  )
+
+  const handleInspectorStartBeatChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      updateSelectedNote({
+        startBeat: Math.max(0, getNumericInputValue(event.currentTarget.value, 0)),
+      })
+    },
+    [updateSelectedNote]
+  )
+
+  const handleInspectorDurationChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      updateSelectedNote({
+        durationBeats: Math.max(
+          MIN_NOTE_DURATION_BEATS,
+          getNumericInputValue(event.currentTarget.value, MIN_NOTE_DURATION_BEATS)
+        ),
+      })
+    },
+    [updateSelectedNote]
+  )
+
+  const handleInspectorVelocityChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      updateSelectedNote({
+        velocity: clamp(
+          Math.round(getNumericInputValue(event.currentTarget.value, MIN_MIDI_VELOCITY)),
+          MIN_MIDI_VELOCITY,
+          MAX_MIDI_VELOCITY
+        ),
+      })
+    },
+    [updateSelectedNote]
+  )
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -457,6 +521,65 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
           </button>
           <span className="piano-roll__info">{notes.length} notes</span>
         </div>
+      </div>
+
+      <div className="piano-roll__inspector" aria-label="Selected MIDI note inspector">
+        {selectedNote ? (
+          <>
+            <div className="piano-roll__inspector-summary">
+              <span className="piano-roll__inspector-note-name">
+                {getPitchName(selectedNote.pitch)}
+              </span>
+              <span className="piano-roll__inspector-note-detail">
+                MIDI {selectedNote.pitch}
+              </span>
+            </div>
+            <label className="piano-roll__inspector-field">
+              <span>Pitch</span>
+              <input
+                type="number"
+                min={MIN_MIDI_PITCH}
+                max={MAX_MIDI_PITCH}
+                step={1}
+                value={selectedNote.pitch}
+                onChange={handleInspectorPitchChange}
+              />
+            </label>
+            <label className="piano-roll__inspector-field">
+              <span>Start</span>
+              <input
+                type="number"
+                min={0}
+                step={snapIncrement}
+                value={selectedNote.startBeat}
+                onChange={handleInspectorStartBeatChange}
+              />
+            </label>
+            <label className="piano-roll__inspector-field">
+              <span>Duration</span>
+              <input
+                type="number"
+                min={MIN_NOTE_DURATION_BEATS}
+                step={snapIncrement}
+                value={selectedNote.durationBeats}
+                onChange={handleInspectorDurationChange}
+              />
+            </label>
+            <label className="piano-roll__inspector-field">
+              <span>Velocity</span>
+              <input
+                type="number"
+                min={MIN_MIDI_VELOCITY}
+                max={MAX_MIDI_VELOCITY}
+                step={1}
+                value={getMidiVelocityValue(selectedNote.velocity)}
+                onChange={handleInspectorVelocityChange}
+              />
+            </label>
+          </>
+        ) : (
+          <div className="piano-roll__inspector-empty">Select a note to inspect MIDI values</div>
+        )}
       </div>
 
       {notes.length === 0 && (
