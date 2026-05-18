@@ -704,22 +704,23 @@
 
 .track-strip__type {
   margin-left: auto;
-  padding: 2px 6px;
-  border: 1px solid var(--highlight-color, #99c9ff);
-  border-radius: 3px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
   color: var(--highlight-color, #99c9ff);
-  background: rgba(153, 201, 255, 0.12);
+  background: transparent;
+  cursor: default;
   font-size: 0.62rem;
+  font-weight: 700;
   line-height: 1.2;
   flex-shrink: 0;
   letter-spacing: 0;
   text-transform: none;
+  user-select: none;
 }
 
 .track-strip__type--midi {
-  border-color: var(--accent-purple, #dbb8ff);
   color: var(--accent-purple, #dbb8ff);
-  background: rgba(219, 184, 255, 0.12);
 }
 
 .track-strip__color-bar {
@@ -1360,21 +1361,21 @@ button.mixer-slot {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 7px;
-  border: 1px solid var(--highlight-color, #99c9ff);
-  border-radius: 4px;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 0;
   color: var(--highlight-color, #99c9ff);
-  background: rgba(153, 201, 255, 0.14);
+  background: transparent;
+  cursor: default;
   font-family: var(--font-mono);
   font-size: 0.62rem;
   font-weight: 700;
   line-height: 1;
+  user-select: none;
 }
 
 .track-type-badge--midi {
-  border-color: var(--accent-purple, #dbb8ff);
   color: var(--accent-purple, #dbb8ff);
-  background: rgba(219, 184, 255, 0.16);
 }
 
 .timeline-track-controls__row .track-btn {

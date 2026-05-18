@@ -82,6 +82,7 @@ export const TrackControlButtons = ({
         className={`track-type-badge track-type-badge--${track.type ?? 'audio'}`}
         title={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
         aria-label={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
+        onClick={(event) => event.stopPropagation()}
       >
         {track.type === 'midi' ? 'MIDI' : 'Audio'}
       </span>
@@ -188,7 +189,10 @@ export const TrackList = memo(
                 style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
               />
               <span className="track-strip__name-text">{track.name}</span>
-              <span className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}>
+              <span
+                className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
+                onClick={(event) => event.stopPropagation()}
+              >
                 {track.type === 'midi' ? 'MIDI' : 'Audio'}
               </span>
             </div>
