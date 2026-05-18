@@ -1265,6 +1265,15 @@ function App() {
     await play()
   }, [play, timeline])
 
+  const returnTimelineToStart = useCallback(() => {
+    rewind()
+    setPlayheadFollowResetKey((key) => key + 1)
+    setTimeline((prev) => ({
+      ...prev,
+      currentTime: secondsToTimePosition(0, prev.bpm),
+    }))
+  }, [rewind])
+
   const handleStop = useCallback(() => {
     setPlaybackMessage(null)
 
@@ -1278,6 +1287,7 @@ function App() {
     if (isMidiRecording) {
       finalizeMidiRecording()
       setRecordingTargetTrackIds([])
+      returnTimelineToStart()
       handledRecording = true
     }
 
@@ -1290,17 +1300,21 @@ function App() {
     if (isPlaying || !handledRecording) {
       stop()
     }
-  }, [cancelRecording, finalizeMidiRecording, finishRecording, isMidiRecording, isPlaying, recordingState, stop])
+  }, [
+    cancelRecording,
+    finalizeMidiRecording,
+    finishRecording,
+    isMidiRecording,
+    isPlaying,
+    recordingState,
+    returnTimelineToStart,
+    stop,
+  ])
 
   const handleRewind = useCallback(() => {
     setPlaybackMessage(null)
-    rewind()
-    setPlayheadFollowResetKey((key) => key + 1)
-    setTimeline((prev) => ({
-      ...prev,
-      currentTime: secondsToTimePosition(0, prev.bpm),
-    }))
-  }, [rewind])
+    returnTimelineToStart()
+  }, [returnTimelineToStart])
 
   const handleSeek = useCallback(
     (beat: number) => {
