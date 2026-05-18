@@ -50,6 +50,7 @@ import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
+import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -165,6 +166,7 @@ function App() {
     play,
     pause,
     stop,
+    rewind,
     setBpm,
     ensureAudioReady,
     updateTrackVolume,
@@ -616,6 +618,15 @@ function App() {
     }
   }, [cancelRecording, finishRecording, isPlaying, recordingState, stop])
 
+  const handleRewind = useCallback(() => {
+    setPlaybackMessage(null)
+    rewind()
+    setTimeline((prev) => ({
+      ...prev,
+      currentTime: secondsToTimePosition(0, prev.bpm),
+    }))
+  }, [rewind])
+
   const handleSeek = useCallback(
     (beat: number) => {
       const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
@@ -630,6 +641,15 @@ function App() {
     },
     [timeline.bpm, setTimeline, seekToSeconds]
   )
+
+  useTransportShortcuts({
+    isPlaying,
+    recordingState,
+    onPause: pause,
+    onPlay: () => {
+      void handlePlay()
+    },
+  })
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => {
     const mixerChannel = mixerState.trackChannels.find((channel) => channel.trackId === track.id)
@@ -930,6 +950,7 @@ function App() {
             }}
             onPause={pause}
             onStop={handleStop}
+            onRewind={handleRewind}
             onRecord={() => {
               void handleRecord()
             }}

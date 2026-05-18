@@ -1,0 +1,99 @@
+import { act, renderHook } from '@testing-library/react'
+import * as Tone from 'tone'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  createMidiClip,
+  createTimePosition,
+  createTimelineState,
+  createTrack,
+} from '../../timeline/types'
+import { useTransport } from './useTransport'
+
+const createPlayableTimeline = () => {
+  const midiClip = createMidiClip(
+    'midi-clip',
+    'MIDI',
+    createTimePosition(1, 0, 0),
+    createTimePosition(2, 0, 0),
+    '#dbb8ff',
+    [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 0.8 }]
+  )
+
+  return {
+    ...createTimelineState(120, [4, 4]),
+    tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+  }
+}
+
+describe('useTransport', () => {
+  let rafCallback: ((time: number) => void) | null = null
+
+  beforeEach(() => {
+    rafCallback = null
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((callback: (time: number) => void) => {
+        rafCallback = callback
+        return 1
+      })
+    )
+    vi.stubGlobal('cancelAnimationFrame', vi.fn())
+    Tone.getTransport().seconds = 0
+    Tone.getTransport().position = 0
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.clearAllMocks()
+  })
+
+  it('rewinds from stopped by moving playhead to 0', () => {
+    const { result } = renderHook(() => useTransport({ timeline: createPlayableTimeline() }))
+
+    act(() => {
+      result.current.seekToSeconds(3)
+    })
+    expect(result.current.currentTime).toBe(3)
+
+    act(() => {
+      result.current.rewind()
+    })
+
+    expect(result.current.currentTime).toBe(0)
+    expect(Tone.getTransport().seconds).toBe(0)
+  })
+
+  it('rewinds while playing by stopping playback and moving playhead to 0', async () => {
+    const { result } = renderHook(() => useTransport({ timeline: createPlayableTimeline() }))
+
+    await act(async () => {
+      await result.current.play()
+    })
+    expect(result.current.isPlaying).toBe(true)
+
+    act(() => {
+      result.current.rewind()
+    })
+
+    expect(result.current.isPlaying).toBe(false)
+    expect(result.current.currentTime).toBe(0)
+    expect(Tone.getTransport().state).toBe('stopped')
+  })
+
+  it('auto-stops playback at the project end', async () => {
+    const { result } = renderHook(() => useTransport({ timeline: createPlayableTimeline() }))
+
+    await act(async () => {
+      await result.current.play()
+    })
+
+    act(() => {
+      Tone.getTransport().seconds = 2
+      rafCallback?.(0)
+    })
+
+    expect(result.current.isPlaying).toBe(false)
+    expect(result.current.currentTime).toBe(2)
+    expect(Tone.getTransport().state).toBe('stopped')
+  })
+})

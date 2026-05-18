@@ -7,6 +7,7 @@ import {
   scheduleTimeline,
   getPlayheadPosition,
   beatsToTimePosition,
+  getTimelineEndSeconds,
 } from './scheduler'
 import type { TimelineState } from '../timeline/types'
 import {
@@ -183,6 +184,52 @@ describe('Audio Scheduler', () => {
     it('handles fractional beats', () => {
       expect(beatsToSeconds(0.5, 60)).toBe(0.5)
       expect(beatsToSeconds(0.25, 120)).toBe(0.125)
+    })
+  })
+
+  describe('getTimelineEndSeconds', () => {
+    it('returns 0 for an empty timeline', () => {
+      expect(getTimelineEndSeconds(createTimelineState(120, [4, 4]))).toBe(0)
+    })
+
+    it('respects MIDI-only timeline end', () => {
+      const midiClip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(2, 0, 0),
+        createTimePosition(2, 0, 0),
+        '#dbb8ff',
+        [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 0.8 }]
+      )
+      const track = { ...createTrack('track-1', 'Track 1'), clips: [midiClip] }
+      const timeline = { ...createTimelineState(120, [4, 4]), tracks: [track] }
+
+      expect(getTimelineEndSeconds(timeline)).toBe(4)
+    })
+
+    it('uses the latest end across mixed audio and MIDI clips', () => {
+      const audioClip = createClip(
+        'audio-clip',
+        'Audio',
+        createTimePosition(1, 0, 0),
+        createTimePosition(2, 0, 0),
+        '#99c9ff',
+        'audio-buffer'
+      )
+      const midiClip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(3, 0, 0),
+        createTimePosition(2, 0, 0),
+        '#dbb8ff',
+        [{ id: 'note-1', pitch: 64, startBeat: 0, durationBeats: 1, velocity: 0.7 }]
+      )
+      const timeline = {
+        ...createTimelineState(120, [4, 4]),
+        tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [audioClip, midiClip] }],
+      }
+
+      expect(getTimelineEndSeconds(timeline)).toBe(6)
     })
   })
 

@@ -1,7 +1,8 @@
-import { useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
+import { getTimelineEndSeconds } from '../../audio/scheduler'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
 
@@ -15,9 +16,10 @@ interface UseTransportReturn {
   engine: MultiTrackPlaybackEngine | null
   initialize: () => Promise<void>
   ensureAudioReady: (source: 'play' | 'record') => Promise<void>
-  play: () => void
+  play: () => Promise<void>
   pause: () => void
   stop: () => void
+  rewind: () => void
   setBpm: (bpm: number) => void
   toggleLoop: () => void
   seekTo: (time: TimePosition) => void
@@ -44,6 +46,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const [bpm, setBpmState] = useState(initialBpm)
   const [loopEnabled, setLoopEnabled] = useState(false)
   const [isInitialized, setIsInitialized] = useState(false)
+  const projectEndSeconds = useMemo(() => getTimelineEndSeconds(timeline), [timeline])
 
   const initialize = useCallback(async () => {
     if (engineRef.current || isInitialized) return
@@ -79,7 +82,6 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   )
 
   const syncPlayhead = useCallback(() => {
-    if (!engineRef.current) return
     const transportSeconds = Tone.getTransport().seconds
     const newTime = Number.isFinite(transportSeconds) ? Math.max(0, transportSeconds) : 0
     setCurrentTime(newTime)
@@ -91,7 +93,18 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     let animationId: number
 
     const updatePlayhead = () => {
-      syncPlayhead()
+      const transportSeconds = Tone.getTransport().seconds
+      const nextTime = Number.isFinite(transportSeconds) ? Math.max(0, transportSeconds) : 0
+
+      if (projectEndSeconds > 0 && nextTime >= projectEndSeconds) {
+        engineRef.current?.stop()
+        Tone.getTransport().seconds = projectEndSeconds
+        setCurrentTime(projectEndSeconds)
+        setIsPlaying(false)
+        return
+      }
+
+      setCurrentTime(nextTime)
       animationId = requestAnimationFrame(updatePlayhead)
     }
 
@@ -102,14 +115,25 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         cancelAnimationFrame(animationId)
       }
     }
-  }, [isPlaying, syncPlayhead])
+  }, [isPlaying, projectEndSeconds])
 
   const play = useCallback(async () => {
+    if (projectEndSeconds <= 0) {
+      setIsPlaying(false)
+      setCurrentTime(0)
+      Tone.getTransport().seconds = 0
+      Tone.getTransport().position = 0
+      return
+    }
+
     await ensureAudioReady('play')
 
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks, mixerState)
-    Tone.getTransport().seconds = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0
+    const startSeconds =
+      Number.isFinite(currentTime) && currentTime < projectEndSeconds ? Math.max(0, currentTime) : 0
+    Tone.getTransport().seconds = startSeconds
+    setCurrentTime(startSeconds)
 
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
@@ -127,7 +151,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
     })
-  }, [ensureAudioReady, timeline, mixerState, currentTime])
+  }, [ensureAudioReady, timeline, mixerState, currentTime, projectEndSeconds])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return
@@ -137,8 +161,17 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [syncPlayhead])
 
   const stop = useCallback(() => {
-    if (!engineRef.current) return
-    engineRef.current.stop()
+    engineRef.current?.stop()
+    Tone.getTransport().seconds = 0
+    Tone.getTransport().position = 0
+    setIsPlaying(false)
+    setCurrentTime(0)
+  }, [])
+
+  const rewind = useCallback(() => {
+    engineRef.current?.stop()
+    Tone.getTransport().seconds = 0
+    Tone.getTransport().position = 0
     setIsPlaying(false)
     setCurrentTime(0)
   }, [])
@@ -208,6 +241,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     play,
     pause,
     stop,
+    rewind,
     setBpm,
     toggleLoop,
     seekTo,

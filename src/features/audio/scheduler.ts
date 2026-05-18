@@ -1,5 +1,6 @@
 import type { TimelineState, TimePosition, Clip, MidiNote } from '../timeline/types'
 import { timePositionToBeats } from '../timeline/operations'
+import { clipHasPlayableContent } from '../timeline/playbackEligibility'
 
 export interface AudioSchedulerConfig {
   bpm: number
@@ -47,6 +48,20 @@ export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip
 
 export const beatsToSeconds = (beats: number, bpm: number): number => {
   return (beats / bpm) * 60
+}
+
+export const getTimelineEndSeconds = (timeline: TimelineState): number => {
+  const playableClips = timelineToScheduledClips(timeline).filter((scheduledClip) =>
+    clipHasPlayableContent(scheduledClip.clip)
+  )
+
+  if (playableClips.length === 0) return 0
+
+  const endBeat = Math.max(
+    ...playableClips.map((scheduledClip) => scheduledClip.startBeat + scheduledClip.durationBeats)
+  )
+
+  return beatsToSeconds(endBeat, timeline.bpm)
 }
 
 export const midiClipToScheduledNotes = (

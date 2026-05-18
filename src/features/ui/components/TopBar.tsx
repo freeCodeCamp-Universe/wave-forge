@@ -17,6 +17,7 @@ export interface TopBarProps {
   onPlay: () => void
   onPause: () => void
   onStop: () => void
+  onRewind: () => void
   onRecord: () => void
   onBpmChange: (bpm: number) => void
 }
@@ -32,6 +33,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     onPlay,
     onPause,
     onStop,
+    onRewind,
     onRecord,
     onBpmChange,
     bpm,
@@ -48,6 +50,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onPlay={onPlay}
         onPause={onPause}
         onStop={onStop}
+        onRewind={onRewind}
         onRecord={onRecord}
         onBpmChange={onBpmChange}
       />
