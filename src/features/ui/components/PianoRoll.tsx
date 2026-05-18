@@ -4,6 +4,7 @@ import { timePositionToBeats } from '../../timeline/operations'
 
 interface PianoRollProps {
   selectedClip: Clip | null
+  activeMidiNotes?: number[]
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
 }
@@ -265,7 +266,12 @@ const getNumericInputValue = (value: string, fallback: number): number => {
   return Number.isFinite(numericValue) ? numericValue : fallback
 }
 
-const PianoRoll = ({ selectedClip, onUpdateMidiNotes, onBeginMidiEdit }: PianoRollProps) => {
+const PianoRoll = ({
+  selectedClip,
+  activeMidiNotes = [],
+  onUpdateMidiNotes,
+  onBeginMidiEdit,
+}: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
   const velocityLaneRef = useRef<HTMLDivElement>(null)
@@ -999,10 +1005,11 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes, onBeginMidiEdit }: PianoRo
               const isInScale = isPitchInScale(pitch, scaleRoot, scaleType)
               const isRoot = normalizeRootNote(pitch) === normalizeRootNote(scaleRoot)
               const isOctaveBoundary = normalizeRootNote(pitch) === 0
+              const isActiveMidiNote = activeMidiNotes.includes(pitch)
               return (
                 <div
                   key={pitch}
-                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}`}
+                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
                   style={{ top: i * PITCH_HEIGHT, height: PITCH_HEIGHT }}
                 >
                   <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>

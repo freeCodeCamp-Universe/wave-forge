@@ -7,6 +7,7 @@ export interface MidiDevice {
   name: string
   connectionState: MidiConnectionState
   type: MidiDeviceType
+  input?: MIDIInput
 }
 
 export interface MidiManagerState {
@@ -28,12 +29,23 @@ const createInitialState = (): MidiManagerState => ({
   message: null,
 })
 
-const toMidiDevice = (port: MIDIPort): MidiDevice => ({
-  id: port.id,
-  name: port.name ?? 'Unnamed MIDI device',
-  connectionState: port.state,
-  type: port.type,
-})
+const toMidiDevice = (port: MIDIPort): MidiDevice => {
+  const device: MidiDevice = {
+    id: port.id,
+    name: port.name ?? 'Unnamed MIDI device',
+    connectionState: port.state,
+    type: port.type,
+  }
+
+  if (port.type === 'input') {
+    Object.defineProperty(device, 'input', {
+      value: port as MIDIInput,
+      enumerable: false,
+    })
+  }
+
+  return device
+}
 
 export class MidiManager {
   private access: MIDIAccess | null = null
