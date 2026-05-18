@@ -1,5 +1,6 @@
-import { useState, useCallback, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import type { Clip, MidiNote } from '../../timeline/types'
+import { timePositionToBeats } from '../../timeline/operations'
 
 interface PianoRollProps {
   selectedClip: Clip | null
@@ -19,13 +20,32 @@ const MIN_PITCH = 60 // C4
 const BEAT_WIDTH = 60
 const PITCH_HEIGHT = 20
 const TOTAL_BEATS = 32
+const RESIZE_HANDLE_WIDTH = 8
+
+type EditMode = 'draw' | 'move' | 'resize'
+
+interface NoteEditState {
+  mode: EditMode
+  noteId: string
+  startClientX: number
+  startClientY: number
+  originalStartBeat: number
+  originalDurationBeats: number
+  originalPitch: number
+}
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value))
 
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
-  const [isDrawing, setIsDrawing] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
+  const editStateRef = useRef<NoteEditState | null>(null)
   notesRef.current = notes
+  const rawClipDurationBeats =
+    selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
+  const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
 
   const updateNotes = useCallback(
     (nextNotes: MidiNote[]) => {
@@ -54,44 +74,96 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     return { pitch, beat }
   }
 
+  const updateNote = useCallback(
+    (noteId: string, patch: Partial<MidiNote>) => {
+      updateNotes(
+        notesRef.current.map((note) => (note.id === noteId ? { ...note, ...patch } : note))
+      )
+    },
+    [updateNotes]
+  )
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       const pos = getGridPosition(e)
       if (!pos) return
+      const startBeat = clamp(pos.beat, 0, clipDurationBeats - 1)
 
       const newNote: MidiNote = {
         id: crypto.randomUUID(),
         pitch: pos.pitch,
-        startBeat: pos.beat,
+        startBeat,
         durationBeats: 1,
         velocity: 0.8,
       }
 
       updateNotes([...notesRef.current, newNote])
-      setIsDrawing(true)
+      editStateRef.current = {
+        mode: 'draw',
+        noteId: newNote.id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        originalStartBeat: newNote.startBeat,
+        originalDurationBeats: newNote.durationBeats,
+        originalPitch: newNote.pitch,
+      }
     },
-    [updateNotes]
+    [clipDurationBeats, updateNotes]
+  )
+
+  const handleNoteMouseDown = useCallback(
+    (note: MidiNote, mode: 'move' | 'resize') => (e: React.MouseEvent) => {
+      e.stopPropagation()
+      editStateRef.current = {
+        mode,
+        noteId: note.id,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        originalStartBeat: note.startBeat,
+        originalDurationBeats: note.durationBeats,
+        originalPitch: note.pitch,
+      }
+    },
+    []
   )
 
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
-      if (!isDrawing) return
-
-      const pos = getGridPosition(e)
-      if (!pos) return
+      const editState = editStateRef.current
+      if (!editState) return
 
       const currentNotes = notesRef.current
-      const lastNote = currentNotes[currentNotes.length - 1]
-      if (!lastNote) return
+      const editedNote = currentNotes.find((note) => note.id === editState.noteId)
+      if (!editedNote) return
 
-      const newDuration = Math.max(1, pos.beat - lastNote.startBeat + 1)
-      updateNotes([...currentNotes.slice(0, -1), { ...lastNote, durationBeats: newDuration }])
+      const deltaBeats = Math.round((e.clientX - editState.startClientX) / BEAT_WIDTH)
+      const deltaPitches = Math.round((editState.startClientY - e.clientY) / PITCH_HEIGHT)
+
+      if (editState.mode === 'move') {
+        const maxStartBeat = Math.max(0, clipDurationBeats - editState.originalDurationBeats)
+        updateNote(editState.noteId, {
+          startBeat: clamp(editState.originalStartBeat + deltaBeats, 0, maxStartBeat),
+          pitch: clamp(
+            editState.originalPitch + deltaPitches,
+            MIN_PITCH,
+            MIN_PITCH + PITCH_COUNT - 1
+          ),
+        })
+        return
+      }
+
+      const newDuration = clamp(
+        editState.originalDurationBeats + deltaBeats,
+        1,
+        Math.max(1, clipDurationBeats - editState.originalStartBeat)
+      )
+      updateNote(editState.noteId, { durationBeats: newDuration })
     },
-    [isDrawing, updateNotes]
+    [clipDurationBeats, updateNote]
   )
 
   const handleMouseUp = useCallback(() => {
-    setIsDrawing(false)
+    editStateRef.current = null
   }, [])
 
   const handleDeleteNote = useCallback(
@@ -163,6 +235,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
 
           {notes.map((note) => {
             const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
+            if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
             return (
               <div
                 key={note.id}
@@ -173,12 +246,17 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
                   width: note.durationBeats * BEAT_WIDTH,
                   height: PITCH_HEIGHT,
                 }}
-                onMouseDown={(e) => {
-                  e.stopPropagation()
-                }}
+                onMouseDown={handleNoteMouseDown(note, 'move')}
                 onDoubleClick={() => handleDeleteNote(note.id)}
                 title="Double-click to delete"
-              />
+              >
+                <div
+                  className="piano-roll__note-resize"
+                  style={{ width: RESIZE_HANDLE_WIDTH }}
+                  onMouseDown={handleNoteMouseDown(note, 'resize')}
+                  aria-hidden="true"
+                />
+              </div>
             )
           })}
         </div>

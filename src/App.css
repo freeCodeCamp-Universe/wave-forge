@@ -2114,11 +2114,21 @@ button.mixer-slot {
   background: var(--accent-blue, #99c9ff);
   border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 2px;
-  cursor: pointer;
+  cursor: move;
   transition: background 0.1s ease;
   z-index: 1;
 }
 
 .piano-roll__note:hover {
   background: rgba(153, 201, 255, 0.8);
+}
+
+.piano-roll__note-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  cursor: ew-resize;
+  background: rgba(10, 10, 35, 0.24);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
 }

@@ -30,6 +30,20 @@ const audioClip: Clip = {
   audioBufferId: 'audio-buffer',
 }
 
+const editableMidiClip: Clip = {
+  ...midiClip,
+  duration: { bars: 2, beats: 0, sixteenths: 0 },
+  notes: [
+    {
+      id: 'note-1',
+      pitch: 60,
+      startBeat: 0,
+      durationBeats: 1,
+      velocity: 0.8,
+    },
+  ],
+}
+
 describe('PianoRoll', () => {
   it('asks the user to select a MIDI clip when no clip is selected', () => {
     render(<PianoRoll selectedClip={null} onUpdateMidiNotes={vi.fn()} />)
@@ -69,7 +83,12 @@ describe('PianoRoll', () => {
     )
 
     try {
-      render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+      render(
+        <PianoRoll
+          selectedClip={{ ...midiClip, duration: { bars: 5, beats: 0, sixteenths: 0 } }}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
 
       fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
         clientX: 70,
@@ -88,5 +107,88 @@ describe('PianoRoll', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
     }
+  })
+
+  it('moves existing notes horizontally and vertically on the grid', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    const note = screen.getByTitle('Double-click to delete')
+    fireEvent.mouseDown(note, { clientX: 20, clientY: 120 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__grid')!, {
+      clientX: 140,
+      clientY: 80,
+    })
+    fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        startBeat: 2,
+        pitch: 62,
+        durationBeats: 1,
+      }),
+    ])
+  })
+
+  it('resizes existing notes from the right edge', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    const resizeHandle = document.querySelector('.piano-roll__note-resize')!
+    fireEvent.mouseDown(resizeHandle, { clientX: 60, clientY: 120 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__grid')!, {
+      clientX: 180,
+      clientY: 120,
+    })
+    fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        startBeat: 0,
+        durationBeats: 3,
+      }),
+    ])
+  })
+
+  it('clamps moved notes within the selected MIDI clip duration', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const clip: Clip = {
+      ...editableMidiClip,
+      notes: [
+        {
+          id: 'note-1',
+          pitch: 60,
+          startBeat: 2,
+          durationBeats: 2,
+          velocity: 0.8,
+        },
+      ],
+    }
+    render(<PianoRoll selectedClip={clip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'), { clientX: 20, clientY: 120 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__grid')!, {
+      clientX: 620,
+      clientY: 120,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        startBeat: 2,
+        durationBeats: 2,
+      }),
+    ])
+  })
+
+  it('keeps double-click deletion for existing notes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.doubleClick(screen.getByTitle('Double-click to delete'))
+
+    expect(onUpdateMidiNotes).toHaveBeenCalledWith([])
   })
 })
