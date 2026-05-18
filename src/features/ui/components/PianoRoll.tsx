@@ -21,6 +21,7 @@ const BEAT_WIDTH = 60
 const PITCH_HEIGHT = 20
 const TOTAL_BEATS = 32
 const RESIZE_HANDLE_WIDTH = 8
+export const PIANO_ROLL_GUTTER_WIDTH = 64
 
 type EditMode = 'draw' | 'move' | 'resize'
 
@@ -62,8 +63,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     const rect = container.getBoundingClientRect()
     const x = e.clientX - rect.left + container.scrollLeft
     const y = e.clientY - rect.top + container.scrollTop
+    const gridX = x - PIANO_ROLL_GUTTER_WIDTH
 
-    const beat = Math.floor(x / BEAT_WIDTH)
+    if (gridX < 0) {
+      return null
+    }
+
+    const beat = Math.floor(gridX / BEAT_WIDTH)
     const pitchIndex = Math.floor(y / PITCH_HEIGHT)
     const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
 
@@ -202,15 +208,20 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         <span className="piano-roll__info">{notes.length} notes</span>
       </div>
 
+      {notes.length === 0 && (
+        <div className="piano-roll__empty-hint">No notes yet. Click in the grid to add one.</div>
+      )}
+
       <div className="piano-roll__container" ref={containerRef}>
         <div
           className="piano-roll__grid"
-          style={{ width: TOTAL_BEATS * BEAT_WIDTH }}
+          style={{ width: PIANO_ROLL_GUTTER_WIDTH + TOTAL_BEATS * BEAT_WIDTH }}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUp}
           onMouseLeave={handleMouseUp}
         >
+          <div className="piano-roll__gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }} />
           {Array.from({ length: PITCH_COUNT }, (_, i) => {
             const pitch = MIN_PITCH + (PITCH_COUNT - 1 - i)
             const isBlack = PITCH_NAMES[pitch % 12].includes('#')
@@ -225,11 +236,17 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
             )
           })}
 
+          <div
+            className="piano-roll__start-line"
+            style={{ left: PIANO_ROLL_GUTTER_WIDTH }}
+            aria-hidden="true"
+          />
+
           {Array.from({ length: TOTAL_BEATS }, (_, i) => (
             <div
               key={`beat-${i}`}
-              className="piano-roll__beat-line"
-              style={{ left: i * BEAT_WIDTH }}
+              className={`piano-roll__beat-line${i === 0 ? ' piano-roll__beat-line--start' : ''}`}
+              style={{ left: PIANO_ROLL_GUTTER_WIDTH + i * BEAT_WIDTH }}
             />
           ))}
 
@@ -241,7 +258,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
                 key={note.id}
                 className="piano-roll__note"
                 style={{
-                  left: note.startBeat * BEAT_WIDTH,
+                  left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
                   top: pitchIndex * PITCH_HEIGHT,
                   width: note.durationBeats * BEAT_WIDTH,
                   height: PITCH_HEIGHT,

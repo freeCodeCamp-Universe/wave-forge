@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import PianoRoll from './PianoRoll'
+import PianoRoll, { PIANO_ROLL_GUTTER_WIDTH } from './PianoRoll'
 import type { Clip } from '../../timeline/types'
 
 const midiClip: Clip = {
@@ -91,7 +91,7 @@ describe('PianoRoll', () => {
       )
 
       fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
-        clientX: 70,
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
         clientY: 10,
       })
 
@@ -107,6 +107,96 @@ describe('PianoRoll', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
     }
+  })
+
+  it('does not add notes when clicking in the pitch-label gutter', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH - 2,
+        clientY: 10,
+      })
+
+      expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
+  it('creates a note at beat 0 when clicking the first grid cell after the gutter', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH,
+        clientY: 10,
+      })
+
+      expect(onUpdateMidiNotes).toHaveBeenCalledWith([
+        ...editableMidiClip.notes!,
+        expect.objectContaining({
+          startBeat: 0,
+        }),
+      ])
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
+  it('renders a beat-0 note after the fixed gutter', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.getByTitle('Double-click to delete')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH}px`,
+    })
+  })
+
+  it('shows empty text outside the editable note grid', () => {
+    render(
+      <PianoRoll selectedClip={{ ...editableMidiClip, notes: [] }} onUpdateMidiNotes={vi.fn()} />
+    )
+
+    expect(screen.getByText('No notes yet. Click in the grid to add one.')).toHaveClass(
+      'piano-roll__empty-hint'
+    )
+    expect(document.querySelector('.piano-roll__grid')).not.toContainElement(
+      screen.getByText('No notes yet. Click in the grid to add one.')
+    )
   })
 
   it('moves existing notes horizontally and vertically on the grid', () => {

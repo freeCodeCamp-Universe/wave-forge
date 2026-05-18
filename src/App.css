@@ -2067,6 +2067,15 @@ button.mixer-slot {
   text-align: center;
 }
 
+.piano-roll__empty-hint {
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid var(--border-color, #3b3b4f);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: var(--muted-color);
+  background: var(--primary-background, #0a0a23);
+}
+
 .piano-roll__container {
   flex: 1;
   overflow: auto;
@@ -2079,6 +2088,18 @@ button.mixer-slot {
   background: var(--primary-background, #0a0a23);
 }
 
+.piano-roll__gutter {
+  position: sticky;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  min-height: 100%;
+  background: var(--secondary-background, #1b1b32);
+  border-right: 2px solid var(--border-color, #3b3b4f);
+  z-index: 3;
+  pointer-events: none;
+}
+
 .piano-roll__pitch-row {
   position: absolute;
   left: 0;
@@ -2086,6 +2107,7 @@ button.mixer-slot {
   border-bottom: 1px solid rgba(59, 59, 79, 0.3);
   display: flex;
   align-items: center;
+  pointer-events: none;
 }
 
 .piano-roll__pitch-row--black {
@@ -2097,8 +2119,12 @@ button.mixer-slot {
   font-size: 0.55rem;
   color: var(--muted-color);
   padding: 0 0.5rem;
-  width: 50px;
+  width: 64px;
   flex-shrink: 0;
+  position: sticky;
+  left: 0;
+  z-index: 4;
+  background: transparent;
 }
 
 .piano-roll__beat-line {
@@ -2107,6 +2133,20 @@ button.mixer-slot {
   bottom: 0;
   width: 1px;
   background: rgba(59, 59, 79, 0.3);
+}
+
+.piano-roll__beat-line--start,
+.piano-roll__start-line {
+  background: var(--primary-color, #f1be32);
+  width: 2px;
+  z-index: 2;
+}
+
+.piano-roll__start-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
 }
 
 .piano-roll__note {
