@@ -51,7 +51,7 @@ import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
-import type { Project, ProjectListItem } from './features/storage'
+import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 
 const initialTimeline: TimelineState = {
@@ -542,6 +542,21 @@ function App() {
     setSaveAsError(null)
     setPlaybackMessage(null)
   }, [downloadProjectJson, mixerState, saveAsName, saveProject, shouldDownloadSaveAsJson, timeline])
+
+  const handleExportProjectFile = useCallback(() => {
+    const now = Date.now()
+    const timestamp = lastSavedAt ?? now
+    const exportProject = normalizeProject({
+      id: projectId ?? crypto.randomUUID(),
+      name: projectName.trim() || 'Untitled Project',
+      timeline,
+      mixerState,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+
+    downloadProjectJson(exportProject)
+  }, [downloadProjectJson, lastSavedAt, mixerState, projectId, projectName, timeline])
 
   const openProjectFromFile = useCallback(async () => {
     const loaded = await loadProjectFromFile()
@@ -1259,6 +1274,7 @@ function App() {
         onOpenSavedProjects={() => {
           void handleOpenSavedProjects()
         }}
+        onExportProjectFile={handleExportProjectFile}
         onExportWAV={() => {
           void handleExport()
         }}

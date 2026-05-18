@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StorageService } from './features/storage'
 
 vi.mock('./features/timeline/playbackEligibility', async () => {
@@ -23,6 +23,10 @@ describe('App file menu save with playable project content', () => {
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
   })
 
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
   const openFileMenu = () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
   }
@@ -35,6 +39,37 @@ describe('App file menu save with playable project content', () => {
   const clickSaveAs = () => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: /^Save As/ }))
+  }
+
+  const clickExportProjectFile = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Export Project File' }))
+  }
+
+  const setupDownloadMock = () => {
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const createdAnchors: HTMLAnchorElement[] = []
+    const createObjectURL = vi.fn(() => 'blob:waveforge-json')
+    const revokeObjectURL = vi.fn()
+    const realCreateElement = document.createElement.bind(document)
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: revokeObjectURL,
+    })
+    vi.spyOn(document, 'createElement').mockImplementation((tagName, options) => {
+      const element = realCreateElement(tagName, options)
+      if (tagName === 'a') {
+        createdAnchors.push(element as HTMLAnchorElement)
+      }
+      return element
+    })
+
+    return { anchorClick, createdAnchors, createObjectURL, revokeObjectURL }
   }
 
   const saveAs = async (name: string, downloadJson = false) => {
@@ -167,27 +202,7 @@ describe('App file menu save with playable project content', () => {
   })
 
   it('downloads a JSON copy only when selected', async () => {
-    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    const createdAnchors: HTMLAnchorElement[] = []
-    const createObjectURL = vi.fn(() => 'blob:waveforge-json')
-    const revokeObjectURL = vi.fn()
-    const realCreateElement = document.createElement.bind(document)
-
-    Object.defineProperty(URL, 'createObjectURL', {
-      configurable: true,
-      value: createObjectURL,
-    })
-    Object.defineProperty(URL, 'revokeObjectURL', {
-      configurable: true,
-      value: revokeObjectURL,
-    })
-    vi.spyOn(document, 'createElement').mockImplementation((tagName, options) => {
-      const element = realCreateElement(tagName, options)
-      if (tagName === 'a') {
-        createdAnchors.push(element as HTMLAnchorElement)
-      }
-      return element
-    })
+    const { anchorClick, createdAnchors, createObjectURL, revokeObjectURL } = setupDownloadMock()
 
     render(<App />)
     makeProjectDirty()
@@ -203,5 +218,40 @@ describe('App file menu save with playable project content', () => {
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:waveforge-json')
     expect(createdAnchors[0].download).toBe('my-song-final.waveforge.json')
+  })
+
+  it('exports a project JSON file without saving to IndexedDB', () => {
+    const { anchorClick, createObjectURL } = setupDownloadMock()
+    render(<App />)
+
+    clickExportProjectFile()
+
+    expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(createObjectURL).toHaveBeenCalledTimes(1)
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+  })
+
+  it('uses a sanitized .waveforge.json filename when exporting a project file', async () => {
+    const { createdAnchors } = setupDownloadMock()
+    render(<App />)
+    makeProjectDirty()
+
+    await saveAs('My Song / Final?')
+    clickExportProjectFile()
+
+    expect(createdAnchors[0].download).toBe('my-song-final.waveforge.json')
+  })
+
+  it('keeps dirty state unchanged when exporting a project file', async () => {
+    setupDownloadMock()
+    render(<App />)
+    makeProjectDirty()
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+
+    clickExportProjectFile()
+
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+    expect(screen.queryByText(/^Saved at /)).not.toBeInTheDocument()
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
   })
 })

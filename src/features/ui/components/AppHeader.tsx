@@ -10,6 +10,7 @@ export interface AppHeaderProps {
   onSaveAsProject?: () => void
   onLoadProject?: () => void
   onOpenSavedProjects?: () => void
+  onExportProjectFile?: () => void
   onExportWAV?: () => void
 }
 
@@ -47,6 +48,7 @@ export function AppHeader({
   onSaveAsProject,
   onLoadProject,
   onOpenSavedProjects,
+  onExportProjectFile,
   onExportWAV,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
@@ -126,6 +128,10 @@ export function AppHeader({
                   label="Save As…"
                   shortcut="⌘⇧S"
                   onClick={() => handleItem(onSaveAsProject)}
+                />
+                <DropdownItem
+                  label="Export Project File"
+                  onClick={() => handleItem(onExportProjectFile)}
                 />
                 <DropdownSeparator />
                 <DropdownItem
