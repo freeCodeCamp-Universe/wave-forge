@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import PianoRoll, { PIANO_ROLL_GUTTER_WIDTH } from './PianoRoll'
+import PianoRoll, { PIANO_ROLL_GUTTER_WIDTH, quantizeBeat, snapBeat } from './PianoRoll'
 import type { Clip } from '../../timeline/types'
 
 const midiClip: Clip = {
@@ -45,6 +45,12 @@ const editableMidiClip: Clip = {
 }
 
 describe('PianoRoll', () => {
+  it('snaps beats to the selected increment', () => {
+    expect(snapBeat(1.2, 0.5)).toBe(1)
+    expect(snapBeat(1.3, 0.5)).toBe(1.5)
+    expect(quantizeBeat(-0.5, 0.25)).toBe(0)
+  })
+
   it('asks the user to select a MIDI clip when no clip is selected', () => {
     render(<PianoRoll selectedClip={null} onUpdateMidiNotes={vi.fn()} />)
 
@@ -107,6 +113,12 @@ describe('PianoRoll', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
     }
+  })
+
+  it('uses quarter-note snapping by default', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.getByLabelText('Snap')).toHaveValue('1/4')
   })
 
   it('does not add notes when clicking in the pitch-label gutter', () => {
@@ -178,6 +190,45 @@ describe('PianoRoll', () => {
     }
   })
 
+  it('creates sixteenth notes when snap is set to 1/16', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+      fireEvent.change(screen.getByLabelText('Snap'), { target: { value: '1/16' } })
+
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 16,
+        clientY: 10,
+      })
+
+      expect(onUpdateMidiNotes).toHaveBeenCalledWith([
+        ...editableMidiClip.notes!,
+        expect.objectContaining({
+          startBeat: 0.25,
+          durationBeats: 0.25,
+        }),
+      ])
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
   it('renders a beat-0 note after the fixed gutter', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
@@ -219,6 +270,58 @@ describe('PianoRoll', () => {
         durationBeats: 1,
       }),
     ])
+  })
+
+  it('snaps moved notes to the selected grid resolution', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+    fireEvent.change(screen.getByLabelText('Snap'), { target: { value: '1/8' } })
+
+    const note = screen.getByTitle('Double-click to delete')
+    fireEvent.mouseDown(note, { clientX: 20, clientY: 120 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__grid')!, {
+      clientX: 48,
+      clientY: 120,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        startBeat: 0.5,
+      }),
+    ])
+  })
+
+  it('snaps resized notes to the selected grid resolution', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+    fireEvent.change(screen.getByLabelText('Snap'), { target: { value: '1/8' } })
+
+    const resizeHandle = document.querySelector('.piano-roll__note-resize')!
+    fireEvent.mouseDown(resizeHandle, { clientX: 60, clientY: 120 })
+    fireEvent.mouseMove(document.querySelector('.piano-roll__grid')!, {
+      clientX: 88,
+      clientY: 120,
+    })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        durationBeats: 1.5,
+      }),
+    ])
+  })
+
+  it('renders subdivision grid lines for the selected snap resolution', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(document.querySelectorAll('.piano-roll__beat-line--subdivision')).toHaveLength(0)
+
+    fireEvent.change(screen.getByLabelText('Snap'), { target: { value: '1/8' } })
+
+    expect(document.querySelectorAll('.piano-roll__beat-line--subdivision').length).toBeGreaterThan(
+      0
+    )
   })
 
   it('resizes existing notes from the right edge', () => {

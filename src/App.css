@@ -2055,6 +2055,28 @@ button.mixer-slot {
   color: var(--muted-color);
 }
 
+.piano-roll__header-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.piano-roll__snap-label {
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  color: var(--muted-color);
+  text-transform: uppercase;
+}
+
+.piano-roll__snap-select {
+  height: 1.5rem;
+  border: 1px solid var(--border-color, #3b3b4f);
+  background: var(--primary-background, #0a0a23);
+  color: var(--primary-color, #f5f6f7);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+}
+
 .piano-roll__empty {
   display: flex;
   align-items: center;
@@ -2133,6 +2155,14 @@ button.mixer-slot {
   bottom: 0;
   width: 1px;
   background: rgba(59, 59, 79, 0.3);
+}
+
+.piano-roll__beat-line--subdivision {
+  background: rgba(59, 59, 79, 0.18);
+}
+
+.piano-roll__beat-line--bar {
+  background: rgba(153, 201, 255, 0.55);
 }
 
 .piano-roll__beat-line--start,

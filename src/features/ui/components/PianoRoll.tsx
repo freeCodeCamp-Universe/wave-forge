@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import type { Clip, MidiNote } from '../../timeline/types'
 import { timePositionToBeats } from '../../timeline/operations'
 
@@ -22,6 +22,28 @@ const PITCH_HEIGHT = 20
 const TOTAL_BEATS = 32
 const RESIZE_HANDLE_WIDTH = 8
 export const PIANO_ROLL_GUTTER_WIDTH = 64
+const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
+
+export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
+
+const SNAP_BEAT_INCREMENTS: Record<PianoRollSnapResolution, number> = {
+  '1/1': 4,
+  '1/2': 2,
+  '1/4': 1,
+  '1/8': 0.5,
+  '1/16': 0.25,
+}
+
+export const snapBeat = (value: number, snapIncrement: number): number => {
+  if (!Number.isFinite(value) || !Number.isFinite(snapIncrement) || snapIncrement <= 0) {
+    return 0
+  }
+
+  return Math.round(value / snapIncrement) * snapIncrement
+}
+
+export const quantizeBeat = (value: number, snapIncrement: number): number =>
+  Math.max(0, snapBeat(value, snapIncrement))
 
 type EditMode = 'draw' | 'move' | 'resize'
 
@@ -40,6 +62,7 @@ const clamp = (value: number, min: number, max: number): number =>
 
 const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const containerRef = useRef<HTMLDivElement>(null)
+  const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
@@ -47,6 +70,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
   const rawClipDurationBeats =
     selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
   const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
+  const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
 
   const updateNotes = useCallback(
     (nextNotes: MidiNote[]) => {
@@ -69,7 +93,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       return null
     }
 
-    const beat = Math.floor(gridX / BEAT_WIDTH)
+    const beat = quantizeBeat(gridX / BEAT_WIDTH, snapIncrement)
     const pitchIndex = Math.floor(y / PITCH_HEIGHT)
     const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
 
@@ -93,13 +117,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     (e: React.MouseEvent) => {
       const pos = getGridPosition(e)
       if (!pos) return
-      const startBeat = clamp(pos.beat, 0, clipDurationBeats - 1)
+      const startBeat = clamp(pos.beat, 0, Math.max(0, clipDurationBeats - snapIncrement))
 
       const newNote: MidiNote = {
         id: crypto.randomUUID(),
         pitch: pos.pitch,
         startBeat,
-        durationBeats: 1,
+        durationBeats: snapIncrement,
         velocity: 0.8,
       }
 
@@ -114,7 +138,7 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
         originalPitch: newNote.pitch,
       }
     },
-    [clipDurationBeats, updateNotes]
+    [clipDurationBeats, snapIncrement, updateNotes]
   )
 
   const handleNoteMouseDown = useCallback(
@@ -142,13 +166,17 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       const editedNote = currentNotes.find((note) => note.id === editState.noteId)
       if (!editedNote) return
 
-      const deltaBeats = Math.round((e.clientX - editState.startClientX) / BEAT_WIDTH)
+      const deltaBeats = snapBeat((e.clientX - editState.startClientX) / BEAT_WIDTH, snapIncrement)
       const deltaPitches = Math.round((editState.startClientY - e.clientY) / PITCH_HEIGHT)
 
       if (editState.mode === 'move') {
         const maxStartBeat = Math.max(0, clipDurationBeats - editState.originalDurationBeats)
         updateNote(editState.noteId, {
-          startBeat: clamp(editState.originalStartBeat + deltaBeats, 0, maxStartBeat),
+          startBeat: clamp(
+            quantizeBeat(editState.originalStartBeat + deltaBeats, snapIncrement),
+            0,
+            maxStartBeat
+          ),
           pitch: clamp(
             editState.originalPitch + deltaPitches,
             MIN_PITCH,
@@ -159,13 +187,13 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
       }
 
       const newDuration = clamp(
-        editState.originalDurationBeats + deltaBeats,
-        1,
-        Math.max(1, clipDurationBeats - editState.originalStartBeat)
+        quantizeBeat(editState.originalDurationBeats + deltaBeats, snapIncrement),
+        snapIncrement,
+        Math.max(snapIncrement, clipDurationBeats - editState.originalStartBeat)
       )
       updateNote(editState.noteId, { durationBeats: newDuration })
     },
-    [clipDurationBeats, updateNote]
+    [clipDurationBeats, snapIncrement, updateNote]
   )
 
   const handleMouseUp = useCallback(() => {
@@ -205,7 +233,26 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
     <div className="piano-roll">
       <div className="piano-roll__header">
         <span className="piano-roll__title">Piano Roll</span>
-        <span className="piano-roll__info">{notes.length} notes</span>
+        <div className="piano-roll__header-controls">
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-snap">
+            Snap
+          </label>
+          <select
+            id="piano-roll-snap"
+            className="piano-roll__snap-select"
+            value={snapResolution}
+            onChange={(event) =>
+              setSnapResolution(event.currentTarget.value as PianoRollSnapResolution)
+            }
+          >
+            {SNAP_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}
+              </option>
+            ))}
+          </select>
+          <span className="piano-roll__info">{notes.length} notes</span>
+        </div>
       </div>
 
       {notes.length === 0 && (
@@ -242,13 +289,18 @@ const PianoRoll = ({ selectedClip, onUpdateMidiNotes }: PianoRollProps) => {
             aria-hidden="true"
           />
 
-          {Array.from({ length: TOTAL_BEATS }, (_, i) => (
-            <div
-              key={`beat-${i}`}
-              className={`piano-roll__beat-line${i === 0 ? ' piano-roll__beat-line--start' : ''}`}
-              style={{ left: PIANO_ROLL_GUTTER_WIDTH + i * BEAT_WIDTH }}
-            />
-          ))}
+          {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
+            const beat = i * snapIncrement
+            const isBar = beat % 4 === 0
+            const isWholeBeat = beat % 1 === 0
+            return (
+              <div
+                key={`beat-${beat}`}
+                className={`piano-roll__beat-line${beat === 0 ? ' piano-roll__beat-line--start' : ''}${isBar ? ' piano-roll__beat-line--bar' : ''}${!isWholeBeat ? ' piano-roll__beat-line--subdivision' : ''}`}
+                style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
+              />
+            )
+          })}
 
           {notes.map((note) => {
             const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
