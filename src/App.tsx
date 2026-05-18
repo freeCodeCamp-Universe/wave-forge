@@ -52,6 +52,7 @@ import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
+import { useMidiDevices } from './features/audio/midi'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
@@ -239,6 +240,13 @@ function App() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
+  const {
+    availableMidiInputs,
+    selectedMidiInputId,
+    connectionStatus: midiConnectionStatus,
+    message: midiMessage,
+    selectMidiInput,
+  } = useMidiDevices()
   const mixerAudioSignature = useMemo(() => createMixerAudioSignature(mixerState), [mixerState])
   const mixerAudioState = useMemo(
     () => createMixerAudioState(mixerState),
@@ -1983,6 +1991,10 @@ function App() {
             recordingDestinationLabel={recordingDestinationLabel}
             currentTime={currentTime}
             bpm={bpm}
+            availableMidiInputs={availableMidiInputs}
+            selectedMidiInputId={selectedMidiInputId}
+            midiConnectionStatus={midiConnectionStatus}
+            midiMessage={midiMessage}
             onPlay={() => {
               void handlePlay()
             }}
@@ -1993,6 +2005,7 @@ function App() {
               void handleRecord()
             }}
             onBpmChange={setBpm}
+            onMidiInputSelect={selectMidiInput}
           />
           {recordingState === 'countdown' && countdownValue !== null && (
             <div className="recording-countdown" role="presentation">

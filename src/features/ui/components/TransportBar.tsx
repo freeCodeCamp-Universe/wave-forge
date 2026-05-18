@@ -1,5 +1,6 @@
 import { Circle, Pause, Play, Rewind, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
 
 export interface TransportBarProps {
   isPlaying: boolean
@@ -14,12 +15,17 @@ export interface TransportBarProps {
   countdownValue?: number | null
   bpm: number
   currentTimeLabel: string
+  availableMidiInputs?: MidiDevice[]
+  selectedMidiInputId?: string | null
+  midiConnectionStatus?: MidiAccessStatus
+  midiMessage?: string | null
   onPause: () => void
   onRewind?: () => void
   onPlay: () => void
   onStop: () => void
   onRecord?: () => void
   onBpmChange: (bpm: number) => void
+  onMidiInputSelect?: (inputId: string | null) => void
 }
 
 export const TransportBar = ({
@@ -29,12 +35,17 @@ export const TransportBar = ({
   countdownValue = null,
   bpm,
   currentTimeLabel,
+  availableMidiInputs = [],
+  selectedMidiInputId = null,
+  midiConnectionStatus = 'idle',
+  midiMessage = null,
   onPause,
   onRewind,
   onPlay,
   onStop,
   onRecord,
   onBpmChange,
+  onMidiInputSelect,
 }: TransportBarProps) => {
   const [bpmInput, setBpmInput] = useState(String(bpm))
 
@@ -77,6 +88,29 @@ export const TransportBar = ({
           : recordingState === 'stopping'
             ? 'Stopping Recording'
             : 'Record'
+  const selectedMidiInput =
+    availableMidiInputs.find((input) => input.id === selectedMidiInputId) ?? null
+  const hasMidiInputs = availableMidiInputs.length > 0
+  const isMissingSelectedDevice = Boolean(selectedMidiInputId) && selectedMidiInput === null
+  const isWaitingForDevice =
+    isMissingSelectedDevice ||
+    midiConnectionStatus === 'requesting' ||
+    (midiConnectionStatus === 'ready' && !hasMidiInputs)
+  const midiStatusLabel =
+    selectedMidiInput?.connectionState === 'connected'
+      ? 'Connected'
+      : selectedMidiInput?.connectionState === 'disconnected'
+        ? 'Disconnected'
+        : isWaitingForDevice
+          ? 'Waiting for device'
+          : 'Disconnected'
+  const midiStatusClass =
+    midiStatusLabel === 'Connected'
+      ? 'transport-midi__status--connected'
+      : midiStatusLabel === 'Waiting for device'
+        ? 'transport-midi__status--waiting'
+        : 'transport-midi__status--disconnected'
+  const midiSelectValue = selectedMidiInputId ?? ''
 
   return (
     <div className="transport">
@@ -129,6 +163,42 @@ export const TransportBar = ({
           }
         }}
       />
+      <div className="transport-midi" aria-label="MIDI input device">
+        <label className="transport-midi__label" htmlFor="transport-midi-input">
+          MIDI
+        </label>
+        <select
+          id="transport-midi-input"
+          className="transport-midi__select"
+          value={midiSelectValue}
+          title={midiMessage ?? 'MIDI input'}
+          onChange={(event) => onMidiInputSelect?.(event.target.value || null)}
+        >
+          <option value="">
+            {hasMidiInputs
+              ? 'No MIDI input selected'
+              : midiConnectionStatus === 'unsupported'
+                ? 'Web MIDI unavailable'
+                : 'No MIDI inputs'}
+          </option>
+          {isMissingSelectedDevice && (
+            <option value={selectedMidiInputId ?? ''}>Waiting for selected device</option>
+          )}
+          {availableMidiInputs.map((input) => (
+            <option key={input.id} value={input.id}>
+              {input.name}
+              {input.connectionState === 'disconnected' ? ' (Disconnected)' : ''}
+            </option>
+          ))}
+        </select>
+        <span
+          className={`transport-midi__status ${midiStatusClass}`}
+          role="status"
+          aria-live="polite"
+        >
+          {midiStatusLabel}
+        </span>
+      </div>
     </div>
   )
 }
