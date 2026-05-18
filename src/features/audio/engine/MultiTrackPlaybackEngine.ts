@@ -217,15 +217,14 @@ export class MultiTrackPlaybackEngine {
           const scheduledNotes = midiClipToScheduledNotes(
             clip,
             playheadPosition,
-            transportSeconds,
             timeline.bpm,
             timeline.timeSignature
           )
 
           for (const note of scheduledNotes) {
             const eventId = Tone.getTransport().scheduleOnce((audioTime: number) => {
-              synth.triggerNote(note.pitch, audioTime, note.duration, note.velocity)
-            }, note.startTime)
+              synth.triggerNote(note.pitch, audioTime, note.durationSeconds, note.velocity)
+            }, note.transportTimeSeconds)
             this.midiEventIds.push(Number(eventId))
             scheduledCount++
           }

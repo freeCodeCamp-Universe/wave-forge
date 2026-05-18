@@ -108,6 +108,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks, mixerState)
+    Tone.getTransport().seconds = currentTime
 
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
@@ -125,7 +126,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
     })
-  }, [ensureAudioReady, timeline, mixerState])
+  }, [ensureAudioReady, timeline, mixerState, currentTime])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return

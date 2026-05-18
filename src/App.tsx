@@ -17,6 +17,10 @@ import {
   toggleTrackArmInTimeline,
 } from './features/timeline/operations'
 import {
+  EMPTY_PLAYBACK_MESSAGE,
+  timelineHasPlayableContent,
+} from './features/timeline/playbackEligibility'
+import {
   TopBar,
   AppHeader,
   TimelineContainer,
@@ -576,12 +580,12 @@ function App() {
   ])
 
   const handlePlay = useCallback(async () => {
-    const hasAudio = timeline.tracks.some((t) => t.clips.some((c) => c.audioBufferId))
-    if (!hasAudio) {
-      setPlaybackMessage('No audio is loaded. Add a recording to start playback.')
-    } else {
-      setPlaybackMessage(null)
+    if (!timelineHasPlayableContent(timeline)) {
+      setPlaybackMessage(EMPTY_PLAYBACK_MESSAGE)
+      return
     }
+
+    setPlaybackMessage(null)
 
     // eslint-disable-next-line no-console
     console.log('[App] playback start requested', {
@@ -589,7 +593,7 @@ function App() {
       totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
     await play()
-  }, [play, timeline.tracks])
+  }, [play, timeline])
 
   const handleStop = useCallback(() => {
     setPlaybackMessage(null)

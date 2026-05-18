@@ -187,7 +187,7 @@ describe('Audio Scheduler', () => {
   })
 
   describe('midiClipToScheduledNotes', () => {
-    it('schedules MIDI notes relative to clip start and transport audio time', () => {
+    it('schedules MIDI notes at absolute transport timeline seconds', () => {
       const clip = createMidiClip(
         'midi-clip',
         'MIDI',
@@ -212,7 +212,7 @@ describe('Audio Scheduler', () => {
         ]
       )
 
-      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 10, 120, [4, 4])
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
 
       expect(result).toHaveLength(2)
       expect(result[0]).toEqual(
@@ -221,18 +221,49 @@ describe('Audio Scheduler', () => {
           pitch: 60,
           velocity: 0.8,
           absoluteBeat: 4,
-          startTime: 12,
-          duration: 0.5,
+          transportTimeSeconds: 2,
+          durationSeconds: 0.5,
         })
       )
       expect(result[1]).toEqual(
         expect.objectContaining({
           pitch: 64,
           absoluteBeat: 6,
-          startTime: 13,
-          duration: 0.25,
+          transportTimeSeconds: 3,
+          durationSeconds: 0.25,
         })
       )
+    })
+
+    it('schedules a MIDI clip starting at timeline 0 at transport time 0', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 0.8 }]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
+
+      expect(result[0].transportTimeSeconds).toBe(0)
+    })
+
+    it('converts note startBeat to transport seconds using BPM', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [{ id: 'note-1', pitch: 60, startBeat: 3, durationBeats: 2, velocity: 0.8 }]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 60, [4, 4])
+
+      expect(result[0].transportTimeSeconds).toBe(3)
+      expect(result[0].durationSeconds).toBe(2)
     })
 
     it('skips MIDI notes before the current playhead position', () => {
@@ -267,11 +298,11 @@ describe('Audio Scheduler', () => {
         ]
       )
 
-      const result = midiClipToScheduledNotes(clip, createTimePosition(2, 1, 0), 20, 60, [4, 4])
+      const result = midiClipToScheduledNotes(clip, createTimePosition(2, 1, 0), 60, [4, 4])
 
       expect(result.map((scheduledNote) => scheduledNote.note.id)).toEqual(['at-playhead', 'after'])
-      expect(result[0].startTime).toBe(20)
-      expect(result[1].startTime).toBe(21)
+      expect(result[0].transportTimeSeconds).toBe(5)
+      expect(result[1].transportTimeSeconds).toBe(6)
     })
 
     it('returns no notes for audio clips', () => {
@@ -284,7 +315,7 @@ describe('Audio Scheduler', () => {
         'audio-buffer'
       )
 
-      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 0, 120, [4, 4])
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
 
       expect(result).toEqual([])
     })
@@ -307,11 +338,11 @@ describe('Audio Scheduler', () => {
         ]
       )
 
-      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 0, 90, [3, 4])
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 90, [3, 4])
 
       expect(result[0].absoluteBeat).toBe(4)
-      expect(result[0].startTime).toBeCloseTo(8 / 3)
-      expect(result[0].duration).toBe(2)
+      expect(result[0].transportTimeSeconds).toBeCloseTo(8 / 3)
+      expect(result[0].durationSeconds).toBe(2)
     })
   })
 

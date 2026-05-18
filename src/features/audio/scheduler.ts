@@ -20,8 +20,8 @@ export interface ScheduledMidiNote {
   pitch: number
   velocity: number
   absoluteBeat: number
-  startTime: number
-  duration: number
+  transportTimeSeconds: number
+  durationSeconds: number
 }
 
 export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip[] => {
@@ -51,15 +51,14 @@ export const beatsToSeconds = (beats: number, bpm: number): number => {
 
 export const midiClipToScheduledNotes = (
   clip: Clip,
-  playheadStartTime: TimePosition,
-  transportStartAudioTime: number,
+  playheadPosition: TimePosition,
   bpm: number,
   timeSignature: [number, number]
 ): ScheduledMidiNote[] => {
   if (clip.type !== 'midi') return []
 
   const clipStartBeat = timePositionToBeats(clip.startTime, timeSignature)
-  const playheadStartBeat = timePositionToBeats(playheadStartTime, timeSignature)
+  const playheadBeat = timePositionToBeats(playheadPosition, timeSignature)
 
   return (clip.notes ?? [])
     .map((note) => {
@@ -70,11 +69,11 @@ export const midiClipToScheduledNotes = (
         pitch: note.pitch,
         velocity: note.velocity,
         absoluteBeat,
-        startTime: transportStartAudioTime + beatsToSeconds(absoluteBeat - playheadStartBeat, bpm),
-        duration: beatsToSeconds(note.durationBeats, bpm),
+        transportTimeSeconds: beatsToSeconds(absoluteBeat, bpm),
+        durationSeconds: beatsToSeconds(note.durationBeats, bpm),
       }
     })
-    .filter((scheduledNote) => scheduledNote.absoluteBeat >= playheadStartBeat)
+    .filter((scheduledNote) => scheduledNote.absoluteBeat >= playheadBeat)
     .sort((a, b) => a.absoluteBeat - b.absoluteBeat)
 }
 

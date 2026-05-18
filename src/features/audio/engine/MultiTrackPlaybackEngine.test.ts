@@ -57,6 +57,14 @@ const createTimeline = (): TimelineState => {
 describe('MultiTrackPlaybackEngine mixer integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    const transport = Tone.getTransport() as unknown as {
+      seconds: number
+      state: string
+      scheduleOnce: ReturnType<typeof vi.fn>
+    }
+    transport.seconds = 0
+    transport.state = 'stopped'
+    transport.scheduleOnce.mockImplementation(() => 1)
   })
 
   it('applies mixer volume, pan, mute, solo, and master volume to the signal graph', () => {
@@ -102,7 +110,7 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
-  it('schedules MIDI clips with SimpleSynth without creating audio players', async () => {
+  it('schedules MIDI clips on Tone Transport without creating audio players', async () => {
     const midiClip = createMidiClip(
       'midi-clip',
       'MIDI Clip',
@@ -136,14 +144,95 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     await engine.scheduleClips(timeline)
 
     expect(vi.mocked(Tone.Player)).not.toHaveBeenCalled()
-    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(1)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+    expect(Tone.getContext().rawContext.createOscillator).not.toHaveBeenCalled()
+
+    const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+    scheduledCallback(42)
+
     expect(Tone.getContext().rawContext.createOscillator).toHaveBeenCalledTimes(1)
     const rawContext = Tone.getContext().rawContext as unknown as {
       createOscillator: ReturnType<typeof vi.fn>
       createGain: ReturnType<typeof vi.fn>
     }
     expect(rawContext.createOscillator.mock.results[0].value.type).toBe('square')
+    expect(rawContext.createOscillator.mock.results[0].value.start).toHaveBeenCalledWith(42)
+    expect(rawContext.createOscillator.mock.results[0].value.stop).toHaveBeenCalledWith(42.58)
     expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.35)
+
+    engine.dispose()
+  })
+
+  it('schedules MIDI clips starting later at their absolute transport time', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(2, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'note-1',
+          pitch: 69,
+          startBeat: 2,
+          durationBeats: 1,
+          velocity: 0.8,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+    }
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 3)
+
+    engine.dispose()
+  })
+
+  it('skips MIDI notes before a non-zero playhead', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'past',
+          pitch: 60,
+          startBeat: 1,
+          durationBeats: 1,
+          velocity: 0.8,
+        },
+        {
+          id: 'future',
+          pitch: 64,
+          startBeat: 3,
+          durationBeats: 1,
+          velocity: 0.8,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+    }
+    const transport = Tone.getTransport() as unknown as { seconds: number }
+    transport.seconds = 1
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(1)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 1.5)
 
     engine.dispose()
   })
@@ -169,6 +258,60 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
 
     expect(Tone.getTransport().scheduleOnce).not.toHaveBeenCalled()
     expect(Tone.getContext().rawContext.createOscillator).not.toHaveBeenCalled()
+
+    engine.dispose()
+  })
+
+  it('does not schedule muted MIDI tracks', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [{ id: 'note-1', pitch: 69, startBeat: 0, durationBeats: 1, velocity: 0.8 }]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+    }
+    const mixerState = toggleChannelMute(createMixerStateFromTracks(timeline.tracks), 'track-1')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    await engine.scheduleClips(timeline, mixerState)
+
+    expect(Tone.getTransport().scheduleOnce).not.toHaveBeenCalled()
+    expect(Tone.getContext().rawContext.createOscillator).not.toHaveBeenCalled()
+
+    engine.dispose()
+  })
+
+  it('does not schedule non-soloed MIDI tracks when another track is soloed', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [{ id: 'note-1', pitch: 69, startBeat: 0, durationBeats: 1, velocity: 0.8 }]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        { ...createTrack('track-1', 'MIDI Track'), clips: [midiClip] },
+        { ...createTrack('track-2', 'Solo Track'), clips: [] },
+      ],
+    }
+    const mixerState = toggleChannelSolo(createMixerStateFromTracks(timeline.tracks), 'track-2')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    await engine.scheduleClips(timeline, mixerState)
+
+    expect(Tone.getTransport().scheduleOnce).not.toHaveBeenCalled()
 
     engine.dispose()
   })
