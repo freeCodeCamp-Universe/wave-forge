@@ -618,9 +618,10 @@ function App() {
 
   const handleSeek = useCallback(
     (beat: number) => {
-      const seconds = (beat / timeline.bpm) * 60
+      const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
+      const seconds = (safeBeat / timeline.bpm) * 60
       // eslint-disable-next-line no-console
-      console.log('[App] seeking to beat', { beat, seconds })
+      console.log('[App] seeking to beat', { beat: safeBeat, seconds })
       setTimeline((prev) => ({
         ...prev,
         currentTime: secondsToTimePosition(seconds, timeline.bpm),

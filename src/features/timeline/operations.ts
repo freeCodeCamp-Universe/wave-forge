@@ -1,4 +1,31 @@
 import type { TimePosition, Clip, Track, TimelineState, MidiNote } from './types'
+import { createTimePosition } from './types'
+
+const clampNumber = (value: number, min = 0): number => {
+  if (!Number.isFinite(value) || Number.isNaN(value)) {
+    return min
+  }
+
+  return Math.max(min, value)
+}
+
+export const clampTimePositionToTimelineStart = (
+  time: TimePosition,
+  timeSignature: [number, number] = [4, 4]
+): TimePosition => {
+  const totalBeats = timePositionToBeats(time, timeSignature)
+  if (totalBeats >= 0) {
+    return time
+  }
+
+  return createTimePosition(1, 0, 0)
+}
+
+export const clampDurationTimePosition = (duration: TimePosition): TimePosition => ({
+  bars: clampNumber(duration.bars),
+  beats: clampNumber(duration.beats),
+  sixteenths: clampNumber(duration.sixteenths),
+})
 
 export const timePositionToBeats = (
   time: TimePosition,
@@ -13,9 +40,10 @@ export const beatsToTimePosition = (
   timeSignature: [number, number]
 ): TimePosition => {
   const beatsPerBar = timeSignature[0]
-  const fullBars = Math.floor(beats / beatsPerBar) + 1
-  const remainingBeats = Math.floor(beats % beatsPerBar)
-  const sixteenths = Math.floor((beats % 1) * 4)
+  const safeBeats = clampNumber(beats)
+  const fullBars = Math.floor(safeBeats / beatsPerBar) + 1
+  const remainingBeats = Math.floor(safeBeats % beatsPerBar)
+  const sixteenths = Math.floor((safeBeats % 1) * 4)
 
   return {
     bars: fullBars,
@@ -32,7 +60,7 @@ export const timePositionToSeconds = (time: TimePosition, bpm: number): number =
 
 export const secondsToTimePosition = (seconds: number, bpm: number): TimePosition => {
   const beatsPerSecond = bpm / 60
-  const totalBeats = seconds * beatsPerSecond
+  const totalBeats = clampNumber(seconds) * beatsPerSecond
   return beatsToTimePosition(totalBeats, [4, 4])
 }
 
@@ -72,12 +100,12 @@ export const clipEndTime = (clip: Clip): TimePosition => {
 
 export const moveClip = (clip: Clip, newStartTime: TimePosition): Clip => ({
   ...clip,
-  startTime: newStartTime,
+  startTime: clampTimePositionToTimelineStart(newStartTime),
 })
 
 export const resizeClip = (clip: Clip, newDuration: TimePosition): Clip => ({
   ...clip,
-  duration: newDuration,
+  duration: clampDurationTimePosition(newDuration),
 })
 
 export const splitClip = (clip: Clip, splitTime: TimePosition): [Clip, Clip] | null => {
@@ -288,7 +316,7 @@ export const removeTrackFromTimeline = (
 
 export const setCurrentTime = (timeline: TimelineState, time: TimePosition): TimelineState => ({
   ...timeline,
-  currentTime: time,
+  currentTime: clampTimePositionToTimelineStart(time, timeline.timeSignature),
 })
 
 export const setBpm = (timeline: TimelineState, bpm: number): TimelineState => ({

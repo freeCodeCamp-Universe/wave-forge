@@ -71,6 +71,10 @@ describe('TimePosition', () => {
       expect(beatsToTimePosition(0, [4, 4])).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
     })
 
+    it('clamps negative beats to bar 1', () => {
+      expect(beatsToTimePosition(-1, [4, 4])).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
+
     it('converts 4 beats to bar 2', () => {
       expect(beatsToTimePosition(4, [4, 4])).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
     })
@@ -97,6 +101,10 @@ describe('TimePosition', () => {
   describe('secondsToTimePosition', () => {
     it('converts 0 seconds at 60 bpm to bar 1', () => {
       expect(secondsToTimePosition(0, 60)).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
+
+    it('clamps negative seconds to bar 1', () => {
+      expect(secondsToTimePosition(-1, 60)).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
     })
 
     it('converts 1 second at 60 bpm to bar 1 beat 1', () => {
@@ -228,6 +236,19 @@ describe('Clip', () => {
       expect(moved.startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
       expect(moved.id).toBe('clip-1')
     })
+
+    it('clamps a clip moved left past timeline start', () => {
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
+
+      const moved = moveClip(clip, createTimePosition(0, 3, 0))
+
+      expect(moved.startTime).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
+    })
   })
 
   describe('resizeClip', () => {
@@ -240,6 +261,19 @@ describe('Clip', () => {
       )
       const resized = resizeClip(clip, createTimePosition(0, 2, 0))
       expect(resized.duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
+    })
+
+    it('clamps resize duration when dragged left past zero', () => {
+      const clip = createClip(
+        'clip-1',
+        'Test',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0)
+      )
+
+      const resized = resizeClip(clip, createTimePosition(-1, -2, -1))
+
+      expect(resized.duration).toEqual({ bars: 0, beats: 0, sixteenths: 0 })
     })
   })
 
@@ -549,6 +583,12 @@ describe('TimelineState', () => {
       const state = createTimelineState()
       const result = setCurrentTime(state, createTimePosition(5, 2, 0))
       expect(result.currentTime).toEqual({ bars: 5, beats: 2, sixteenths: 0 })
+    })
+
+    it('clamps playhead time below zero to timeline start', () => {
+      const state = createTimelineState()
+      const result = setCurrentTime(state, createTimePosition(0, 3, 0))
+      expect(result.currentTime).toEqual({ bars: 1, beats: 0, sixteenths: 0 })
     })
   })
 

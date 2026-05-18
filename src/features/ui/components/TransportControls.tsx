@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react'
+import { formatTransportControlTime } from './timeFormat'
 
 interface TransportControlsProps {
   isPlaying: boolean
@@ -33,13 +34,6 @@ export const TransportControls = ({
     }
   }, [bpm, isBpmFocused])
 
-  const formatTime = (seconds: number): string => {
-    const mins = Math.floor(seconds / 60)
-    const secs = Math.floor(seconds % 60)
-    const ms = Math.floor((seconds % 1) * 100)
-    return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}.${ms.toString().padStart(2, '0')}`
-  }
-
   const handleBpmChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value.replace(/[^0-9]/g, '')
     setLocalBpm(value)
@@ -64,11 +58,7 @@ export const TransportControls = ({
   return (
     <div style={styles.container}>
       <div style={styles.transportGroup}>
-        <button
-          onClick={onStop}
-          style={{ ...styles.button, ...styles.stopButton }}
-          title="Stop"
-        >
+        <button onClick={onStop} style={{ ...styles.button, ...styles.stopButton }} title="Stop">
           ■
         </button>
         <button
@@ -80,9 +70,7 @@ export const TransportControls = ({
         </button>
       </div>
 
-      <div style={styles.timeDisplay}>
-        {formatTime(currentTime)}
-      </div>
+      <div style={styles.timeDisplay}>{formatTransportControlTime(currentTime)}</div>
 
       <div style={styles.bpmGroup}>
         <label style={styles.label}>BPM</label>

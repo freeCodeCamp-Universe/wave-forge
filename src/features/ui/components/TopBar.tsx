@@ -1,4 +1,5 @@
 import { TransportBar } from './TransportBar'
+import { formatTransportTime } from './timeFormat'
 
 export interface TopBarProps {
   isPlaying: boolean
@@ -18,15 +19,6 @@ export interface TopBarProps {
   onStop: () => void
   onRecord: () => void
   onBpmChange: (bpm: number) => void
-}
-
-const formatTransportTime = (seconds: number): string => {
-  const mins = Math.floor(seconds / 60)
-  const secs = Math.floor(seconds % 60)
-  const centis = Math.floor((seconds % 1) * 100)
-  return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}:${centis
-    .toString()
-    .padStart(2, '0')}`
 }
 
 export const TopBar = (props: TopBarProps & { bpm: number }) => {

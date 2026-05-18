@@ -106,7 +106,7 @@ export const Timeline = ({
   )
 
   const handleClipResize = useCallback(
-    (clipId: string, newDuration: TimePosition) => {
+    (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => {
       if (!onTimelineChange) return
 
       const trackIndex = timeline.tracks.findIndex((t) => t.clips.some((c) => c.id === clipId))
@@ -115,7 +115,13 @@ export const Timeline = ({
       const newTimeline = {
         ...timeline,
         tracks: timeline.tracks.map((track, i) =>
-          i === trackIndex ? resizeClipInTrack(track, clipId, newDuration) : track
+          i === trackIndex
+            ? resizeClipInTrack(
+                newStartTime ? moveClipInTrack(track, clipId, newStartTime) : track,
+                clipId,
+                newDuration
+              )
+            : track
         ),
       }
 
@@ -127,7 +133,7 @@ export const Timeline = ({
   const handleSeek = useCallback(
     (beat: number) => {
       if (!onSeek) return
-      onSeek(beat)
+      onSeek(Number.isFinite(beat) ? Math.max(0, beat) : 0)
     },
     [onSeek]
   )

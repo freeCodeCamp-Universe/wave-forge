@@ -935,7 +935,7 @@ interface TimelineCanvasProps {
   onWheel: (e: React.WheelEvent<HTMLCanvasElement>) => void
   onClipSelect: (clipId: string | null) => void
   onClipMove: (clipId: string, newStartTime: TimePosition, trackIndex: number) => void
-  onClipResize: (clipId: string, newDuration: TimePosition) => void
+  onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
@@ -983,7 +983,10 @@ export const TimelineCanvas = ({
 
     if (drag.edge === 'body') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
-      const newStartBeats = drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
+      const newStartBeats = Math.max(
+        0,
+        drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
+      )
       const snapped = onSnapEnabled
         ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [
             viewportRef.current.beatsPerBar,
@@ -994,9 +997,43 @@ export const TimelineCanvas = ({
       if (snapped.bars >= 1) {
         onClipMove(drag.clipId, snapped, drag.currentTrackIndex)
       }
+    } else if (drag.edge === 'left') {
+      const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+      const originalEndBeats = drag.originalStartBeats + drag.originalDurationBeats
+      const newStartBeats = Math.min(
+        originalEndBeats,
+        Math.max(0, drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat)
+      )
+      const snappedStart = onSnapEnabled
+        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [
+            viewportRef.current.beatsPerBar,
+            4,
+          ])
+        : beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4])
+      const snappedStartBeats = timePositionToBeats(snappedStart, [
+        viewportRef.current.beatsPerBar,
+        4,
+      ])
+      const newDurationBeats = Math.max(0, originalEndBeats - snappedStartBeats)
+      const snappedDuration = onSnapEnabled
+        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [
+            viewportRef.current.beatsPerBar,
+            4,
+          ])
+        : beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4])
+
+      if (
+        snappedStart.bars >= 1 &&
+        (snappedDuration.bars > 0 || snappedDuration.beats > 0 || snappedDuration.sixteenths > 0)
+      ) {
+        onClipResize(drag.clipId, snappedDuration, snappedStart)
+      }
     } else if (drag.edge === 'right') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
-      const newDurationBeats = drag.originalDurationBeats + drag.dragOffsetPixels / pixelsPerBeat
+      const newDurationBeats = Math.max(
+        0,
+        drag.originalDurationBeats + drag.dragOffsetPixels / pixelsPerBeat
+      )
       const snapped = onSnapEnabled
         ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [
             viewportRef.current.beatsPerBar,
@@ -1106,6 +1143,8 @@ export const TimelineCanvas = ({
           )
         )
       } else if (drag.edge === 'right') {
+        drag.dragOffsetPixels = deltaPixels
+      } else if (drag.edge === 'left') {
         drag.dragOffsetPixels = deltaPixels
       }
     },

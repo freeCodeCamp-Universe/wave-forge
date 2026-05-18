@@ -80,7 +80,8 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
   const syncPlayhead = useCallback(() => {
     if (!engineRef.current) return
-    const newTime = Tone.getTransport().seconds
+    const transportSeconds = Tone.getTransport().seconds
+    const newTime = Number.isFinite(transportSeconds) ? Math.max(0, transportSeconds) : 0
     setCurrentTime(newTime)
   }, [])
 
@@ -108,7 +109,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks, mixerState)
-    Tone.getTransport().seconds = currentTime
+    Tone.getTransport().seconds = Number.isFinite(currentTime) ? Math.max(0, currentTime) : 0
 
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
@@ -162,7 +163,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
       const beatsPerBar = timeline.timeSignature[0]
       const totalBeats = (time.bars - 1) * beatsPerBar + time.beats
-      const seconds = (totalBeats / timeline.bpm) * 60
+      const seconds = Math.max(0, (totalBeats / timeline.bpm) * 60)
 
       Tone.getTransport().seconds = seconds
       setCurrentTime(seconds)
@@ -171,8 +172,9 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   )
 
   const seekToSeconds = useCallback((seconds: number) => {
-    Tone.getTransport().seconds = seconds
-    setCurrentTime(seconds)
+    const nextSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+    Tone.getTransport().seconds = nextSeconds
+    setCurrentTime(nextSeconds)
   }, [])
 
   const updateTrackVolume = useCallback((trackId: string, volume: number) => {
