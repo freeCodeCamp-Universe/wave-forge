@@ -107,6 +107,7 @@ describe('App file menu save', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    vi.spyOn(StorageService.prototype, 'saveAudioBuffer').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
   })
 
@@ -392,6 +393,78 @@ describe('App undo and redo history', () => {
       .timeline.tracks.filter((track) => track.type === 'midi')
       .flatMap((track) => track.clips)
 
+  const seekToBeat = (beat: number) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 180 + beat * 50, clientY: 10 })
+    fireEvent.mouseUp(window)
+  }
+
+  const setupAudioImport = () => {
+    const createdInputs: HTMLInputElement[] = []
+
+    class MockAudioContext {
+      decodeAudioData() {
+        return Promise.resolve({
+          duration: 2.5,
+          getChannelData: () => new Float32Array([0, 0.25, -0.5, 1]),
+        })
+      }
+    }
+
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn().mockReturnValue('audio-buffer-id'),
+    })
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext,
+    })
+    Object.defineProperty(globalThis, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        blob: vi.fn().mockResolvedValue(new Blob(['audio'], { type: 'audio/mpeg' })),
+      })
+    )
+
+    const createElement = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions
+    ) => {
+      const element = createElement(tagName, options)
+      if (tagName.toLowerCase() === 'input') {
+        createdInputs.push(element as HTMLInputElement)
+      }
+      return element
+    }) as typeof document.createElement)
+
+    return async (fileName: string) => {
+      fireEvent.click(screen.getByRole('button', { name: 'File' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Import Audio…' }))
+
+      const file = new File([new Uint8Array([1, 2, 3])], fileName, { type: 'audio/mpeg' })
+      Object.defineProperty(file, 'arrayBuffer', {
+        configurable: true,
+        value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      })
+
+      const input = createdInputs[createdInputs.length - 1]
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [file],
+      })
+
+      await act(async () => {
+        input.onchange?.(new Event('change'))
+      })
+    }
+  }
+
   it('wires View menu tab commands and timeline zoom commands', () => {
     render(<App />)
 
@@ -551,6 +624,72 @@ describe('App undo and redo history', () => {
 
     await saveProject()
     expect(getSavedMidiClips()).toHaveLength(2)
+  })
+
+  it('splits an audio clip at the playhead and preserves its audio reference', async () => {
+    const importAudio = setupAudioImport()
+    render(<App />)
+    await importAudio('split.mp3')
+    seekToBeat(1)
+
+    fireEvent.keyDown(window, { key: 'e', metaKey: true })
+    await saveProject()
+
+    const audioClips = getLastSavedProject()
+      .timeline.tracks.flatMap((track) => track.clips)
+      .filter((clip) => (clip.type ?? 'audio') === 'audio' && clip.audioBufferId)
+
+    expect(audioClips).toHaveLength(2)
+    expect(audioClips[0].id).not.toBe(audioClips[1].id)
+    expect(audioClips[0].audioBufferId).toBe(audioClips[1].audioBufferId)
+    expect(audioClips[0].duration).toEqual({ bars: 1, beats: 1, sixteenths: 0 })
+    expect(audioClips[1].startTime).toEqual({ bars: 1, beats: 1, sixteenths: 0 })
+    expect(audioClips[1].duration).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+  })
+
+  it('splits a MIDI clip and divides notes crossing the split point', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+    fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '2' } })
+    seekToBeat(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Split Clip ⌘E' }))
+    await saveProject()
+
+    const clips = getSavedMidiClips()
+
+    expect(clips).toHaveLength(2)
+    expect(clips[0].notes?.[0]).toMatchObject({ startBeat: 0, durationBeats: 1 })
+    expect(clips[1].notes?.[0]).toMatchObject({ startBeat: 0, durationBeats: 1 })
+    expect(clips[0].notes?.[0]?.id).not.toBe(clips[1].notes?.[0]?.id)
+  })
+
+  it('does not split when the playhead is outside the selected clip bounds', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Split Clip ⌘E' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.keyDown(window, { key: 'e', metaKey: true })
+    await saveProject()
+
+    expect(getSavedMidiClips()).toHaveLength(1)
+  })
+
+  it('undoes a clip split', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+    seekToBeat(1)
+
+    fireEvent.keyDown(window, { key: 'e', metaKey: true })
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(2)
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(1)
   })
 
   it('undoes MIDI note creation', () => {

@@ -243,6 +243,48 @@ interface ClipboardClipEntry {
   startBeats: number
 }
 
+const splitMidiNotes = (
+  notes: MidiNote[] | undefined,
+  splitOffsetBeats: number
+): { leftNotes: MidiNote[]; rightNotes: MidiNote[] } => {
+  const leftNotes: MidiNote[] = []
+  const rightNotes: MidiNote[] = []
+
+  for (const note of notes ?? []) {
+    const noteStart = note.startBeat
+    const noteEnd = note.startBeat + note.durationBeats
+
+    if (noteEnd <= splitOffsetBeats) {
+      leftNotes.push(note)
+      continue
+    }
+
+    if (noteStart >= splitOffsetBeats) {
+      rightNotes.push({
+        ...note,
+        startBeat: noteStart - splitOffsetBeats,
+      })
+      continue
+    }
+
+    leftNotes.push({
+      ...note,
+      durationBeats: Math.max(0, splitOffsetBeats - noteStart),
+    })
+    rightNotes.push({
+      ...note,
+      id: crypto.randomUUID(),
+      startBeat: 0,
+      durationBeats: Math.max(0, noteEnd - splitOffsetBeats),
+    })
+  }
+
+  return {
+    leftNotes: leftNotes.filter((note) => note.durationBeats > 0),
+    rightNotes: rightNotes.filter((note) => note.durationBeats > 0),
+  }
+}
+
 const HISTORY_LIMIT = 100
 
 const cloneUndoableSnapshot = (snapshot: UndoableProjectSnapshot): UndoableProjectSnapshot =>
@@ -630,6 +672,25 @@ function App() {
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
   )
+  const selectedClipBounds = useMemo(() => {
+    if (!selectedClip) return null
+
+    const startBeat = timePositionToBeats(selectedClip.startTime, timeline.timeSignature)
+    const durationBeats = timePositionToBeats(selectedClip.duration, timeline.timeSignature)
+
+    return {
+      startBeat,
+      endBeat: startBeat + durationBeats,
+      durationBeats,
+    }
+  }, [selectedClip, timeline.timeSignature])
+  const currentPlayheadBeat = currentTime * (bpm / 60)
+  const canSplitSelectedClip =
+    selectedClip !== null &&
+    selectedClipTrack !== null &&
+    selectedClipBounds !== null &&
+    currentPlayheadBeat > selectedClipBounds.startBeat &&
+    currentPlayheadBeat < selectedClipBounds.endBeat
   const pendingDeleteTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === pendingDeleteTrackId) ?? null,
     [pendingDeleteTrackId, timeline.tracks]
@@ -1932,6 +1993,76 @@ function App() {
     timeline.timeSignature,
   ])
 
+  const handleSplitSelectedClip = useCallback(() => {
+    if (!selectedClipId || !selectedClip || !selectedClipTrack || !selectedClipBounds) return
+
+    const playheadBeat = currentTime * (bpm / 60)
+    if (
+      playheadBeat <= selectedClipBounds.startBeat ||
+      playheadBeat >= selectedClipBounds.endBeat
+    ) {
+      setPlaybackMessage('Move the playhead inside the selected clip to split it.')
+      return
+    }
+
+    const splitOffsetBeats = playheadBeat - selectedClipBounds.startBeat
+    const leftClipId = crypto.randomUUID()
+    const rightClipId = crypto.randomUUID()
+    const baseLeftClip: Clip = {
+      ...selectedClip,
+      id: leftClipId,
+      duration: beatsToTimePosition(splitOffsetBeats, timeline.timeSignature),
+    }
+    const baseRightClip: Clip = {
+      ...selectedClip,
+      id: rightClipId,
+      startTime: beatsToTimePosition(playheadBeat, timeline.timeSignature),
+      duration: beatsToTimePosition(
+        selectedClipBounds.durationBeats - splitOffsetBeats,
+        timeline.timeSignature
+      ),
+    }
+    const [leftClip, rightClip] =
+      selectedClip.type === 'midi'
+        ? (() => {
+            const { leftNotes, rightNotes } = splitMidiNotes(selectedClip.notes, splitOffsetBeats)
+            return [
+              { ...baseLeftClip, notes: leftNotes },
+              { ...baseRightClip, notes: rightNotes },
+            ] as [Clip, Clip]
+          })()
+        : [baseLeftClip, baseRightClip]
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === selectedClipTrack.id
+          ? {
+              ...track,
+              clips: track.clips.flatMap((clip) =>
+                clip.id === selectedClipId ? [leftClip, rightClip] : [clip]
+              ),
+            }
+          : track
+      ),
+    }))
+    selectClips([leftClipId, rightClipId])
+    setPlaybackMessage(null)
+  }, [
+    bpm,
+    currentTime,
+    markProjectDirty,
+    recordUndoSnapshot,
+    selectClips,
+    selectedClip,
+    selectedClipBounds,
+    selectedClipId,
+    selectedClipTrack,
+    timeline.timeSignature,
+  ])
+
   const handleSelectAllClips = useCallback(() => {
     const allClipIds = timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id))
     if (allClipIds.length === 0) return
@@ -1966,6 +2097,12 @@ function App() {
         return
       }
 
+      if (hasCommandModifier && key === 'e') {
+        event.preventDefault()
+        handleSplitSelectedClip()
+        return
+      }
+
       if (hasCommandModifier && key === 'a') {
         event.preventDefault()
         handleSelectAllClips()
@@ -1989,6 +2126,7 @@ function App() {
     handleDeleteSelectedClips,
     handlePasteClips,
     handleSelectAllClips,
+    handleSplitSelectedClip,
   ])
 
   const handleAddTrack = useCallback(
@@ -2372,10 +2510,12 @@ function App() {
         onCut={handleCutClips}
         onCopy={handleCopyClips}
         onPaste={handlePasteClips}
+        onSplitClip={handleSplitSelectedClip}
         onSelectAll={handleSelectAllClips}
         canCut={activeSelectedClipIds.length > 0}
         canCopy={activeSelectedClipIds.length > 0}
         canPaste={clipboardClips.length > 0}
+        canSplitClip={canSplitSelectedClip}
         canSelectAll={timeline.tracks.some((track) => track.clips.length > 0)}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}

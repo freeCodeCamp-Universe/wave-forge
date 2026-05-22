@@ -26,7 +26,7 @@ export interface DecodedAudioPreviewData {
 let waveformAudioContext: AudioContext | null = null
 
 const getWaveformAudioContext = (): AudioContext => {
-  if (!waveformAudioContext) {
+  if (!waveformAudioContext || !(waveformAudioContext instanceof AudioContext)) {
     waveformAudioContext = new AudioContext()
   }
 

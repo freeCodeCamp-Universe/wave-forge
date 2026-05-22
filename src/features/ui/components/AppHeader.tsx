@@ -30,12 +30,14 @@ export interface AppHeaderProps {
   onCut?: () => void
   onCopy?: () => void
   onPaste?: () => void
+  onSplitClip?: () => void
   onSelectAll?: () => void
   canUndo?: boolean
   canRedo?: boolean
   canCut?: boolean
   canCopy?: boolean
   canPaste?: boolean
+  canSplitClip?: boolean
   canSelectAll?: boolean
 }
 
@@ -93,12 +95,14 @@ export function AppHeader({
   onCut,
   onCopy,
   onPaste,
+  onSplitClip,
   onSelectAll,
   canUndo = false,
   canRedo = false,
   canCut = false,
   canCopy = false,
   canPaste = false,
+  canSplitClip = false,
   canSelectAll = false,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
@@ -268,6 +272,12 @@ export function AppHeader({
                   shortcut="⌘V"
                   onClick={() => handleItem(onPaste)}
                   disabled={!canPaste}
+                />
+                <DropdownItem
+                  label="Split Clip"
+                  shortcut="⌘E"
+                  onClick={() => handleItem(onSplitClip)}
+                  disabled={!canSplitClip}
                 />
                 <DropdownSeparator />
                 <DropdownItem
