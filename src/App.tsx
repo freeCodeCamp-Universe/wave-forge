@@ -24,6 +24,7 @@ import {
 import {
   TopBar,
   AppHeader,
+  StartupProjectModal,
   TimelineContainer,
   MasterStrip,
   TrackList,
@@ -126,6 +127,7 @@ const initialTimeline: TimelineState = {
 const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to the project first.'
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
+const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
 
 const timelineHasRecordedAudioAssets = (timeline: TimelineState): boolean =>
   timeline.tracks.some((track) =>
@@ -187,6 +189,31 @@ const getProjectWavFilename = (name: string): string => {
   return `${safeName}.wav`
 }
 
+const getHasCompletedStartupProjectModal = (): boolean => {
+  try {
+    return sessionStorage.getItem(STARTUP_PROJECT_MODAL_SESSION_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+const markStartupProjectModalComplete = (): void => {
+  try {
+    sessionStorage.setItem(STARTUP_PROJECT_MODAL_SESSION_KEY, 'true')
+  } catch {
+    // Session storage is a convenience guard; the in-memory state still handles this session.
+  }
+}
+
+const clearStoredStartupProjectModalComplete = (): void => {
+  try {
+    sessionStorage.removeItem(STARTUP_PROJECT_MODAL_SESSION_KEY)
+    localStorage.removeItem(STARTUP_PROJECT_MODAL_SESSION_KEY)
+  } catch {
+    // Storage can be unavailable in private or restricted contexts.
+  }
+}
+
 interface UndoableProjectSnapshot {
   timeline: TimelineState
   mixerState: ReturnType<typeof createMixerStateFromTracks>
@@ -231,9 +258,14 @@ function App() {
   )
   const [projectId, setProjectId] = useState<string | null>(null)
   const [projectName, setProjectName] = useState('Untitled Project')
+  const [hasActiveProject, setHasActiveProject] = useState(false)
+  const [isStartupProjectModalComplete, setIsStartupProjectModalComplete] = useState(
+    getHasCompletedStartupProjectModal
+  )
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
+  const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [pendingDeleteTrackId, setPendingDeleteTrackId] = useState<string | null>(null)
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
@@ -777,6 +809,7 @@ function App() {
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
       setProjectId(nextProjectId)
+      setHasActiveProject(true)
       setProjectName(loaded.name?.trim() || 'Untitled Project')
       setLastSavedAt(loaded.updatedAt ?? null)
       setIsDirty(false)
@@ -807,6 +840,7 @@ function App() {
     if (!saved) return
 
     setProjectId(nextProjectId)
+    setHasActiveProject(true)
     setProjectName(nextProjectName)
     setLastSavedAt(saved.updatedAt)
     setIsDirty(false)
@@ -854,6 +888,7 @@ function App() {
     }
 
     setProjectId(nextProjectId)
+    setHasActiveProject(true)
     setProjectName(nextProjectName)
     setLastSavedAt(saved.updatedAt)
     setIsDirty(false)
@@ -970,39 +1005,44 @@ function App() {
     exportWAV,
   } = useExport()
 
-  const resetProjectState = useCallback(() => {
-    stop()
-    cancelRecording()
-    removeRecordingPreviewClips()
-    resetExport()
-    setTimeline(initialTimeline)
-    setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
-    setSelectedTrackId(null)
-    setSelectedClipId(null)
-    setRecordingTargetTrackIds([])
-    setIsMidiRecording(false)
-    setRecordingError(null)
-    setPlaybackMessage(null)
-    setIsOpenProjectConfirmOpen(false)
-    setIsSavedProjectPickerOpen(false)
-    setPendingSavedProjectId(null)
-    setPendingDeleteTrackId(null)
-    setIsSaveAsOpen(false)
-    setSaveAsName('Untitled Project')
-    setSaveAsError(null)
-    setShouldDownloadSaveAsJson(false)
-    setProjectId(null)
-    setProjectName('Untitled Project')
-    setLastSavedAt(null)
-    setIsDirty(false)
-    setIsNewProjectConfirmOpen(false)
-    historyRef.current = { past: [], future: [] }
-    refreshHistoryState()
-    recordingPreviewClipIdsRef.current = []
-    midiRecordingSessionRef.current = null
-    midiRecordStartTimestampRef.current = 0
-    recordStartSecondsRef.current = 0
-  }, [cancelRecording, refreshHistoryState, removeRecordingPreviewClips, resetExport, stop])
+  const resetProjectState = useCallback(
+    (nextProjectName = 'Untitled Project') => {
+      stop()
+      cancelRecording()
+      removeRecordingPreviewClips()
+      resetExport()
+      setTimeline(initialTimeline)
+      setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
+      setSelectedTrackId(null)
+      setSelectedClipId(null)
+      setRecordingTargetTrackIds([])
+      setIsMidiRecording(false)
+      setRecordingError(null)
+      setPlaybackMessage(null)
+      setIsOpenProjectConfirmOpen(false)
+      setIsSavedProjectPickerOpen(false)
+      setPendingSavedProjectId(null)
+      setPendingDeleteTrackId(null)
+      setIsSaveAsOpen(false)
+      setSaveAsName('Untitled Project')
+      setSaveAsError(null)
+      setShouldDownloadSaveAsJson(false)
+      setProjectId(null)
+      setHasActiveProject(true)
+      setProjectName(nextProjectName.trim() || 'Untitled Project')
+      setLastSavedAt(null)
+      setIsDirty(false)
+      setIsNewProjectConfirmOpen(false)
+      setIsNewProjectNameModalOpen(false)
+      historyRef.current = { past: [], future: [] }
+      refreshHistoryState()
+      recordingPreviewClipIdsRef.current = []
+      midiRecordingSessionRef.current = null
+      midiRecordStartTimestampRef.current = 0
+      recordStartSecondsRef.current = 0
+    },
+    [cancelRecording, refreshHistoryState, removeRecordingPreviewClips, resetExport, stop]
+  )
 
   const handleNewProject = useCallback(() => {
     if (isDirty) {
@@ -1010,8 +1050,43 @@ function App() {
       return
     }
 
-    resetProjectState()
-  }, [isDirty, resetProjectState])
+    setIsNewProjectNameModalOpen(true)
+  }, [isDirty])
+
+  const completeStartupProjectModal = useCallback(() => {
+    markStartupProjectModalComplete()
+    setIsStartupProjectModalComplete(true)
+  }, [])
+
+  const handleStartupCreateProject = useCallback(
+    (nextProjectName: string) => {
+      completeStartupProjectModal()
+      resetProjectState(nextProjectName)
+    },
+    [completeStartupProjectModal, resetProjectState]
+  )
+
+  const handleStartupOpenProjectFile = useCallback(() => {
+    completeStartupProjectModal()
+    void openProjectFromFile()
+  }, [completeStartupProjectModal, openProjectFromFile])
+
+  const handleNewProjectCreate = useCallback(
+    (nextProjectName: string) => {
+      resetProjectState(nextProjectName)
+    },
+    [resetProjectState]
+  )
+
+  const shouldShowStartupProjectModal = !hasActiveProject && !isStartupProjectModalComplete
+
+  useEffect(() => {
+    window.addEventListener('beforeunload', clearStoredStartupProjectModalComplete)
+
+    return () => {
+      window.removeEventListener('beforeunload', clearStoredStartupProjectModalComplete)
+    }
+  }, [])
 
   useEffect(() => {
     const handleFileShortcut = (event: KeyboardEvent) => {
@@ -1106,8 +1181,9 @@ function App() {
   }, [])
 
   const confirmNewProject = useCallback(() => {
-    resetProjectState()
-  }, [resetProjectState])
+    setIsNewProjectConfirmOpen(false)
+    setIsNewProjectNameModalOpen(true)
+  }, [])
 
   const handleExport = useCallback(async () => {
     setPlaybackMessage(null)
@@ -1924,6 +2000,15 @@ function App() {
         }
       />
       <main className="app-main">
+        {shouldShowStartupProjectModal && (
+          <StartupProjectModal
+            onCreateProject={handleStartupCreateProject}
+            onOpenProjectFile={handleStartupOpenProjectFile}
+          />
+        )}
+        {isNewProjectNameModalOpen && (
+          <StartupProjectModal onCreateProject={handleNewProjectCreate} />
+        )}
         {isNewProjectConfirmOpen && (
           <div className="app-confirm-modal__backdrop" role="presentation">
             <div
@@ -1936,7 +2021,8 @@ function App() {
                 Create new project?
               </h2>
               <p className="app-confirm-modal__copy">
-                You have unsaved changes. Creating a new project will discard them.
+                You have unsaved changes. Creating a new project will discard them unless you
+                export your current project first.
               </p>
               <div className="app-confirm-modal__actions">
                 <button type="button" className="app-confirm-modal__btn" onClick={cancelNewProject}>

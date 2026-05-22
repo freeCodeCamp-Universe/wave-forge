@@ -1,6 +1,6 @@
 import '@testing-library/jest-dom'
 import { cleanup } from '@testing-library/react'
-import { afterEach, vi } from 'vitest'
+import { afterEach, beforeEach, vi } from 'vitest'
 
 Object.defineProperty(navigator, 'mediaDevices', {
   value: {
@@ -8,6 +8,10 @@ Object.defineProperty(navigator, 'mediaDevices', {
     enumerateDevices: vi.fn().mockResolvedValue([]),
   },
   writable: true,
+})
+
+beforeEach(() => {
+  sessionStorage.setItem('waveforge-startup-project-modal-complete', 'true')
 })
 
 afterEach(() => {

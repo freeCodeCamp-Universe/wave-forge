@@ -31,13 +31,26 @@ describe('App file menu new project', () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
   }
 
-  it('resets immediately when the current project is clean', () => {
+  it('opens the project naming modal when the current project is clean', () => {
     render(<App />)
 
     clickNewProject()
 
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
-    expect(screen.getByText('Untitled Project')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create a New Project' })).toBeInTheDocument()
+  })
+
+  it('creates a named new project from the File menu', () => {
+    render(<App />)
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Menu Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.getByText('Menu Session')).toBeInTheDocument()
   })
 
   it('asks for confirmation when the current project is dirty', () => {
@@ -48,7 +61,9 @@ describe('App file menu new project', () => {
 
     expect(screen.getByRole('dialog', { name: 'Create new project?' })).toBeInTheDocument()
     expect(
-      screen.getByText('You have unsaved changes. Creating a new project will discard them.')
+      screen.getByText(
+        'You have unsaved changes. Creating a new project will discard them unless you export your current project first.'
+      )
     ).toBeInTheDocument()
   })
 
@@ -66,16 +81,21 @@ describe('App file menu new project', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('confirms new project creation and resets dirty state', () => {
+  it('confirms new project creation, asks for a name, and resets dirty state', () => {
     render(<App />)
     makeProjectDirty()
     clickNewProject()
 
     fireEvent.click(screen.getByRole('button', { name: 'New Project' }))
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Fresh Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
-    expect(screen.getByText('Untitled Project')).toBeInTheDocument()
-    expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.getByText('Fresh Session')).toBeInTheDocument()
+    expect(screen.queryByText('Fresh Session *')).not.toBeInTheDocument()
     expect(
       screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0]
     ).toHaveAttribute('aria-pressed', 'false')

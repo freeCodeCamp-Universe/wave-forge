@@ -318,6 +318,31 @@
   font-size: 0.78rem;
 }
 
+.app-startup-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.app-startup-modal__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  margin-top: 0.25rem;
+}
+
+.app-startup-modal__create-btn {
+  background: var(--accent-yellow);
+  border-color: var(--accent-yellow);
+  color: var(--primary-background);
+}
+
+.app-startup-modal__create-btn:hover,
+.app-startup-modal__create-btn:focus-visible {
+  border-color: var(--primary-color);
+}
+
 .app-project-picker {
   max-height: min(520px, calc(100vh - 2rem));
 }
