@@ -48,7 +48,7 @@ import {
 import type { EffectType } from './features/audio/effects/types'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
-import { extractWaveformData } from './features/audio/recording'
+import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
@@ -129,6 +129,19 @@ const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
 const MIDI_RECORD_COUNTDOWN_SECONDS = 3
+const AUDIO_IMPORT_ACCEPT = [
+  '.wav',
+  '.mp3',
+  '.m4a',
+  '.ogg',
+  'audio/wav',
+  'audio/mpeg',
+  'audio/mp4',
+  'audio/x-m4a',
+  'audio/ogg',
+].join(',')
+const AUDIO_IMPORT_ERROR_MESSAGE =
+  'Could not import audio file. Choose a browser-supported WAV, MP3, M4A, or OGG file.'
 
 const timelineHasRecordedAudioAssets = (timeline: TimelineState): boolean =>
   timeline.tracks.some((track) =>
@@ -1681,6 +1694,88 @@ function App() {
     timeline.tracks,
   ])
 
+  const importAudioFile = useCallback(
+    async (file: File) => {
+      setPlaybackMessage(null)
+
+      try {
+        const { duration, waveformData } = await decodeAudioPreviewData(file)
+
+        if (!Number.isFinite(duration) || duration <= 0) {
+          throw new Error('Imported audio has no playable duration.')
+        }
+
+        const selectedAudioTrack =
+          selectedTrack && (selectedTrack.type ?? 'audio') === 'audio' ? selectedTrack : null
+        const armedAudioTrack = timeline.tracks.find(
+          (track) => track.isArmed && (track.type ?? 'audio') === 'audio'
+        )
+        const firstAudioTrack = timeline.tracks.find((track) => (track.type ?? 'audio') === 'audio')
+        const existingTargetTrack = selectedAudioTrack ?? armedAudioTrack ?? firstAudioTrack
+        const newTrack = existingTargetTrack
+          ? null
+          : createTrack(crypto.randomUUID(), 'Track 1', 'audio')
+        const targetTrack = existingTargetTrack ?? newTrack
+
+        if (!targetTrack) {
+          throw new Error('No audio track is available for import.')
+        }
+
+        const audioAssetId = crypto.randomUUID()
+        const audioBufferId = URL.createObjectURL(file)
+        const clipId = crypto.randomUUID()
+        const importedClip = {
+          ...createClip(
+            clipId,
+            file.name.trim() || 'Imported Audio',
+            secondsToTimePosition(currentTime, bpm),
+            secondsToTimePosition(duration, bpm),
+            '#99c9ff',
+            audioBufferId,
+            waveformData
+          ),
+          audioAssetId,
+        }
+
+        recordUndoSnapshot()
+        markProjectDirty()
+        setHasActiveProject(true)
+        setTimeline((current) => {
+          const tracks = newTrack ? [...current.tracks, newTrack] : current.tracks
+
+          return {
+            ...current,
+            tracks: tracks.map((track) =>
+              track.id === targetTrack.id
+                ? { ...track, clips: [...track.clips, importedClip] }
+                : track
+            ),
+          }
+        })
+        setSelectedTrackId(targetTrack.id)
+        setSelectedClipId(clipId)
+        setPlaybackMessage(null)
+      } catch (error) {
+        console.error('[App] audio import failed', error)
+        setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
+      }
+    },
+    [bpm, currentTime, markProjectDirty, recordUndoSnapshot, selectedTrack, timeline.tracks]
+  )
+
+  const handleImportAudio = useCallback(() => {
+    const input = document.createElement('input')
+    input.type = 'file'
+    input.accept = AUDIO_IMPORT_ACCEPT
+    input.onchange = () => {
+      const file = input.files?.[0]
+      if (!file) return
+
+      void importAudioFile(file)
+    }
+    input.click()
+  }, [importAudioFile])
+
   const handleAddTrack = useCallback(
     (kind: 'audio' | 'midi') => {
       const trackNumber =
@@ -2058,6 +2153,7 @@ function App() {
         onLoadProject={() => {
           handleLoad()
         }}
+        onImportAudio={handleImportAudio}
         onOpenSavedProjects={() => {
           void handleOpenSavedProjects()
         }}

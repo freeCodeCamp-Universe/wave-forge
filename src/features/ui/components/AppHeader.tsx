@@ -14,6 +14,7 @@ export interface AppHeaderProps {
   onSaveProject?: () => void
   onSaveAsProject?: () => void
   onLoadProject?: () => void
+  onImportAudio?: () => void
   onOpenSavedProjects?: () => void
   onExportProjectFile?: () => void
   onExportWAV?: () => void
@@ -68,6 +69,7 @@ export function AppHeader({
   onSaveProject,
   onSaveAsProject,
   onLoadProject,
+  onImportAudio,
   onOpenSavedProjects,
   onExportProjectFile,
   onExportWAV,
@@ -179,6 +181,7 @@ export function AppHeader({
                   shortcut="⌘O"
                   onClick={() => handleItem(onLoadProject)}
                 />
+                <DropdownItem label="Import Audio…" onClick={() => handleItem(onImportAudio)} />
                 <DropdownItem
                   label="Open Saved Project"
                   onClick={() => handleItem(onOpenSavedProjects)}

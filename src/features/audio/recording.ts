@@ -18,6 +18,11 @@ export interface AudioRecordingResult {
   duration: number
 }
 
+export interface DecodedAudioPreviewData {
+  duration: number
+  waveformData: number[]
+}
+
 let waveformAudioContext: AudioContext | null = null
 
 const getWaveformAudioContext = (): AudioContext => {
@@ -28,12 +33,7 @@ const getWaveformAudioContext = (): AudioContext => {
   return waveformAudioContext
 }
 
-export const extractWaveformData = async (audioBlob: Blob, pointCount = 320): Promise<number[]> => {
-  const context = getWaveformAudioContext()
-  const arrayBuffer = await audioBlob.arrayBuffer()
-  const audioBuffer = await context.decodeAudioData(arrayBuffer.slice(0))
-  const channelData = audioBuffer.getChannelData(0)
-
+const createWaveformData = (channelData: Float32Array, pointCount: number): number[] => {
   if (channelData.length === 0) {
     return []
   }
@@ -60,6 +60,24 @@ export const extractWaveformData = async (audioBlob: Blob, pointCount = 320): Pr
 
   return waveform
 }
+
+export const decodeAudioPreviewData = async (
+  audioBlob: Blob,
+  pointCount = 320
+): Promise<DecodedAudioPreviewData> => {
+  const context = getWaveformAudioContext()
+  const arrayBuffer = await audioBlob.arrayBuffer()
+  const audioBuffer = await context.decodeAudioData(arrayBuffer.slice(0))
+  const channelData = audioBuffer.getChannelData(0)
+
+  return {
+    duration: audioBuffer.duration,
+    waveformData: createWaveformData(channelData, pointCount),
+  }
+}
+
+export const extractWaveformData = async (audioBlob: Blob, pointCount = 320): Promise<number[]> =>
+  (await decodeAudioPreviewData(audioBlob, pointCount)).waveformData
 
 export const createRecordingSession = (): RecordingSession => ({
   id: crypto.randomUUID(),

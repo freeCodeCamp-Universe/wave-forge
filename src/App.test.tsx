@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultProject } from './features/audio/types'
 import App from './App'
@@ -144,6 +144,130 @@ describe('App file menu save', () => {
       screen.getByText('Nothing to save. Add clips or recordings to the project first.')
     ).toBeInTheDocument()
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+  })
+})
+
+describe('App audio import', () => {
+  let createdInputs: HTMLInputElement[]
+  let decodeAudioDataMock: ReturnType<typeof vi.fn>
+
+  class MockAudioContext {
+    decodeAudioData(arrayBuffer: ArrayBuffer) {
+      return decodeAudioDataMock(arrayBuffer)
+    }
+  }
+
+  beforeEach(() => {
+    createdInputs = []
+    decodeAudioDataMock = vi.fn().mockResolvedValue({
+      duration: 2.5,
+      getChannelData: () => new Float32Array([0, 0.25, -0.5, 1]),
+    })
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn(),
+    })
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:imported-audio')
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext,
+    })
+    Object.defineProperty(globalThis, 'AudioContext', {
+      configurable: true,
+      value: MockAudioContext,
+    })
+
+    const createElement = document.createElement.bind(document)
+    vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions
+    ) => {
+      const element = createElement(tagName, options)
+      if (tagName.toLowerCase() === 'input') {
+        createdInputs.push(element as HTMLInputElement)
+      }
+      return element
+    }) as typeof document.createElement)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const openFileMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+  }
+
+  const importAudio = async (file: File) => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Import Audio…' }))
+
+    const input = createdInputs[createdInputs.length - 1]
+    expect(input.type).toBe('file')
+    expect(input.accept).toContain('.wav')
+    expect(input.accept).toContain('.mp3')
+    expect(input.accept).toContain('.m4a')
+    Object.defineProperty(file, 'arrayBuffer', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+    })
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [file],
+    })
+
+    await act(async () => {
+      input.onchange?.(new Event('change'))
+    })
+  }
+
+  const addTrack = (label: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: label }))
+  }
+
+  it('creates an imported audio clip on the selected audio track', async () => {
+    render(<App />)
+    addTrack('Add Audio Track')
+
+    await importAudio(new File([new Uint8Array([1, 2, 3])], 'drums.wav', { type: 'audio/wav' }))
+
+    expect(await screen.findByDisplayValue('drums.wav')).toBeInTheDocument()
+    const clipDetails = screen.getByRole('region', { name: 'Clip details' })
+    expect(within(clipDetails).getByText('Track 4')).toBeInTheDocument()
+    expect(
+      within(screen.getByRole('region', { name: 'Audio clip details' })).getByText('Available')
+    ).toBeInTheDocument()
+    expect(URL.createObjectURL).toHaveBeenCalled()
+  })
+
+  it('uses an armed audio track when the selected track is MIDI', async () => {
+    render(<App />)
+    addTrack('Add MIDI Track')
+    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+
+    await importAudio(new File([new Uint8Array([4, 5, 6])], 'bass.mp3', { type: 'audio/mpeg' }))
+
+    expect(await screen.findByDisplayValue('bass.mp3')).toBeInTheDocument()
+    const clipDetails = screen.getByRole('region', { name: 'Clip details' })
+    expect(within(clipDetails).getByText('Track 1')).toBeInTheDocument()
+  })
+
+  it('shows a clear message when the selected file cannot decode', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    decodeAudioDataMock.mockRejectedValueOnce(new Error('Unsupported audio'))
+    render(<App />)
+
+    await importAudio(new File([new Uint8Array([7, 8, 9])], 'broken.ogg', { type: 'audio/ogg' }))
+
+    expect(
+      await screen.findByText(
+        'Could not import audio file. Choose a browser-supported WAV, MP3, M4A, or OGG file.'
+      )
+    ).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('broken.ogg')).not.toBeInTheDocument()
   })
 })
 

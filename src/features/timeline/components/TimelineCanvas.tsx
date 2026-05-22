@@ -457,7 +457,7 @@ const drawClipWaveform = (
   strokeStyle: string,
   fillColor = 'rgba(255, 255, 255, 0.22)'
 ): void => {
-  if (waveformData.length === 0 || width <= 8) return
+  if (waveformData.length === 0 || width <= 8 || height <= 8) return
 
   const centerY = y + height / 2
   const amplitudeScale = Math.max(1, (height - 18) / 2)
@@ -833,8 +833,12 @@ const drawAudioClip = (
   ctx.stroke()
   ctx.restore()
 
+  const titleBarHeight = width > 40 ? 24 : 0
+  const waveformY = y + titleBarHeight
+  const waveformHeight = Math.max(0, height - titleBarHeight)
+
   if (clip.waveformData && clip.waveformData.length > 0) {
-    drawClipWaveform(ctx, clip.waveformData, x, y, width, height, '#f5f6f7')
+    drawClipWaveform(ctx, clip.waveformData, x, waveformY, width, waveformHeight, '#f5f6f7')
   }
 
   if (hasOverlap && width > 24) {
@@ -843,9 +847,12 @@ const drawAudioClip = (
   }
 
   if (width > 40) {
+    ctx.fillStyle = 'rgba(10, 10, 35, 0.74)'
+    ctx.fillRect(x + 4, y + 4, Math.max(0, width - 8), 18)
     ctx.fillStyle = '#ffffff'
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
+    ctx.textBaseline = 'alphabetic'
     ctx.fillText(clip.name, x + 6, y + 20)
   }
 
