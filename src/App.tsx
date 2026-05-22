@@ -36,6 +36,7 @@ import TrackInspector from './features/ui/components/TrackInspector'
 import PianoRoll from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
+  addMixerBusChannel,
   reconcileMixerStateWithTracks,
   removeInsertEffect,
   setChannelPan,
@@ -1610,6 +1611,9 @@ function App() {
 
   const trackListItems: TrackListItem[] = timeline.tracks.map((track) => {
     const mixerChannel = mixerState.trackChannels.find((channel) => channel.trackId === track.id)
+    const auxBusNames = new Map(
+      mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])
+    )
 
     return {
       id: track.id,
@@ -1625,7 +1629,11 @@ function App() {
       eqMid: track.eqMid,
       eqHigh: track.eqHigh,
       inserts: mixerChannel?.inserts ?? [],
-      sends: mixerChannel?.sends ?? [],
+      sends:
+        mixerChannel?.sends.map((send) => ({
+          ...send,
+          destinationName: auxBusNames.get(send.destinationChannelId),
+        })) ?? [],
     }
   })
 
@@ -2148,6 +2156,14 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
+  const handleAddBusTrack = useCallback(() => {
+    recordUndoSnapshot()
+    markProjectDirty()
+    setMixerState((current) => addMixerBusChannel(current))
+    setActiveTab('mixer')
+    setPlaybackMessage(null)
+  }, [markProjectDirty, recordUndoSnapshot])
+
   const handleTrackNameChange = useCallback(
     (trackId: string, nextName: string) => {
       const track = timeline.tracks.find((item) => item.id === trackId)
@@ -2569,6 +2585,7 @@ function App() {
         onTimelineFitToWindow={handleTimelineFitToWindow}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
+        onAddBusTrack={handleAddBusTrack}
         onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
         onDeleteTrack={
           selectedTrackId && timeline.tracks.length > 1 ? handleDeleteSelectedTrack : undefined

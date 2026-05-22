@@ -8,6 +8,7 @@ import {
   type MixerState,
 } from './types'
 import {
+  addMixerBusChannel,
   createMixerStateFromTracks,
   reconcileMixerStateWithTracks,
   removeInsertEffect,
@@ -84,6 +85,105 @@ describe('mixer operations', () => {
       'aux-reverb',
       'aux-delay',
     ])
+  })
+
+  it('adds named bus channels and send slots for each track channel', () => {
+    const state = createMixerStateFromTracks([
+      {
+        id: 'track-1',
+        name: 'Lead',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ])
+
+    const withBusOne = addMixerBusChannel(state)
+    const withBusTwo = addMixerBusChannel(withBusOne)
+
+    expect(withBusOne.auxBusChannels.map((channel) => channel.name)).toEqual([
+      'Reverb',
+      'Delay',
+      'Bus 1',
+    ])
+    expect(withBusOne.auxBusChannels[withBusOne.auxBusChannels.length - 1]?.inserts).toHaveLength(3)
+    expect(withBusOne.trackChannels[0].sends.map((send) => send.destinationChannelId)).toEqual([
+      'aux-reverb',
+      'aux-delay',
+      'aux-bus-1',
+    ])
+    expect(withBusTwo.auxBusChannels[withBusTwo.auxBusChannels.length - 1]?.name).toBe('Bus 2')
+    expect(
+      withBusTwo.trackChannels[0].sends[withBusTwo.trackChannels[0].sends.length - 1]
+        ?.destinationChannelId
+    ).toBe('aux-bus-2')
+  })
+
+  it('preserves custom bus channels and send routing when reconciling tracks', () => {
+    const state = addMixerBusChannel(
+      createMixerStateFromTracks([
+        {
+          id: 'track-1',
+          name: 'Lead',
+          volume: 1,
+          pan: 0,
+          muted: false,
+          solo: false,
+          isArmed: false,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+      ])
+    )
+    const withSendLevel = setSendLevel(state, 'track-1', 'track-1-send-aux-bus-1', 0.5)
+
+    const next = reconcileMixerStateWithTracks(
+      [
+        {
+          id: 'track-1',
+          name: 'Lead',
+          volume: 1,
+          pan: 0,
+          muted: false,
+          solo: false,
+          isArmed: false,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+        {
+          id: 'track-2',
+          name: 'Bass',
+          volume: 1,
+          pan: 0,
+          muted: false,
+          solo: false,
+          isArmed: false,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+      ],
+      withSendLevel
+    )
+
+    expect(next.auxBusChannels.map((channel) => channel.name)).toEqual(['Reverb', 'Delay', 'Bus 1'])
+    expect(
+      next.trackChannels[0].sends.find((send) => send.destinationChannelId === 'aux-bus-1')?.level
+    ).toBe(0.5)
+    expect(
+      next.trackChannels[1].sends.find((send) => send.destinationChannelId === 'aux-bus-1')
+    ).toBeTruthy()
   })
 
   it('mirrors timeline arm, mute, and solo flags when reconciling tracks', () => {

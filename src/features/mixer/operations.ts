@@ -22,6 +22,7 @@ const DEFAULT_AUX_BUSES = [
   { id: 'aux-delay', name: 'Delay' },
 ]
 const DEFAULT_TRACK_COLOR = '#99c9ff'
+const BUS_NAME_PATTERN = /^Bus (\d+)$/
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max)
@@ -77,13 +78,41 @@ export const reconcileMixerStateWithTracks = (
     return defaults
   }
 
+  const defaultAuxBusIds = new Set(defaults.auxBusChannels.map((channel) => channel.id))
+  const auxBusChannels = [
+    ...defaults.auxBusChannels.map((defaultChannel) => {
+      const existing = mixerState.auxBusChannels?.find(
+        (channel) => channel.id === defaultChannel.id
+      )
+      return existing
+        ? {
+            ...defaultChannel,
+            ...existing,
+            id: defaultChannel.id,
+            name: defaultChannel.name,
+          }
+        : defaultChannel
+    }),
+    ...(mixerState.auxBusChannels ?? []).filter((channel) => !defaultAuxBusIds.has(channel.id)),
+  ]
+
   const trackChannels = defaults.trackChannels.map((defaultChannel) => {
     const existing = mixerState.trackChannels.find(
       (channel) => channel.trackId === defaultChannel.trackId
     )
+    const sends = auxBusChannels.map((auxBus) => {
+      const defaultSend = createMixerSend(`${defaultChannel.id}-send-${auxBus.id}`, auxBus.id)
+      const existingSend = existing?.sends.find(
+        (send) => send.destinationChannelId === defaultSend.destinationChannelId
+      )
+      return existingSend ? { ...defaultSend, ...existingSend, id: defaultSend.id } : defaultSend
+    })
 
     if (!existing) {
-      return defaultChannel
+      return {
+        ...defaultChannel,
+        sends,
+      }
     }
 
     return {
@@ -95,25 +124,8 @@ export const reconcileMixerStateWithTracks = (
       muted: defaultChannel.muted,
       soloed: defaultChannel.soloed,
       armed: defaultChannel.armed,
-      sends: defaultChannel.sends.map((defaultSend) => {
-        const existingSend = existing.sends.find(
-          (send) => send.destinationChannelId === defaultSend.destinationChannelId
-        )
-        return existingSend ? { ...defaultSend, ...existingSend, id: defaultSend.id } : defaultSend
-      }),
+      sends,
     }
-  })
-
-  const auxBusChannels = defaults.auxBusChannels.map((defaultChannel) => {
-    const existing = mixerState.auxBusChannels?.find((channel) => channel.id === defaultChannel.id)
-    return existing
-      ? {
-          ...defaultChannel,
-          ...existing,
-          id: defaultChannel.id,
-          name: defaultChannel.name,
-        }
-      : defaultChannel
   })
 
   return {
@@ -125,6 +137,49 @@ export const reconcileMixerStateWithTracks = (
       id: defaults.masterChannel.id,
       name: defaults.masterChannel.name,
     },
+  }
+}
+
+const getNextBusNumber = (state: MixerState): number => {
+  const existingNumbers = state.auxBusChannels
+    .map((channel) => BUS_NAME_PATTERN.exec(channel.name)?.[1])
+    .filter((number): number is string => typeof number === 'string')
+    .map(Number)
+
+  return Math.max(0, ...existingNumbers) + 1
+}
+
+const getUniqueBusId = (state: MixerState, busNumber: number): string => {
+  const existingIds = new Set([
+    ...state.trackChannels.map((channel) => channel.id),
+    ...state.auxBusChannels.map((channel) => channel.id),
+    state.masterChannel.id,
+  ])
+  const baseId = `aux-bus-${busNumber}`
+  if (!existingIds.has(baseId)) return baseId
+
+  let suffix = 2
+  while (existingIds.has(`${baseId}-${suffix}`)) {
+    suffix += 1
+  }
+  return `${baseId}-${suffix}`
+}
+
+export const addMixerBusChannel = (state: MixerState): MixerState => {
+  const busNumber = getNextBusNumber(state)
+  const busId = getUniqueBusId(state, busNumber)
+  const bus = {
+    ...createMixerAuxBusChannel(busId, `Bus ${busNumber}`),
+    inserts: createMixerInsertSlots(busId),
+  }
+
+  return {
+    ...state,
+    auxBusChannels: [...state.auxBusChannels, bus],
+    trackChannels: state.trackChannels.map((channel) => ({
+      ...channel,
+      sends: [...channel.sends, createMixerSend(`${channel.id}-send-${busId}`, busId)],
+    })),
   }
 }
 

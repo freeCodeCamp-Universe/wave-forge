@@ -111,25 +111,31 @@ const SendSlots = ({ channel, mixerState, onChangeMixerState }: ChannelStripProp
   <div className="mixer-channel__slots">
     <div className="mixer-channel__slot-label">Sends</div>
     {channel.sends.length > 0 ? (
-      channel.sends.map((send) => (
-        <label className="mixer-send" key={send.id}>
-          <span>{send.destinationChannelId}</span>
-          <input
-            type="range"
-            min="0"
-            max="1"
-            step="0.01"
-            value={send.level}
-            aria-label={`${channel.name} send to ${send.destinationChannelId}`}
-            onChange={(event: ChangeEvent<HTMLInputElement>) =>
-              onChangeMixerState(
-                setSendLevel(mixerState, channel.id, send.id, parseFloat(event.target.value))
-              )
-            }
-            title={`Send level: ${Math.round(send.level * 100)}%`}
-          />
-        </label>
-      ))
+      channel.sends.map((send) => {
+        const destinationLabel =
+          mixerState.auxBusChannels.find((bus) => bus.id === send.destinationChannelId)?.name ??
+          send.destinationChannelId
+
+        return (
+          <label className="mixer-send" key={send.id}>
+            <span>{destinationLabel}</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={send.level}
+              aria-label={`${channel.name} send to ${destinationLabel}`}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                onChangeMixerState(
+                  setSendLevel(mixerState, channel.id, send.id, parseFloat(event.target.value))
+                )
+              }
+              title={`Send level: ${Math.round(send.level * 100)}%`}
+            />
+          </label>
+        )
+      })
     ) : (
       <div className="mixer-slot mixer-slot--placeholder">None</div>
     )}

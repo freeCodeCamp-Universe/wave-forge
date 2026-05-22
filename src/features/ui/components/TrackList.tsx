@@ -20,6 +20,10 @@ const TRACK_COLORS = [
 
 const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 
+type TrackListSend = MixerSend & {
+  destinationName?: string
+}
+
 export interface TrackListItem {
   id: string
   name: string
@@ -34,7 +38,7 @@ export interface TrackListItem {
   eqMid: number
   eqHigh: number
   inserts?: MixerInsertSlot[]
-  sends?: MixerSend[]
+  sends?: TrackListSend[]
 }
 
 export interface TrackListProps {
@@ -268,24 +272,28 @@ export const TrackList = memo(
               <div className="mixer-channel__slots track-strip__slots">
                 <div className="mixer-channel__slot-label">Sends</div>
                 {track.sends && track.sends.length > 0 ? (
-                  track.sends.map((send) => (
-                    <label className="mixer-send" key={send.id}>
-                      <span>{send.destinationChannelId}</span>
-                      <input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.01"
-                        value={send.level}
-                        title={`Send level: ${Math.round(send.level * 100)}%`}
-                        aria-label={`${track.name} send to ${send.destinationChannelId}`}
-                        onClick={(event) => event.stopPropagation()}
-                        onChange={(event) =>
-                          onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
-                        }
-                      />
-                    </label>
-                  ))
+                  track.sends.map((send) => {
+                    const destinationLabel = send.destinationName ?? send.destinationChannelId
+
+                    return (
+                      <label className="mixer-send" key={send.id}>
+                        <span>{destinationLabel}</span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.01"
+                          value={send.level}
+                          title={`Send level: ${Math.round(send.level * 100)}%`}
+                          aria-label={`${track.name} send to ${destinationLabel}`}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) =>
+                            onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
+                          }
+                        />
+                      </label>
+                    )
+                  })
                 ) : (
                   <div className="mixer-slot mixer-slot--placeholder">None</div>
                 )}

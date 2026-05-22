@@ -884,6 +884,49 @@ describe('App track menu actions', () => {
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
 
+  it('adds a bus track before master and exposes send routing to it', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
+
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+
+    const mixerChannels = screen.getByLabelText('Mixer channels')
+    const busName = within(mixerChannels)
+      .getAllByText('Bus 1')
+      .find((element) => element.classList.contains('master-strip__name'))
+    const masterName = within(mixerChannels)
+      .getAllByText('Master')
+      .find((element) => element.classList.contains('master-strip__name'))
+    expect(busName).toBeTruthy()
+    expect(masterName).toBeTruthy()
+    expect(
+      busName!.compareDocumentPosition(masterName!) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    fireEvent.change(screen.getByLabelText('Track 1 send to Bus 1'), {
+      target: { value: '0.5' },
+    })
+
+    await saveProject()
+    const saved = getLastSavedProject()
+    const bus = saved.mixerState.auxBusChannels.find((channel) => channel.name === 'Bus 1')
+    expect(bus).toBeTruthy()
+    expect(saved.mixerState.auxBusChannels[saved.mixerState.auxBusChannels.length - 1]?.name).toBe(
+      'Bus 1'
+    )
+    expect(
+      saved.mixerState.trackChannels[0].sends.find((send) => send.destinationChannelId === bus?.id)
+        ?.level
+    ).toBe(0.5)
+  })
+
   it('creates MIDI clips on MIDI tracks and not audio tracks', async () => {
     render(<App />)
 

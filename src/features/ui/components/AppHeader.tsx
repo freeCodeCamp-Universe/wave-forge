@@ -6,6 +6,7 @@ export interface AppHeaderProps {
   isDirty?: boolean
   onAddTrack?: () => void
   onAddMidiTrack?: () => void
+  onAddBusTrack?: () => void
   onDuplicateTrack?: () => void
   onDeleteTrack?: () => void
   onConvertSelectedTrackType?: () => void
@@ -71,6 +72,7 @@ export function AppHeader({
   isDirty = false,
   onAddTrack,
   onAddMidiTrack,
+  onAddBusTrack,
   onDuplicateTrack,
   onDeleteTrack,
   onConvertSelectedTrackType,
@@ -335,7 +337,7 @@ export function AppHeader({
               <div className="app-header__dropdown">
                 <DropdownItem label="Add Audio Track" onClick={() => handleItem(onAddTrack)} />
                 <DropdownItem label="Add MIDI Track" onClick={() => handleItem(onAddMidiTrack)} />
-                <DropdownItem label="Add Bus Track" />
+                <DropdownItem label="Add Bus Track" onClick={() => handleItem(onAddBusTrack)} />
                 <DropdownSeparator />
                 <DropdownItem
                   label={
