@@ -34,6 +34,7 @@ interface TimelineProps {
   onSeek?: (beat: number) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSelectTrack?: (trackId: string) => void
+  onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
@@ -57,6 +58,7 @@ export const Timeline = ({
   onSeek,
   onVolumeChange,
   onSelectTrack,
+  onRenameTrack,
   onToggleArm,
   onToggleMute,
   onToggleSolo,
@@ -72,6 +74,8 @@ export const Timeline = ({
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
+  const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null)
+  const [draftTrackName, setDraftTrackName] = useState('')
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
@@ -132,6 +136,36 @@ export const Timeline = ({
     },
     [onSelectTrack]
   )
+
+  const beginTrackRename = useCallback(
+    (trackId: string) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track) return
+
+      handleTrackSelect(trackId)
+      setDraftTrackName(track.name)
+      setRenamingTrackId(trackId)
+    },
+    [handleTrackSelect, timeline.tracks]
+  )
+
+  const commitTrackRename = useCallback(
+    (trackId: string) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track) return
+
+      const nextName = draftTrackName.trim() || track.name
+      setDraftTrackName(nextName)
+      setRenamingTrackId(null)
+      onRenameTrack?.(trackId, nextName)
+    },
+    [draftTrackName, onRenameTrack, timeline.tracks]
+  )
+
+  const cancelTrackRename = useCallback(() => {
+    setRenamingTrackId(null)
+    setDraftTrackName('')
+  }, [])
 
   const handleClipMove = useCallback(
     (clipId: string, newStartTime: TimePosition, trackIndex: number) => {
@@ -229,6 +263,44 @@ export const Timeline = ({
                 }
               }}
             >
+              {renamingTrackId === track.id ? (
+                <input
+                  className="timeline-track-controls__name-input"
+                  aria-label={`Track name for ${track.name}`}
+                  value={draftTrackName}
+                  autoFocus
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) => setDraftTrackName(event.target.value)}
+                  onBlur={() => commitTrackRename(track.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+
+                    if (event.key === 'Escape') {
+                      event.preventDefault()
+                      cancelTrackRename()
+                    }
+                  }}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="timeline-track-controls__name"
+                  aria-label={`Rename track: ${track.name}`}
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    handleTrackSelect(track.id)
+                  }}
+                  onDoubleClick={(event) => {
+                    event.stopPropagation()
+                    beginTrackRename(track.id)
+                  }}
+                >
+                  {track.name}
+                </button>
+              )}
               <TrackControlButtons
                 track={track}
                 onToggleArm={onToggleArm}

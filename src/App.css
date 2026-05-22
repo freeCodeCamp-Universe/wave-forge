@@ -1364,12 +1364,43 @@ button.mixer-slot {
   width: 180px;
   height: 80px;
   display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  padding: 0 8px 8px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 8px;
   border-right: 1px solid rgba(59, 59, 79, 0.78);
   pointer-events: auto;
   cursor: pointer;
+}
+
+.timeline-track-controls__name,
+.timeline-track-controls__name-input {
+  width: 100%;
+  min-height: 22px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  color: var(--primary-color, #ffffff);
+  background: rgba(10, 10, 35, 0.82);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: left;
+}
+
+.timeline-track-controls__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: text;
+}
+
+.timeline-track-controls__name:hover,
+.timeline-track-controls__name:focus-visible,
+.timeline-track-controls__name-input:focus {
+  border-color: rgba(153, 201, 255, 0.7);
+  outline: none;
 }
 
 .timeline-track-controls__row .track-strip__buttons {
@@ -2066,6 +2097,31 @@ button.mixer-slot {
   font-weight: 700;
   color: var(--primary-color);
   letter-spacing: 0.03em;
+}
+
+.track-inspector__name-control {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  color: var(--secondary-color, #dfdfe2);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.track-inspector__name-control input {
+  width: 100%;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 4px;
+  color: var(--primary-color, #ffffff);
+  background: var(--primary-background, #0a0a23);
+  font-family: var(--font-mono);
+}
+
+.track-inspector__name-control input:focus {
+  border-color: var(--highlight-color, #99c9ff);
+  outline: 2px solid rgba(153, 201, 255, 0.35);
 }
 
 .device-chain {

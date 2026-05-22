@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 
@@ -16,14 +16,31 @@ type InspectorTrack = {
 
 type TrackInspectorProps = {
   track: InspectorTrack
+  onTrackNameChange?: (name: string) => void
   onInstrumentChange?: (patch: Partial<TrackInstrumentSettings>) => void
 }
 
 const WAVEFORM_OPTIONS: TrackInstrumentWaveform[] = ['sine', 'triangle', 'square', 'sawtooth']
 
-const TrackInspector = ({ track, onInstrumentChange }: TrackInspectorProps) => {
+const TrackInspector = ({ track, onTrackNameChange, onInstrumentChange }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
+  const [draftName, setDraftName] = useState(track.name)
   const instrument = track.instrument ?? createDefaultInstrumentSettings()
+
+  useEffect(() => {
+    setDraftName(track.name)
+  }, [track.id, track.name])
+
+  const commitName = () => {
+    const nextName = draftName.trim()
+    const safeName = nextName || track.name
+    setDraftName(safeName)
+    onTrackNameChange?.(safeName)
+  }
+
+  const cancelName = () => {
+    setDraftName(track.name)
+  }
 
   const toggleDevice = (deviceId: string) => {
     setExpandedDevices((prev) => ({
@@ -43,6 +60,28 @@ const TrackInspector = ({ track, onInstrumentChange }: TrackInspectorProps) => {
   return (
     <div className="track-inspector">
       <h2 className="track-inspector__title">{track.name}</h2>
+
+      <label className="track-inspector__name-control">
+        <span>Track name</span>
+        <input
+          type="text"
+          value={draftName}
+          onChange={(event) => setDraftName(event.target.value)}
+          onBlur={commitName}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              event.currentTarget.blur()
+            }
+
+            if (event.key === 'Escape') {
+              event.preventDefault()
+              cancelName()
+              event.currentTarget.blur()
+            }
+          }}
+        />
+      </label>
 
       <section className="instrument-panel" aria-label="MIDI instrument settings">
         <h3 className="instrument-panel__heading">Instrument</h3>

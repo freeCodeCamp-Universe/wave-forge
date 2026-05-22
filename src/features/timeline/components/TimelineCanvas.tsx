@@ -881,10 +881,12 @@ const drawTrackHeaders = (
       ctx.fillRect(0, y, TRACK_HEADER_WIDTH, TRACK_HEIGHT)
     }
 
-    ctx.fillStyle = isSelected ? '#f5f6f7' : '#dfdfe2'
-    ctx.font = '13px "Fira Mono", monospace'
-    ctx.textAlign = 'left'
-    ctx.fillText(track.name, 8, y + 30)
+    ctx.strokeStyle = 'rgba(59, 59, 79, 0.78)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(0, y + TRACK_HEIGHT)
+    ctx.lineTo(TRACK_HEADER_WIDTH, y + TRACK_HEIGHT)
+    ctx.stroke()
   })
 }
 

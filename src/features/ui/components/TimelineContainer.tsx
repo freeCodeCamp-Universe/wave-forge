@@ -18,6 +18,7 @@ export interface TimelineContainerProps {
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
+  onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
@@ -42,6 +43,7 @@ export const TimelineContainer = ({
   onVolumeChange,
   selectedTrackId,
   onSelectTrack,
+  onRenameTrack,
   onToggleArm,
   onToggleMute,
   onToggleSolo,
@@ -79,6 +81,7 @@ export const TimelineContainer = ({
         onVolumeChange={onVolumeChange}
         selectedTrackId={selectedTrackId}
         onSelectTrack={onSelectTrack}
+        onRenameTrack={onRenameTrack}
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}

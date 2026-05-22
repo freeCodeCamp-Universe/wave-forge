@@ -2148,6 +2148,35 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
+  const handleTrackNameChange = useCallback(
+    (trackId: string, nextName: string) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track) return
+
+      const safeName = nextName.trim() || track.name
+      if (safeName === track.name) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((item) =>
+          item.id === trackId ? { ...item, name: safeName } : item
+        ),
+      }))
+      setPlaybackMessage(null)
+    },
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+  )
+
+  const handleTrackSelect = useCallback(
+    (trackId: string) => {
+      setSelectedTrackId(trackId)
+      selectClip(null)
+    },
+    [selectClip]
+  )
+
   const handleDuplicateSelectedTrack = useCallback(() => {
     if (!selectedTrackId) return
 
@@ -2486,6 +2515,7 @@ function App() {
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
                 devices: [],
               }}
+              onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
             />
           )
@@ -2920,7 +2950,8 @@ function App() {
                 onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}
                 selectedTrackId={selectedTrackId}
-                onSelectTrack={setSelectedTrackId}
+                onSelectTrack={handleTrackSelect}
+                onRenameTrack={handleTrackNameChange}
                 onToggleArm={handleToggleArm}
                 onToggleMute={handleToggleMute}
                 onToggleSolo={handleToggleSolo}
@@ -2943,7 +2974,7 @@ function App() {
                   tracks={trackListItems}
                   levels={mixerTrackLevels}
                   selectedTrackId={selectedTrackId}
-                  onSelectTrack={setSelectedTrackId}
+                  onSelectTrack={handleTrackSelect}
                   onToggleMute={handleToggleMute}
                   onToggleSolo={handleToggleSolo}
                   onToggleArm={handleToggleArm}

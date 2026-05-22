@@ -520,6 +520,72 @@ describe('App undo and redo history', () => {
     expect(clip.color).toBe('#99c9ff')
   })
 
+  it('renames a track from the inspector and syncs mixer and recording labels', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.change(screen.getByLabelText('Track name'), {
+      target: { value: 'Lead Synth' },
+    })
+    fireEvent.blur(screen.getByLabelText('Track name'))
+
+    expect(screen.getByRole('button', { name: 'Rename track: Lead Synth' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Arm track for recording: Lead Synth' }))
+    expect(screen.getByText('Ready to record: Lead Synth')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+      clientX: 64,
+      clientY: 10,
+    })
+    await saveProject()
+
+    const saved = getLastSavedProject()
+    const renamedTrack = saved.timeline.tracks.find((track) => track.name === 'Lead Synth')
+    expect(renamedTrack).toBeTruthy()
+    expect(
+      saved.mixerState.trackChannels.find((channel) => channel.trackId === renamedTrack?.id)?.name
+    ).toBe('Lead Synth')
+  })
+
+  it('renames a track inline from the timeline header and falls back on empty names', () => {
+    render(<App />)
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.change(screen.getByLabelText('Track name for Track 1'), {
+      target: { value: 'Drums' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Track name for Track 1'), { key: 'Enter' })
+
+    expect(screen.getByRole('button', { name: 'Rename track: Drums' })).toBeInTheDocument()
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Drums' }))
+    fireEvent.change(screen.getByLabelText('Track name for Drums'), {
+      target: { value: '   ' },
+    })
+    fireEvent.blur(screen.getByLabelText('Track name for Drums'))
+
+    expect(screen.getByRole('button', { name: 'Rename track: Drums' })).toBeInTheDocument()
+  })
+
+  it('undoes a track rename', () => {
+    render(<App />)
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.change(screen.getByLabelText('Track name for Track 1'), {
+      target: { value: 'Percussion' },
+    })
+    fireEvent.keyDown(screen.getByLabelText('Track name for Track 1'), { key: 'Enter' })
+
+    expect(screen.getByRole('button', { name: 'Rename track: Percussion' })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByRole('button', { name: 'Rename track: Track 1' })).toBeInTheDocument()
+  })
+
   it('undoes and redoes a clip move', async () => {
     render(<App />)
     createMidiClipWithNote()

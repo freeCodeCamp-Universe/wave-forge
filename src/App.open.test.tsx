@@ -296,7 +296,9 @@ describe('App file menu open project', () => {
     expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
     expect(screen.getByDisplayValue('Missing Recording')).toBeInTheDocument()
     expect(within(screen.getByLabelText('Clip details')).getByText('Audio')).toBeInTheDocument()
-    expect(screen.getByText('Loaded Track')).toBeInTheDocument()
+    expect(
+      within(screen.getByLabelText('Clip details')).getByText('Loaded Track')
+    ).toBeInTheDocument()
   })
 
   it('asks for confirmation before loading a saved project when dirty', async () => {
