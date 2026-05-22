@@ -1,5 +1,6 @@
 import { TransportBar } from './TransportBar'
 import { formatTransportTime } from './timeFormat'
+import type { CountInMode } from '../../audio/metronome'
 import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
 
 export interface TopBarProps {
@@ -20,6 +21,8 @@ export interface TopBarProps {
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
   timeSignature: [number, number]
+  metronomeEnabled: boolean
+  countInMode: CountInMode
   onPlay: () => void
   onPause: () => void
   onStop: () => void
@@ -27,6 +30,8 @@ export interface TopBarProps {
   onRecord: () => void
   onBpmChange: (bpm: number) => void
   onTimeSignatureChange: (timeSignature: [number, number]) => void
+  onMetronomeToggle: () => void
+  onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
 
@@ -43,6 +48,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     midiConnectionStatus,
     midiMessage,
     timeSignature,
+    metronomeEnabled,
+    countInMode,
     onPlay,
     onPause,
     onStop,
@@ -50,6 +57,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     onRecord,
     onBpmChange,
     onTimeSignatureChange,
+    onMetronomeToggle,
+    onCountInModeChange,
     onMidiInputSelect,
     bpm,
   } = props
@@ -67,6 +76,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         midiConnectionStatus={midiConnectionStatus}
         midiMessage={midiMessage}
         timeSignature={timeSignature}
+        metronomeEnabled={metronomeEnabled}
+        countInMode={countInMode}
         onPlay={onPlay}
         onPause={onPause}
         onStop={onStop}
@@ -74,6 +85,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onRecord={onRecord}
         onBpmChange={onBpmChange}
         onTimeSignatureChange={onTimeSignatureChange}
+        onMetronomeToggle={onMetronomeToggle}
+        onCountInModeChange={onCountInModeChange}
         onMidiInputSelect={onMidiInputSelect}
       />
       {recordingDestinationLabel && (

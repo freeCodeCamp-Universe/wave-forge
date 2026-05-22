@@ -160,6 +160,49 @@ describe('useRecording countdown behavior', () => {
     expect(mediaRecorderInstances).toHaveLength(0)
   })
 
+  it('uses custom count-in ticks before MediaRecorder starts', async () => {
+    const onCountdownStart = vi.fn()
+    const { result } = renderHook(() => useRecording())
+
+    await act(async () => {
+      await result.current.startRecording({
+        countdownTicks: 4,
+        countdownIntervalMs: 250,
+        onCountdownStart,
+      })
+    })
+
+    expect(onCountdownStart).toHaveBeenCalledTimes(1)
+    expect(result.current.recordingState).toBe('countdown')
+    expect(result.current.countdownValue).toBe(4)
+
+    act(() => {
+      vi.advanceTimersByTime(750)
+    })
+    expect(result.current.countdownValue).toBe(1)
+    expect(mediaRecorderInstances).toHaveLength(0)
+
+    await act(async () => {
+      vi.advanceTimersByTime(250)
+      await Promise.resolve()
+    })
+
+    expect(result.current.recordingState).toBe('recording')
+    expect(mediaRecorderInstances[0].start).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts recording immediately when count-in is off', async () => {
+    const { result } = renderHook(() => useRecording())
+
+    await act(async () => {
+      await result.current.startRecording({ countdownTicks: 0 })
+    })
+
+    expect(result.current.recordingState).toBe('recording')
+    expect(result.current.countdownValue).toBeNull()
+    expect(mediaRecorderInstances[0].start).toHaveBeenCalledTimes(1)
+  })
+
   it('re-enters countdown without showing permission pending after permission has been granted', async () => {
     const { result } = renderHook(() => useRecording())
 

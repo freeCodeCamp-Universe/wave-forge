@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect, useMemo, useRef } from 'react'
 import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
+import { createMetronomeSchedule, LightweightMetronome } from '../../audio/metronome'
 import { getTimelineEndSeconds } from '../../audio/scheduler'
 import { timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState, TimePosition } from '../../timeline/types'
@@ -36,12 +37,14 @@ interface UseTransportOptions {
   timeline: TimelineState
   mixerState?: MixerState
   initialBpm?: number
+  metronomeEnabled?: boolean
 }
 
 export const useTransport = (options: UseTransportOptions): UseTransportReturn => {
-  const { timeline, mixerState, initialBpm = 120 } = options
+  const { timeline, mixerState, initialBpm = 120, metronomeEnabled = false } = options
 
   const engineRef = useRef<MultiTrackPlaybackEngine | null>(null)
+  const metronomeRef = useRef<LightweightMetronome | null>(null)
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [bpm, setBpmState] = useState(initialBpm)
@@ -105,6 +108,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
       if (projectEndSeconds > 0 && nextTime >= projectEndSeconds) {
         engineRef.current?.stop()
+        metronomeRef.current?.clearTransportClicks()
         Tone.getTransport().seconds = projectEndSeconds
         setCurrentTime(projectEndSeconds)
         setIsPlaying(false)
@@ -149,6 +153,22 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     })
 
     await engine.scheduleClips(timeline, mixerState)
+    metronomeRef.current?.clearTransportClicks()
+    if (metronomeEnabled) {
+      if (!metronomeRef.current) {
+        metronomeRef.current = new LightweightMetronome()
+      }
+      const startBeat = (startSeconds * timeline.bpm) / 60
+      const endBeat = (projectEndSeconds * timeline.bpm) / 60
+      metronomeRef.current.scheduleTransportClicks(
+        createMetronomeSchedule({
+          bpm: timeline.bpm,
+          timeSignature: timeline.timeSignature,
+          startBeat,
+          durationBeats: Math.max(0, endBeat - startBeat),
+        })
+      )
+    }
     engine.play()
     setIsPlaying(true)
 
@@ -158,17 +178,19 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
     })
-  }, [ensureAudioReady, timeline, mixerState, currentTime, projectEndSeconds])
+  }, [ensureAudioReady, timeline, mixerState, currentTime, projectEndSeconds, metronomeEnabled])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return
     engineRef.current.pause()
+    metronomeRef.current?.clearTransportClicks()
     setIsPlaying(false)
     syncPlayhead()
   }, [syncPlayhead])
 
   const stop = useCallback(() => {
     engineRef.current?.stop()
+    metronomeRef.current?.clearTransportClicks()
     Tone.getTransport().seconds = 0
     Tone.getTransport().position = 0
     setIsPlaying(false)
@@ -177,6 +199,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
   const rewind = useCallback(() => {
     engineRef.current?.stop()
+    metronomeRef.current?.clearTransportClicks()
     Tone.getTransport().seconds = 0
     Tone.getTransport().position = 0
     setIsPlaying(false)

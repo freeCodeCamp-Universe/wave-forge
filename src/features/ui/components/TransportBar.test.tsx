@@ -7,12 +7,16 @@ const renderTransportBar = (props: Partial<TransportBarProps> = {}) => {
     isPlaying: false,
     bpm: 120,
     timeSignature: [4, 4],
+    metronomeEnabled: false,
+    countInMode: 'off',
     currentTimeLabel: '001:01:00',
     onPause: vi.fn(),
     onPlay: vi.fn(),
     onStop: vi.fn(),
     onBpmChange: vi.fn(),
     onTimeSignatureChange: vi.fn(),
+    onMetronomeToggle: vi.fn(),
+    onCountInModeChange: vi.fn(),
   }
 
   return render(<TransportBar {...defaultProps} {...props} />)
@@ -113,5 +117,27 @@ describe('TransportBar time signature controls', () => {
     })
 
     expect(onTimeSignatureChange).toHaveBeenLastCalledWith([6, 8])
+  })
+})
+
+describe('TransportBar metronome controls', () => {
+  it('toggles the metronome', () => {
+    const onMetronomeToggle = vi.fn()
+    renderTransportBar({ onMetronomeToggle })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Metronome' }))
+
+    expect(onMetronomeToggle).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes count-in mode', () => {
+    const onCountInModeChange = vi.fn()
+    renderTransportBar({ onCountInModeChange })
+
+    fireEvent.change(screen.getByLabelText('Count-in'), {
+      target: { value: '2-bars' },
+    })
+
+    expect(onCountInModeChange).toHaveBeenCalledWith('2-bars')
   })
 })

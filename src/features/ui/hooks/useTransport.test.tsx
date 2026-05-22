@@ -25,6 +25,26 @@ const createPlayableTimeline = () => {
   }
 }
 
+const createAudioTimeline = () => ({
+  ...createTimelineState(120, [4, 4]),
+  tracks: [
+    {
+      ...createTrack('track-audio', 'Audio Track'),
+      clips: [
+        {
+          id: 'audio-clip',
+          name: 'Audio',
+          startTime: createTimePosition(1, 0, 0),
+          duration: createTimePosition(2, 0, 0),
+          color: '#99c9ff',
+          type: 'audio' as const,
+          audioBufferId: 'audio-buffer',
+        },
+      ],
+    },
+  ],
+})
+
 describe('useTransport', () => {
   let rafCallback: ((time: number) => void) | null = null
 
@@ -95,5 +115,19 @@ describe('useTransport', () => {
     expect(result.current.isPlaying).toBe(false)
     expect(result.current.currentTime).toBe(2)
     expect(Tone.getTransport().state).toBe('stopped')
+  })
+
+  it('schedules metronome clicks during playback when enabled', async () => {
+    const { result } = renderHook(() =>
+      useTransport({ timeline: createAudioTimeline(), metronomeEnabled: true })
+    )
+
+    await act(async () => {
+      await result.current.play()
+    })
+
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(4)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(1, expect.any(Function), 0)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(2, expect.any(Function), 0.5)
   })
 })

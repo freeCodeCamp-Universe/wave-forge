@@ -18,7 +18,7 @@ interface UseRecordingReturn {
   analyserNode: AnalyserNode | null
   mediaRecorder: MediaRecorder | null
   getWaveformData: () => Float32Array
-  startRecording: () => Promise<boolean>
+  startRecording: (options?: StartRecordingOptions) => Promise<boolean>
   stopRecording: () => Promise<RecordingSession | null>
   pauseRecording: () => void
   resumeRecording: () => void
@@ -28,6 +28,13 @@ interface UseRecordingReturn {
 }
 
 const COUNTDOWN_SECONDS = 3
+
+interface StartRecordingOptions {
+  countdownTicks?: number
+  countdownIntervalMs?: number
+  onCountdownStart?: () => void
+  onCountdownTick?: (remainingTicks: number) => void
+}
 
 export const useRecording = (): UseRecordingReturn => {
   const recorderRef = useRef<AudioRecorder | null>(null)
@@ -106,52 +113,65 @@ export const useRecording = (): UseRecordingReturn => {
     }
   }, [updateDuration])
 
-  const startRecording = useCallback(async (): Promise<boolean> => {
-    if (!recorderRef.current) return false
-    if (recordingState !== 'idle' && recordingState !== 'error') return false
+  const startRecording = useCallback(
+    async (options: StartRecordingOptions = {}): Promise<boolean> => {
+      if (!recorderRef.current) return false
+      if (recordingState !== 'idle' && recordingState !== 'error') return false
 
-    try {
-      const needsPermission = !recorderRef.current.hasPermission()
-      if (needsPermission) {
-        setRecordingState('requesting-permission')
-      }
+      try {
+        const needsPermission = !recorderRef.current.hasPermission()
+        if (needsPermission) {
+          setRecordingState('requesting-permission')
+        }
 
-      const hasPermission = needsPermission
-        ? await recorderRef.current.requestPermission()
-        : await recorderRef.current.ensureStream()
-      if (!isMountedRef.current) return false
-      if (!hasPermission) {
+        const hasPermission = needsPermission
+          ? await recorderRef.current.requestPermission()
+          : await recorderRef.current.ensureStream()
+        if (!isMountedRef.current) return false
+        if (!hasPermission) {
+          setRecordingState('error')
+          return false
+        }
+
+        setIsPaused(false)
+        setDuration(0)
+        const countdownTicks = options.countdownTicks ?? COUNTDOWN_SECONDS
+        const countdownIntervalMs = options.countdownIntervalMs ?? 1000
+
+        if (countdownTicks <= 0) {
+          await beginRecording()
+          return true
+        }
+
+        setRecordingState('countdown')
+        setCountdownValue(countdownTicks)
+        options.onCountdownStart?.()
+
+        let nextValue = countdownTicks
+        countdownIntervalRef.current = window.setInterval(() => {
+          if (!isMountedRef.current) return
+          nextValue -= 1
+
+          if (nextValue <= 0) {
+            clearCountdown()
+            void beginRecording()
+            return
+          }
+
+          setCountdownValue(nextValue)
+          options.onCountdownTick?.(nextValue)
+        }, countdownIntervalMs)
+
+        return true
+      } catch (error) {
+        console.error('Failed to start recording:', error)
+        clearCountdown()
         setRecordingState('error')
         return false
       }
-
-      setRecordingState('countdown')
-      setIsPaused(false)
-      setDuration(0)
-      setCountdownValue(COUNTDOWN_SECONDS)
-
-      let nextValue = COUNTDOWN_SECONDS
-      countdownIntervalRef.current = window.setInterval(() => {
-        if (!isMountedRef.current) return
-        nextValue -= 1
-
-        if (nextValue <= 0) {
-          clearCountdown()
-          void beginRecording()
-          return
-        }
-
-        setCountdownValue(nextValue)
-      }, 1000)
-
-      return true
-    } catch (error) {
-      console.error('Failed to start recording:', error)
-      clearCountdown()
-      setRecordingState('error')
-      return false
-    }
-  }, [beginRecording, clearCountdown, recordingState])
+    },
+    [beginRecording, clearCountdown, recordingState]
+  )
 
   const stopRecording = useCallback(async (): Promise<RecordingSession | null> => {
     if (!recorderRef.current) return null

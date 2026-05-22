@@ -1888,6 +1888,22 @@ button.mixer-slot {
   font-size: 0.75rem;
 }
 
+.transport-count-in-select {
+  height: 26px;
+  min-width: 70px;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--tertiary-background);
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.transport-count-in-select:focus {
+  outline: 2px solid #198eee;
+  outline-offset: 1px;
+}
+
 .transport-midi {
   display: flex;
   align-items: center;

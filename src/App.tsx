@@ -60,6 +60,12 @@ import { useExport } from './features/ui/hooks/useExport'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import {
+  createCountInSchedule,
+  LightweightMetronome,
+  type CountInMode,
+  type MetronomeClick,
+} from './features/audio/metronome'
+import {
   beginMidiRecordingSession,
   finalizeMidiRecordingSession,
   recordMidiNoteOff,
@@ -134,7 +140,6 @@ const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to 
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
-const MIDI_RECORD_COUNTDOWN_SECONDS = 3
 const AUDIO_IMPORT_ACCEPT = [
   '.wav',
   '.mp3',
@@ -353,6 +358,8 @@ function App() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
   const [clipboardClips, setClipboardClips] = useState<ClipboardClipEntry[]>([])
+  const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
+  const [countInMode, setCountInMode] = useState<CountInMode>('off')
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
@@ -412,6 +419,7 @@ function App() {
     timeline,
     mixerState: mixerAudioState,
     initialBpm: timeline.bpm,
+    metronomeEnabled: isMetronomeEnabled,
   })
 
   const trackIds = useMemo(() => timeline.tracks.map((t) => t.id), [timeline.tracks])
@@ -602,6 +610,7 @@ function App() {
   const midiRecordingSessionRef = useRef<MidiRecordingSession | null>(null)
   const midiCountdownIntervalRef = useRef<number | null>(null)
   const recordingPreviewClipIdsRef = useRef<string[]>([])
+  const countInMetronomeRef = useRef<LightweightMetronome | null>(null)
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
   const recordingDurationRef = useRef(recordingDuration)
@@ -743,6 +752,35 @@ function App() {
     setMidiCountdownValue(null)
   }, [])
 
+  const clearCountInMetronome = useCallback(() => {
+    countInMetronomeRef.current?.clearClockClicks()
+  }, [])
+
+  const scheduleCountInMetronome = useCallback((clicks: MetronomeClick[]) => {
+    if (clicks.length === 0) return
+    if (!countInMetronomeRef.current) {
+      countInMetronomeRef.current = new LightweightMetronome()
+    }
+    countInMetronomeRef.current.scheduleClockClicks(clicks)
+  }, [])
+
+  const getCountInPlan = useCallback(() => {
+    const clicks = createCountInSchedule({
+      bpm: timeline.bpm,
+      timeSignature: timeline.timeSignature,
+      mode: countInMode,
+    })
+    const firstIntervalSeconds =
+      clicks.length > 1 ? clicks[1].transportTimeSeconds - clicks[0].transportTimeSeconds : 0
+    const intervalMs = Math.max(1, firstIntervalSeconds * 1000 || 1000)
+
+    return {
+      clicks,
+      ticks: clicks.length,
+      intervalMs,
+    }
+  }, [countInMode, timeline.bpm, timeline.timeSignature])
+
   const beginMidiRecording = useCallback(
     (trackId: string): boolean => {
       clearMidiCountdown()
@@ -771,9 +809,18 @@ function App() {
   const startMidiCountdown = useCallback(
     (trackId: string) => {
       clearMidiCountdown()
-      setMidiCountdownValue(MIDI_RECORD_COUNTDOWN_SECONDS)
+      clearCountInMetronome()
+      const countInPlan = getCountInPlan()
 
-      let nextValue = MIDI_RECORD_COUNTDOWN_SECONDS
+      if (countInPlan.ticks <= 0) {
+        beginMidiRecording(trackId)
+        return
+      }
+
+      scheduleCountInMetronome(countInPlan.clicks)
+      setMidiCountdownValue(countInPlan.ticks)
+
+      let nextValue = countInPlan.ticks
       midiCountdownIntervalRef.current = window.setInterval(() => {
         nextValue -= 1
 
@@ -784,9 +831,15 @@ function App() {
         }
 
         setMidiCountdownValue(nextValue)
-      }, 1000)
+      }, countInPlan.intervalMs)
     },
-    [beginMidiRecording, clearMidiCountdown]
+    [
+      beginMidiRecording,
+      clearCountInMetronome,
+      clearMidiCountdown,
+      getCountInPlan,
+      scheduleCountInMetronome,
+    ]
   )
 
   useEffect(() => {
@@ -794,6 +847,7 @@ function App() {
       if (midiCountdownIntervalRef.current !== null) {
         clearInterval(midiCountdownIntervalRef.current)
       }
+      countInMetronomeRef.current?.clear()
     }
   }, [])
 
@@ -1518,6 +1572,7 @@ function App() {
 
     if (recordingState === 'countdown' || midiCountdownValue !== null) {
       cancelRecording()
+      clearCountInMetronome()
       clearMidiCountdown()
       setRecordingTargetTrackIds([])
       return
@@ -1547,19 +1602,27 @@ function App() {
     console.log('[App] recording requested', {
       targetTracks: targetTracks.map((track) => track.name),
     })
-    const success = await startRecording()
+    const countInPlan = getCountInPlan()
+    const success = await startRecording({
+      countdownTicks: countInPlan.ticks,
+      countdownIntervalMs: countInPlan.intervalMs,
+      onCountdownStart: () => scheduleCountInMetronome(countInPlan.clicks),
+    })
     if (!success) {
       setRecordingTargetTrackIds([])
       setRecordingError('Microphone access denied. Please allow microphone access and try again.')
     }
   }, [
     cancelRecording,
+    clearCountInMetronome,
     clearMidiCountdown,
     ensureAudioReady,
+    getCountInPlan,
     isMidiRecording,
     midiCountdownValue,
     recordingState,
     resolveRecordingTargetTrackIds,
+    scheduleCountInMetronome,
     startMidiCountdown,
     startRecording,
     timeline.tracks,
@@ -1609,6 +1672,7 @@ function App() {
 
     if (recordingState === 'countdown' || midiCountdownValue !== null) {
       cancelRecording()
+      clearCountInMetronome()
       clearMidiCountdown()
       setRecordingTargetTrackIds([])
       handledRecording = true
@@ -1619,6 +1683,7 @@ function App() {
     }
   }, [
     cancelRecording,
+    clearCountInMetronome,
     clearMidiCountdown,
     finalizeMidiRecording,
     finishRecording,
@@ -2966,6 +3031,8 @@ function App() {
             currentTime={currentTime}
             bpm={bpm}
             timeSignature={timeline.timeSignature}
+            metronomeEnabled={isMetronomeEnabled}
+            countInMode={countInMode}
             availableMidiInputs={availableMidiInputs}
             selectedMidiInputId={selectedMidiInputId}
             midiConnectionStatus={midiConnectionStatus}
@@ -2981,6 +3048,8 @@ function App() {
             }}
             onBpmChange={handleBpmChange}
             onTimeSignatureChange={handleTimeSignatureChange}
+            onMetronomeToggle={() => setIsMetronomeEnabled((enabled) => !enabled)}
+            onCountInModeChange={setCountInMode}
             onMidiInputSelect={selectMidiInput}
           />
           {effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null && (
@@ -3005,6 +3074,7 @@ function App() {
                   className="btn recording-countdown__cancel"
                   onClick={() => {
                     cancelRecording()
+                    clearCountInMetronome()
                     clearMidiCountdown()
                     setRecordingTargetTrackIds([])
                   }}

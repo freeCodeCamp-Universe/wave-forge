@@ -1,5 +1,6 @@
-import { Circle, Pause, Play, Rewind, Square } from 'lucide-react'
+import { Circle, Pause, Play, Rewind, Square, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
+import type { CountInMode } from '../../audio/metronome'
 import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
 
 export interface TransportBarProps {
@@ -20,6 +21,8 @@ export interface TransportBarProps {
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
   timeSignature: [number, number]
+  metronomeEnabled: boolean
+  countInMode: CountInMode
   onPause: () => void
   onRewind?: () => void
   onPlay: () => void
@@ -27,6 +30,8 @@ export interface TransportBarProps {
   onRecord?: () => void
   onBpmChange: (bpm: number) => void
   onTimeSignatureChange: (timeSignature: [number, number]) => void
+  onMetronomeToggle: () => void
+  onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
 
@@ -42,6 +47,8 @@ export const TransportBar = ({
   midiConnectionStatus = 'idle',
   midiMessage = null,
   timeSignature,
+  metronomeEnabled,
+  countInMode,
   onPause,
   onRewind,
   onPlay,
@@ -49,6 +56,8 @@ export const TransportBar = ({
   onRecord,
   onBpmChange,
   onTimeSignatureChange,
+  onMetronomeToggle,
+  onCountInModeChange,
   onMidiInputSelect,
 }: TransportBarProps) => {
   const [bpmInput, setBpmInput] = useState(String(bpm))
@@ -175,6 +184,15 @@ export const TransportBar = ({
           aria-hidden="true"
         />
       </button>
+      <button
+        className={`btn btn-icon transport-btn${metronomeEnabled ? ' active' : ''}`}
+        title={metronomeEnabled ? 'Metronome On' : 'Metronome Off'}
+        aria-label="Metronome"
+        aria-pressed={metronomeEnabled}
+        onClick={onMetronomeToggle}
+      >
+        <Volume2 size={14} strokeWidth={2.25} aria-hidden="true" />
+      </button>
       <span className="transport-time">{currentTimeLabel}</span>
       <label className="transport-bpm-label" htmlFor="transport-bpm">
         BPM
@@ -236,6 +254,20 @@ export const TransportBar = ({
           <option value="16">16</option>
         </select>
       </div>
+      <label className="transport-bpm-label" htmlFor="transport-count-in">
+        Count
+      </label>
+      <select
+        id="transport-count-in"
+        className="transport-count-in-select"
+        aria-label="Count-in"
+        value={countInMode}
+        onChange={(event) => onCountInModeChange(event.target.value as CountInMode)}
+      >
+        <option value="off">Off</option>
+        <option value="1-bar">1 Bar</option>
+        <option value="2-bars">2 Bars</option>
+      </select>
       <div className="transport-midi" aria-label="MIDI input device">
         <label className="transport-midi__label" htmlFor="transport-midi-input">
           MIDI
