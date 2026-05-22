@@ -11,6 +11,7 @@ const storageMocks = vi.hoisted(() => ({
   loadProjectFromFile: vi.fn(),
   listProjects: vi.fn(),
   loadSavedProject: vi.fn(),
+  deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
   clearError: vi.fn(),
 }))
@@ -78,8 +79,10 @@ describe('App file menu open project', () => {
     storageMocks.loadProjectFromFile.mockReset()
     storageMocks.listProjects.mockReset()
     storageMocks.loadSavedProject.mockReset()
+    storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
     storageMocks.clearError.mockReset()
+    storageMocks.deleteSavedProject.mockResolvedValue(true)
     storageMocks.useStorage.mockReturnValue({
       status: 'idle' as StorageStatus,
       error: null,
@@ -90,6 +93,7 @@ describe('App file menu open project', () => {
       loadProjectFromFile: storageMocks.loadProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
+      deleteSavedProject: storageMocks.deleteSavedProject,
     })
   })
 
@@ -180,6 +184,7 @@ describe('App file menu open project', () => {
       loadProjectFromFile: storageMocks.loadProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
+      deleteSavedProject: storageMocks.deleteSavedProject,
     })
 
     render(<App />)
@@ -211,8 +216,8 @@ describe('App file menu open project', () => {
     clickOpenSavedProject()
 
     expect(await screen.findByRole('dialog', { name: 'Open saved project' })).toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /Session One/ })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /Session Two/ })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: /^Session One/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Session Two/ })).toBeInTheDocument()
     expect(screen.getByText('2 tracks · 3 clips')).toBeInTheDocument()
   })
 
@@ -223,6 +228,63 @@ describe('App file menu open project', () => {
     clickOpenSavedProject()
 
     expect(await screen.findByText('No saved projects yet')).toBeInTheDocument()
+  })
+
+  it('deletes a saved project after confirmation and refreshes the project picker', async () => {
+    storageMocks.listProjects
+      .mockResolvedValueOnce([
+        {
+          id: 'project-1',
+          name: 'Session One',
+          updatedAt: 10,
+          trackCount: 2,
+          clipCount: 3,
+        },
+      ])
+      .mockResolvedValueOnce([])
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete saved project: Session One' })
+    )
+    expect(screen.getByRole('dialog', { name: 'Delete this saved project?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
+
+    await waitFor(() => expect(storageMocks.deleteSavedProject).toHaveBeenCalledWith('project-1'))
+    await waitFor(() => expect(storageMocks.listProjects).toHaveBeenCalledTimes(2))
+    expect(await screen.findByText('No saved projects yet')).toBeInTheDocument()
+  })
+
+  it('cancels saved project deletion without deleting or refreshing', async () => {
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Session One',
+        updatedAt: 10,
+        trackCount: 2,
+        clipCount: 3,
+      },
+    ])
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete saved project: Session One' })
+    )
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Delete this saved project?' })).getByRole(
+        'button',
+        { name: 'Cancel' }
+      )
+    )
+
+    expect(storageMocks.deleteSavedProject).not.toHaveBeenCalled()
+    expect(storageMocks.listProjects).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole('dialog', { name: 'Delete this saved project?' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Session One/ })).toBeInTheDocument()
   })
 
   it('loads a selected saved project and updates the current project metadata', async () => {
@@ -241,11 +303,73 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Saved Session/ }))
 
     await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))
     expect(await screen.findByText('Saved Session')).toBeInTheDocument()
     expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
+  })
+
+  it('keeps the current session open and detaches it when deleting the currently open project', async () => {
+    const projectWithClip = createLoadedProject('Saved Session', 'project-1')
+    projectWithClip.timeline.tracks[0].clips = [
+      {
+        id: 'clip-1',
+        name: 'MIDI Clip',
+        type: 'midi',
+        startTime: { bars: 1, beats: 0, sixteenths: 0 },
+        duration: { bars: 1, beats: 0, sixteenths: 0 },
+        color: '#dbb8ff',
+        notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }],
+      },
+    ]
+    storageMocks.listProjects
+      .mockResolvedValueOnce([
+        {
+          id: 'project-1',
+          name: 'Saved Session',
+          updatedAt: 10,
+          trackCount: 1,
+          clipCount: 1,
+        },
+      ])
+      .mockResolvedValueOnce([
+        {
+          id: 'project-1',
+          name: 'Saved Session',
+          updatedAt: 10,
+          trackCount: 1,
+          clipCount: 1,
+        },
+      ])
+      .mockResolvedValueOnce([])
+    storageMocks.loadSavedProject.mockResolvedValue(projectWithClip)
+    storageMocks.saveProject.mockResolvedValue({
+      ...projectWithClip,
+      id: 'new-project-id',
+      updatedAt: 20,
+    })
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: /^Saved Session/ }))
+    await screen.findByText('Saved Session')
+
+    clickOpenSavedProject()
+    fireEvent.click(
+      await screen.findByRole('button', { name: 'Delete saved project: Saved Session' })
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
+
+    await waitFor(() => expect(storageMocks.deleteSavedProject).toHaveBeenCalledWith('project-1'))
+    expect(await screen.findByText('Saved Session *')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Save ⌘S' }))
+
+    await waitFor(() => expect(storageMocks.saveProject).toHaveBeenCalled())
+    expect(storageMocks.saveProject.mock.calls[0][0]).not.toBe('project-1')
   })
 
   it('shows a clear warning when loaded audio assets are missing', async () => {
@@ -262,7 +386,7 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Missing Audio Project/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Missing Audio Project/ }))
 
     expect(
       await screen.findByText(
@@ -285,7 +409,7 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Missing Audio Project/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Missing Audio Project/ }))
     await screen.findByText('Missing Audio Project')
 
     fireEvent.mouseDown(document.querySelector('canvas')!, {
@@ -315,7 +439,7 @@ describe('App file menu open project', () => {
     makeProjectDirty()
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Saved Session/ }))
 
     expect(screen.getByRole('dialog', { name: 'Open project?' })).toBeInTheDocument()
     expect(storageMocks.loadSavedProject).not.toHaveBeenCalled()
@@ -335,7 +459,7 @@ describe('App file menu open project', () => {
     makeProjectDirty()
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Saved Session/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
     expect(storageMocks.loadSavedProject).not.toHaveBeenCalled()
@@ -359,7 +483,7 @@ describe('App file menu open project', () => {
     makeProjectDirty()
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: /Saved Session/ }))
+    fireEvent.click(await screen.findByRole('button', { name: /^Saved Session/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Open Project' }))
 
     await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))

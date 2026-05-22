@@ -152,6 +152,7 @@ interface UseStorageReturn {
   loadProjectFromFile: () => Promise<Project | null>
   listProjects: () => Promise<ProjectListItem[] | null>
   loadSavedProject: (projectId: string) => Promise<Project | null>
+  deleteSavedProject: (projectId: string) => Promise<boolean>
 }
 
 const createJsonExportProject = (project: Project): Project =>
@@ -330,6 +331,23 @@ export const useStorage = (): UseStorageReturn => {
     [getService]
   )
 
+  const deleteSavedProject = useCallback(
+    async (projectId: string): Promise<boolean> => {
+      setError(null)
+      try {
+        const service = await getService()
+        await service.deleteProject(projectId)
+        return true
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete saved project'
+        setError(msg)
+        setStatus('error')
+        return false
+      }
+    },
+    [getService]
+  )
+
   return {
     status,
     error,
@@ -343,5 +361,6 @@ export const useStorage = (): UseStorageReturn => {
     loadProjectFromFile,
     listProjects,
     loadSavedProject,
+    deleteSavedProject,
   }
 }

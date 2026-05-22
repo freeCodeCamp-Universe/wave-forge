@@ -358,22 +358,37 @@
 
 .app-project-picker__item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
   gap: 0.2rem;
   width: 100%;
   border: 1px solid var(--border-color);
   border-radius: 4px;
   background: var(--secondary-background);
   color: var(--secondary-color);
-  cursor: pointer;
   font-family: var(--font-mono);
-  padding: 0.65rem 0.75rem;
   text-align: left;
 }
 
 .app-project-picker__item:hover,
-.app-project-picker__item:focus-visible {
+.app-project-picker__item:focus-within {
   border-color: var(--accent-blue);
   color: var(--primary-color);
+}
+
+.app-project-picker__open-btn {
+  display: grid;
+  gap: 0.2rem;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  padding: 0.65rem 0.75rem;
+  text-align: left;
+}
+
+.app-project-picker__open-btn:focus-visible {
   outline: none;
 }
 
@@ -385,6 +400,25 @@
 .app-project-picker__meta {
   color: var(--muted-color);
   font-size: 0.68rem;
+}
+
+.app-project-picker__delete-btn {
+  align-self: center;
+  margin-right: 0.5rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--primary-background);
+  color: var(--danger-color);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.35rem 0.55rem;
+}
+
+.app-project-picker__delete-btn:hover,
+.app-project-picker__delete-btn:focus-visible {
+  border-color: var(--danger-color);
+  outline: none;
 }
 
 .daw-container {

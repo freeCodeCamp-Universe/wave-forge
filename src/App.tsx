@@ -339,6 +339,9 @@ function App() {
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
   const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
+  const [pendingDeleteSavedProjectId, setPendingDeleteSavedProjectId] = useState<string | null>(
+    null
+  )
   const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
   const [saveAsName, setSaveAsName] = useState('Untitled Project')
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
@@ -967,6 +970,7 @@ function App() {
     loadProjectFromFile,
     listProjects,
     loadSavedProject,
+    deleteSavedProject,
   } = useStorage()
 
   const applyLoadedProject = useCallback(
@@ -1136,9 +1140,17 @@ function App() {
     setIsSavedProjectListLoading(false)
   }, [listProjects])
 
+  const refreshSavedProjectItems = useCallback(async () => {
+    setIsSavedProjectListLoading(true)
+    const projects = await listProjects()
+    setSavedProjectItems(projects ?? [])
+    setIsSavedProjectListLoading(false)
+  }, [listProjects])
+
   const closeSavedProjectPicker = useCallback(() => {
     setIsSavedProjectPickerOpen(false)
     setPendingSavedProjectId(null)
+    setPendingDeleteSavedProjectId(null)
   }, [])
 
   const loadSavedProjectById = useCallback(
@@ -1165,6 +1177,31 @@ function App() {
     },
     [isDirty, loadSavedProjectById]
   )
+
+  const handleSavedProjectDeleteRequest = useCallback((savedProjectId: string) => {
+    setPendingDeleteSavedProjectId(savedProjectId)
+  }, [])
+
+  const cancelDeleteSavedProject = useCallback(() => {
+    setPendingDeleteSavedProjectId(null)
+  }, [])
+
+  const confirmDeleteSavedProject = useCallback(async () => {
+    if (!pendingDeleteSavedProjectId) return
+
+    const deletedProjectId = pendingDeleteSavedProjectId
+    const didDelete = await deleteSavedProject(deletedProjectId)
+    if (!didDelete) return
+
+    if (projectId === deletedProjectId) {
+      setProjectId(null)
+      setLastSavedAt(null)
+      setIsDirty(true)
+    }
+
+    setPendingDeleteSavedProjectId(null)
+    await refreshSavedProjectItems()
+  }, [deleteSavedProject, pendingDeleteSavedProjectId, projectId, refreshSavedProjectItems])
 
   const {
     status: exportStatus,
@@ -2729,7 +2766,7 @@ function App() {
             </div>
           </div>
         )}
-        {isSavedProjectPickerOpen && (
+        {isSavedProjectPickerOpen && !pendingDeleteSavedProjectId && (
           <div className="app-confirm-modal__backdrop" role="presentation">
             <div
               className="app-confirm-modal app-project-picker"
@@ -2747,21 +2784,30 @@ function App() {
               ) : (
                 <div className="app-project-picker__list">
                   {savedProjectItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="app-project-picker__item"
-                      onClick={() => handleSavedProjectSelect(item.id)}
-                    >
-                      <span className="app-project-picker__name">{item.name}</span>
-                      <span className="app-project-picker__meta">
-                        Saved {formatProjectModifiedDate(item.updatedAt)}
-                      </span>
-                      <span className="app-project-picker__meta">
-                        {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
-                        {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
-                      </span>
-                    </button>
+                    <div key={item.id} className="app-project-picker__item">
+                      <button
+                        type="button"
+                        className="app-project-picker__open-btn"
+                        onClick={() => handleSavedProjectSelect(item.id)}
+                      >
+                        <span className="app-project-picker__name">{item.name}</span>
+                        <span className="app-project-picker__meta">
+                          Saved {formatProjectModifiedDate(item.updatedAt)}
+                        </span>
+                        <span className="app-project-picker__meta">
+                          {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
+                          {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        className="app-project-picker__delete-btn"
+                        onClick={() => handleSavedProjectDeleteRequest(item.id)}
+                        aria-label={`Delete saved project: ${item.name}`}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   ))}
                 </div>
               )}
@@ -2772,6 +2818,41 @@ function App() {
                   onClick={closeSavedProjectPicker}
                 >
                   Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {pendingDeleteSavedProjectId && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-saved-project-confirm-title"
+            >
+              <h2 id="delete-saved-project-confirm-title" className="app-confirm-modal__title">
+                Delete this saved project?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                This removes the saved project from this browser.
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelDeleteSavedProject}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--danger"
+                  onClick={() => {
+                    void confirmDeleteSavedProject()
+                  }}
+                >
+                  Delete Project
                 </button>
               </div>
             </div>

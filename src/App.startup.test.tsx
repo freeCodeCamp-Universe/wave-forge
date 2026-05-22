@@ -13,6 +13,7 @@ const storageMocks = vi.hoisted(() => ({
   loadProjectFromFile: vi.fn(),
   listProjects: vi.fn(),
   loadSavedProject: vi.fn(),
+  deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
   clearError: vi.fn(),
 }))
@@ -65,6 +66,7 @@ describe('App startup project modal', () => {
     storageMocks.loadProjectFromFile.mockReset()
     storageMocks.listProjects.mockReset()
     storageMocks.loadSavedProject.mockReset()
+    storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
     storageMocks.clearError.mockReset()
     storageMocks.useStorage.mockReturnValue({
@@ -77,6 +79,7 @@ describe('App startup project modal', () => {
       loadProjectFromFile: storageMocks.loadProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
+      deleteSavedProject: storageMocks.deleteSavedProject,
     })
   })
 
