@@ -16,6 +16,7 @@ import {
   setChannelVolume,
   setMasterVolume,
   setSendLevel,
+  setInsertParams,
   toggleChannelMute,
   toggleChannelSolo,
 } from '../../mixer/operations'
@@ -108,6 +109,11 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(engine.getActiveTrackNames(timeline)).toEqual(['Track 2'])
 
     engine.dispose()
+    const player = vi.mocked(Tone.Player).mock.results[0].value
+    expect(player.unsync.mock.invocationCallOrder[0]).toBeLessThan(
+      player.stop.mock.invocationCallOrder[0]
+    )
+    expect(player.stop).toHaveBeenCalledWith(0)
   })
 
   it('schedules MIDI clips on Tone Transport without creating audio players', async () => {
@@ -353,6 +359,7 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     const timeline = createTimeline()
     let mixerState = createMixerStateFromTracks(timeline.tracks)
     mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'gain')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', { gain: 0.65 })
     mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'delay')
     mixerState = toggleChannelMute(mixerState, 'track-2')
     mixerState = toggleChannelSolo(mixerState, 'track-2')
@@ -382,6 +389,16 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
         ?.effectsChain.getEffects()
         .map((effect) => effect.type)
     ).toEqual(['gain'])
+    expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0].params).toMatchObject({
+      gain: 0.65,
+    })
+    const gainEffect = engine.getTrackChain('track-1')?.effectsChain.getEffects()[0]
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', { gain: 0.3 })
+    engine.updateMixerState(mixerState)
+    expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0]).toBe(gainEffect)
+    expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0].params).toMatchObject({
+      gain: 0.3,
+    })
     expect(
       engine
         .getMasterEffectsChain()

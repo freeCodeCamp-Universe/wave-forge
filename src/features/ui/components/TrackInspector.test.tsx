@@ -1,21 +1,24 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import TrackInspector from './TrackInspector'
+import { createMixerInsertSlot } from '../../mixer/types'
+
+const createInspectorTrack = () => ({
+  id: 'track-1',
+  name: 'Track 1',
+  eqLow: 0,
+  eqMid: 0,
+  eqHigh: 0,
+  inserts: [createMixerInsertSlot('track-1-insert-1')],
+  instrument: { waveform: 'square' as const, volume: 0.5 },
+})
 
 describe('TrackInspector', () => {
   it('shows and updates MIDI instrument settings', () => {
     const onInstrumentChange = vi.fn()
 
     render(
-      <TrackInspector
-        track={{
-          id: 'track-1',
-          name: 'Track 1',
-          devices: [],
-          instrument: { waveform: 'square', volume: 0.5 },
-        }}
-        onInstrumentChange={onInstrumentChange}
-      />
+      <TrackInspector track={createInspectorTrack()} onInstrumentChange={onInstrumentChange} />
     )
 
     expect(screen.getByLabelText('MIDI instrument settings')).toBeInTheDocument()
@@ -27,5 +30,91 @@ describe('TrackInspector', () => {
 
     expect(onInstrumentChange).toHaveBeenCalledWith({ waveform: 'sawtooth' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ volume: 0.25 })
+  })
+
+  it('edits EQ and insert devices from the device chain', () => {
+    const onEqLowChange = vi.fn()
+    const onAddDevice = vi.fn()
+    const onToggleDevice = vi.fn()
+    const onRemoveDevice = vi.fn()
+    const onDeviceParamChange = vi.fn()
+    const track = {
+      ...createInspectorTrack(),
+      inserts: [
+        {
+          ...createMixerInsertSlot('track-1-insert-1', 'delay'),
+          params: { delayTime: 0.25, feedback: 0.3, wet: 0.5 },
+        },
+        createMixerInsertSlot('track-1-insert-2'),
+      ],
+    }
+
+    render(
+      <TrackInspector
+        track={track}
+        onEqLowChange={onEqLowChange}
+        onAddDevice={onAddDevice}
+        onToggleDevice={onToggleDevice}
+        onRemoveDevice={onRemoveDevice}
+        onDeviceParamChange={onDeviceParamChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
+    fireEvent.change(screen.getByLabelText('EQ low gain'), { target: { value: '-3' } })
+    expect(onEqLowChange).toHaveBeenCalledWith(-3)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
+    fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Disable Delay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Delay' }))
+    fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'reverb' } })
+
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-1', { delayTime: 0.5 })
+    expect(onToggleDevice).toHaveBeenCalledWith('track-1-insert-1')
+    expect(onRemoveDevice).toHaveBeenCalledWith('track-1-insert-1')
+    expect(onAddDevice).toHaveBeenCalledWith('track-1-insert-2', 'reverb')
+  })
+
+  it('hides add device when no insert slots are available', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          inserts: [
+            createMixerInsertSlot('track-1-insert-1', 'gain'),
+            createMixerInsertSlot('track-1-insert-2', 'delay'),
+            createMixerInsertSlot('track-1-insert-3', 'reverb'),
+          ],
+        }}
+      />
+    )
+
+    expect(screen.queryByLabelText('Add device')).not.toBeInTheDocument()
+    expect(screen.queryByText('Device chain full')).not.toBeInTheDocument()
+  })
+
+  it('only offers devices that are not already in the chain', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          inserts: [
+            createMixerInsertSlot('track-1-insert-1', 'gain'),
+            createMixerInsertSlot('track-1-insert-2', 'delay'),
+            createMixerInsertSlot('track-1-insert-3'),
+          ],
+        }}
+      />
+    )
+
+    const options = screen
+      .getAllByRole('option')
+      .map((option) => option.textContent)
+      .filter(Boolean)
+
+    expect(options).toContain('Reverb')
+    expect(options).not.toContain('Gain')
+    expect(options).not.toContain('Delay')
   })
 })

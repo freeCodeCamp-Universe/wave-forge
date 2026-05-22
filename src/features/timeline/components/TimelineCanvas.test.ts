@@ -106,7 +106,6 @@ describe('timeline grid coordinates', () => {
 
   it('keeps wheel scrolling left clamped at timeline start', () => {
     const { result } = renderHook(() => useTimelineScroll(getDefaultViewport()))
-    const preventDefault = vi.fn()
 
     act(() => {
       result.current.handleWheel({
@@ -114,11 +113,9 @@ describe('timeline grid coordinates', () => {
         metaKey: false,
         deltaX: -120,
         deltaY: 0,
-        preventDefault,
       } as unknown as Parameters<typeof result.current.handleWheel>[0])
     })
 
-    expect(preventDefault).toHaveBeenCalledTimes(1)
     expect(result.current.viewport.scrollX).toBe(0)
   })
 

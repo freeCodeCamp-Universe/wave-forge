@@ -7,6 +7,7 @@ import {
   createMixerMasterChannel,
   createMixerTrackChannel,
   type MixerInsertSlot,
+  type MixerInsertParams,
   type MixerState,
 } from './types'
 
@@ -32,18 +33,40 @@ const updateInsertSlots = (inserts: MixerInsertSlot[], insertId: string): MixerI
     insert.id === insertId ? { ...insert, enabled: !insert.enabled } : insert
   )
 
+const getDefaultInsertParams = (effectType: EffectType): MixerInsertParams => {
+  switch (effectType) {
+    case 'gain':
+      return { gain: 1 }
+    case 'delay':
+      return { delayTime: 0.25, feedback: 0.3, wet: 0.5 }
+    case 'reverb':
+      return { decay: 1.5, wet: 0.5 }
+  }
+}
+
 const setInsertSlotEffect = (
   inserts: MixerInsertSlot[],
   insertId: string,
   effectType: EffectType
 ): MixerInsertSlot[] =>
   inserts.map((insert) =>
-    insert.id === insertId ? { ...insert, effectType, enabled: true } : insert
+    insert.id === insertId
+      ? { ...insert, effectType, params: getDefaultInsertParams(effectType), enabled: true }
+      : insert
+  )
+
+const setInsertSlotParams = (
+  inserts: MixerInsertSlot[],
+  insertId: string,
+  params: MixerInsertParams
+): MixerInsertSlot[] =>
+  inserts.map((insert) =>
+    insert.id === insertId ? { ...insert, params: { ...insert.params, ...params } } : insert
   )
 
 const removeInsertSlotEffect = (inserts: MixerInsertSlot[], insertId: string): MixerInsertSlot[] =>
   inserts.map((insert) =>
-    insert.id === insertId ? { ...insert, effectType: null, enabled: true } : insert
+    insert.id === insertId ? { ...insert, effectType: null, params: {}, enabled: true } : insert
   )
 
 export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
@@ -419,6 +442,49 @@ export const setInsertEffect = (
         ? {
             ...channel,
             inserts: setInsertSlotEffect(channel.inserts, insertId, effectType),
+          }
+        : channel
+    ),
+  }
+}
+
+export const setInsertParams = (
+  state: MixerState,
+  channelId: string,
+  insertId: string,
+  params: MixerInsertParams
+): MixerState => {
+  if (state.masterChannel.id === channelId) {
+    return {
+      ...state,
+      masterChannel: {
+        ...state.masterChannel,
+        inserts: setInsertSlotParams(state.masterChannel.inserts, insertId, params),
+      },
+    }
+  }
+
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              inserts: setInsertSlotParams(channel.inserts, insertId, params),
+            }
+          : channel
+      ),
+    }
+  }
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) =>
+      channel.id === channelId
+        ? {
+            ...channel,
+            inserts: setInsertSlotParams(channel.inserts, insertId, params),
           }
         : channel
     ),

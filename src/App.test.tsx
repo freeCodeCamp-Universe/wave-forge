@@ -927,6 +927,55 @@ describe('App track menu actions', () => {
     ).toBe(0.5)
   })
 
+  it('edits track inspector EQ and persists added device parameters', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    addNoteToSelectedMidiClip()
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: MIDI Track 1' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
+    fireEvent.change(screen.getByLabelText('EQ mid gain'), { target: { value: '4' } })
+    fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'delay' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
+    fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
+    fireEvent.change(screen.getByLabelText('Delay feedback'), { target: { value: '0.4' } })
+    fireEvent.change(screen.getByLabelText('Delay mix'), { target: { value: '0.25' } })
+
+    await saveProject()
+    const saved = getLastSavedProject()
+    const midiTrack = saved.timeline.tracks.find((track) => track.name === 'MIDI Track 1')
+    const mixerChannel = saved.mixerState.trackChannels.find(
+      (channel) => channel.trackId === midiTrack?.id
+    )
+
+    expect(midiTrack?.eqMid).toBe(4)
+    expect(mixerChannel?.inserts[0]).toMatchObject({
+      effectType: 'delay',
+      params: {
+        delayTime: 0.5,
+        feedback: 0.4,
+        wet: 0.25,
+      },
+    })
+  })
+
+  it('undoes track inspector device changes', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'gain' } })
+    expect(screen.getByRole('button', { name: 'Disable Gain' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
+
+    expect(screen.queryByRole('button', { name: 'Disable Gain' })).not.toBeInTheDocument()
+  })
+
   it('creates MIDI clips on MIDI tracks and not audio tracks', async () => {
     render(<App />)
 

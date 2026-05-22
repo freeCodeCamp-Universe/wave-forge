@@ -42,12 +42,14 @@ import {
   setChannelPan,
   setChannelVolume,
   setInsertEffect,
+  setInsertParams,
   setMasterVolume as setMixerMasterVolume,
   setSendLevel,
   toggleChannelMute,
   toggleInsertEnabled,
 } from './features/mixer/operations'
 import type { EffectType } from './features/audio/effects/types'
+import type { MixerInsertParams } from './features/mixer/types'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
@@ -2346,6 +2348,18 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
+  const handleTrackInsertParamsChange = useCallback(
+    (trackId: string, insertId: string, params: MixerInsertParams) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? setInsertParams(current, channel.id, insertId, params) : current
+      })
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleRemoveInsertEffect = useCallback(
     (trackId: string, insertId: string) => {
       recordUndoSnapshot()
@@ -2528,11 +2542,27 @@ function App() {
               track={{
                 id: track.id,
                 name: track.name,
+                eqLow: track.eqLow,
+                eqMid: track.eqMid,
+                eqHigh: track.eqHigh,
+                inserts:
+                  mixerState.trackChannels.find((channel) => channel.trackId === track.id)
+                    ?.inserts ?? [],
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
-                devices: [],
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
+              onEqLowChange={(value) => handleEqLowChange(track.id, value)}
+              onEqMidChange={(value) => handleEqMidChange(track.id, value)}
+              onEqHighChange={(value) => handleEqHighChange(track.id, value)}
+              onAddDevice={(insertId, effectType) =>
+                handleAddInsertEffect(track.id, insertId, effectType)
+              }
+              onToggleDevice={(insertId) => handleToggleInsertEnabled(track.id, insertId)}
+              onRemoveDevice={(insertId) => handleRemoveInsertEffect(track.id, insertId)}
+              onDeviceParamChange={(insertId, params) =>
+                handleTrackInsertParamsChange(track.id, insertId, params)
+              }
             />
           )
         })()

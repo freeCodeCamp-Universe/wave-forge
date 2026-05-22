@@ -15,7 +15,17 @@ export interface MixerSend {
 export interface MixerInsertSlot {
   id: MixerInsertSlotId
   effectType: EffectType | null
+  params: MixerInsertParams
   enabled: boolean
+}
+
+export interface MixerInsertParams {
+  gain?: number
+  delayTime?: number
+  feedback?: number
+  wet?: number
+  decay?: number
+  preDelay?: number
 }
 
 export interface MixerTrackChannel {
@@ -76,6 +86,7 @@ export const createMixerInsertSlot = (
 ): MixerInsertSlot => ({
   id,
   effectType,
+  params: {},
   enabled: true,
 })
 

@@ -1021,8 +1021,6 @@ export const useTimelineScroll = (initialViewport?: TimelineViewport): UseTimeli
   const [viewport, setViewport] = useState(initialViewport ?? getDefaultViewport())
 
   const handleWheel = useCallback((e: React.WheelEvent<HTMLCanvasElement>) => {
-    e.preventDefault()
-
     setViewport((prev: TimelineViewport) => {
       if (e.ctrlKey || e.metaKey) {
         const delta = e.deltaY > 0 ? 0.9 : 1.1

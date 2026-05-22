@@ -66,6 +66,7 @@ describe('mixer types', () => {
     expect(createMixerInsertSlot('insert-1')).toEqual({
       id: 'insert-1',
       effectType: null,
+      params: {},
       enabled: true,
     })
   })

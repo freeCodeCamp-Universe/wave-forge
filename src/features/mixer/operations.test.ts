@@ -15,6 +15,7 @@ import {
   setChannelPan,
   setChannelVolume,
   setInsertEffect,
+  setInsertParams,
   setMasterVolume,
   setSendLevel,
   toggleChannelArm,
@@ -329,13 +330,36 @@ describe('mixer operations', () => {
 
     expect(withTrackInsert.trackChannels[0].inserts[0]).toMatchObject({
       effectType: 'reverb',
+      params: { decay: 1.5, wet: 0.5 },
       enabled: true,
     })
     expect(withMasterInsert.masterChannel.inserts[0].effectType).toBe('delay')
     expect(removed.trackChannels[0].inserts[0]).toMatchObject({
       effectType: null,
+      params: {},
       enabled: true,
     })
     expect(state.trackChannels[0].inserts[0].effectType).toBeNull()
+  })
+
+  it('sets insert parameters immutably', () => {
+    const state = createState()
+    const withInsert = setInsertEffect(state, 'track-1', 'insert-1', 'delay')
+    const next = setInsertParams(withInsert, 'track-1', 'insert-1', {
+      delayTime: 0.5,
+      feedback: 0.4,
+      wet: 0.25,
+    })
+
+    expect(next.trackChannels[0].inserts[0].params).toMatchObject({
+      delayTime: 0.5,
+      feedback: 0.4,
+      wet: 0.25,
+    })
+    expect(withInsert.trackChannels[0].inserts[0].params).toMatchObject({
+      delayTime: 0.25,
+      feedback: 0.3,
+      wet: 0.5,
+    })
   })
 })

@@ -594,13 +594,18 @@ export class MultiTrackPlaybackEngine {
       .join('|')
 
     if (this.insertSignatures.get(signatureKey) === signature) {
+      for (const insert of inserts) {
+        if (insert.effectType && insert.enabled) {
+          effectsChain.updateEffectParams(insert.id, insert.params ?? {})
+        }
+      }
       return
     }
 
     effectsChain.clear()
     for (const insert of inserts) {
       if (insert.effectType && insert.enabled) {
-        effectsChain.addEffect(insert.effectType, { id: insert.id })
+        effectsChain.addEffect(insert.effectType, { id: insert.id, ...(insert.params ?? {}) })
       }
     }
     this.insertSignatures.set(signatureKey, signature)
@@ -608,7 +613,14 @@ export class MultiTrackPlaybackEngine {
 
   private disposePlayers(): void {
     for (const player of this.players.values()) {
-      player.stop()
+      player.unsync()
+      try {
+        player.stop(0)
+      } catch (error) {
+        if (!(error instanceof RangeError)) {
+          throw error
+        }
+      }
       player.disconnect?.()
       player.dispose()
     }

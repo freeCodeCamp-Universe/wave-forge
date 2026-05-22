@@ -55,6 +55,37 @@ export class EffectsChain {
     return this.effects.get(id)
   }
 
+  updateEffectParams(id: string, params: object): void {
+    const effect = this.effects.get(id)
+    if (!effect) return
+    const values = params as Record<string, unknown>
+
+    if (effect instanceof GainEffect && 'gain' in values) {
+      effect.setGain(Number(values.gain))
+    }
+
+    if (effect instanceof DelayEffect) {
+      if ('delayTime' in values) {
+        effect.setDelayTime(Number(values.delayTime))
+      }
+      if ('feedback' in values) {
+        effect.setFeedback(Number(values.feedback))
+      }
+      if ('wet' in values) {
+        effect.setWet(Number(values.wet))
+      }
+    }
+
+    if (effect instanceof ReverbEffect) {
+      if ('decay' in values) {
+        effect.setDecay(Number(values.decay))
+      }
+      if ('wet' in values) {
+        effect.setWet(Number(values.wet))
+      }
+    }
+  }
+
   addEffect(type: EffectType, params?: Record<string, unknown>): EffectInstance {
     let effect: EffectInstance
 
