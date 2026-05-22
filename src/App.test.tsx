@@ -383,6 +383,15 @@ describe('App undo and redo history', () => {
   const getFirstSavedClip = () =>
     getLastSavedProject().timeline.tracks.flatMap((track) => track.clips)[0]
 
+  const openEditMenu = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+  }
+
+  const getSavedMidiClips = () =>
+    getLastSavedProject()
+      .timeline.tracks.filter((track) => track.type === 'midi')
+      .flatMap((track) => track.clips)
+
   it('wires View menu tab commands and timeline zoom commands', () => {
     render(<App />)
 
@@ -470,6 +479,78 @@ describe('App undo and redo history', () => {
       beats: 1,
       sixteenths: 0,
     })
+  })
+
+  it('copies and pastes the selected clip with new clip and MIDI note ids', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+
+    await saveProject()
+    const originalClip = getFirstSavedClip()
+
+    openEditMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy ⌘C' }))
+    openEditMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ⌘V' }))
+
+    await saveProject()
+    const clips = getSavedMidiClips()
+
+    expect(clips).toHaveLength(2)
+    expect(clips[1].id).not.toBe(originalClip.id)
+    expect(clips[1].notes?.[0]?.id).not.toBe(originalClip.notes?.[0]?.id)
+  })
+
+  it('cuts the selected clip and undo/redo restores and removes it', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+
+    openEditMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Cut ⌘X' }))
+
+    expect(screen.queryByDisplayValue('MIDI Clip')).not.toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(1)
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
+    expect(screen.queryByDisplayValue('MIDI Clip')).not.toBeInTheDocument()
+  })
+
+  it('selects all clips and pastes them as a group at the playhead', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+
+    fireEvent.keyDown(window, { key: 'a', metaKey: true })
+    openEditMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy ⌘C' }))
+    openEditMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Paste ⌘V' }))
+
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(4)
+  })
+
+  it('supports clipboard keyboard shortcuts and ignores them inside editable fields', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
+    const projectNameInput = screen.getByLabelText('Project name')
+    fireEvent.keyDown(projectNameInput, { key: 'c', metaKey: true })
+    fireEvent.keyDown(projectNameInput, { key: 'Escape' })
+    openEditMenu()
+    expect(screen.getByRole('button', { name: 'Paste ⌘V' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+
+    fireEvent.keyDown(window, { key: 'c', metaKey: true })
+    fireEvent.keyDown(window, { key: 'v', metaKey: true })
+
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(2)
   })
 
   it('undoes MIDI note creation', () => {

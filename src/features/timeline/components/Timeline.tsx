@@ -27,6 +27,7 @@ interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
   selectedClipId: string | null
+  selectedClipIds?: string[]
   onSelectedClipChange: (clipId: string | null) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
@@ -49,6 +50,7 @@ export const Timeline = ({
   timeline,
   playheadBeat,
   selectedClipId,
+  selectedClipIds,
   onSelectedClipChange,
   onTimelineChange,
   onCreateMidiClip,
@@ -240,6 +242,7 @@ export const Timeline = ({
           timeline={timeline}
           viewport={viewport}
           selectedClipId={selectedClipId}
+          selectedClipIds={selectedClipIds}
           selectedTrackId={selectedTrackId}
           playheadBeat={playheadBeat}
           onWheel={handleWheel}

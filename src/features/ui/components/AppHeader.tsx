@@ -27,8 +27,16 @@ export interface AppHeaderProps {
   onTimelineFitToWindow?: () => void
   onUndo?: () => void
   onRedo?: () => void
+  onCut?: () => void
+  onCopy?: () => void
+  onPaste?: () => void
+  onSelectAll?: () => void
   canUndo?: boolean
   canRedo?: boolean
+  canCut?: boolean
+  canCopy?: boolean
+  canPaste?: boolean
+  canSelectAll?: boolean
 }
 
 interface DropdownItemProps {
@@ -82,8 +90,16 @@ export function AppHeader({
   onTimelineFitToWindow,
   onUndo,
   onRedo,
+  onCut,
+  onCopy,
+  onPaste,
+  onSelectAll,
   canUndo = false,
   canRedo = false,
+  canCut = false,
+  canCopy = false,
+  canPaste = false,
+  canSelectAll = false,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [isRenaming, setIsRenaming] = useState(false)
@@ -235,11 +251,31 @@ export function AppHeader({
                   disabled={!canRedo}
                 />
                 <DropdownSeparator />
-                <DropdownItem label="Cut" shortcut="⌘X" />
-                <DropdownItem label="Copy" shortcut="⌘C" />
-                <DropdownItem label="Paste" shortcut="⌘V" />
+                <DropdownItem
+                  label="Cut"
+                  shortcut="⌘X"
+                  onClick={() => handleItem(onCut)}
+                  disabled={!canCut}
+                />
+                <DropdownItem
+                  label="Copy"
+                  shortcut="⌘C"
+                  onClick={() => handleItem(onCopy)}
+                  disabled={!canCopy}
+                />
+                <DropdownItem
+                  label="Paste"
+                  shortcut="⌘V"
+                  onClick={() => handleItem(onPaste)}
+                  disabled={!canPaste}
+                />
                 <DropdownSeparator />
-                <DropdownItem label="Select All" shortcut="⌘A" />
+                <DropdownItem
+                  label="Select All"
+                  shortcut="⌘A"
+                  onClick={() => handleItem(onSelectAll)}
+                  disabled={!canSelectAll}
+                />
               </div>
             )}
           </div>

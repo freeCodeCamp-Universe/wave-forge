@@ -16,6 +16,7 @@ import {
   beatsToTimePosition,
   secondsToTimePosition,
   toggleTrackArmInTimeline,
+  timePositionToBeats,
 } from './features/timeline/operations'
 import {
   EMPTY_PLAYBACK_MESSAGE,
@@ -235,6 +236,13 @@ interface UndoableProjectSnapshot {
   masterVolume: number
 }
 
+interface ClipboardClipEntry {
+  clip: Clip
+  sourceTrackId: string
+  sourceTrackIndex: number
+  startBeats: number
+}
+
 const HISTORY_LIMIT = 100
 
 const cloneUndoableSnapshot = (snapshot: UndoableProjectSnapshot): UndoableProjectSnapshot =>
@@ -293,6 +301,8 @@ function App() {
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
+  const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
+  const [clipboardClips, setClipboardClips] = useState<ClipboardClipEntry[]>([])
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
@@ -382,6 +392,16 @@ function App() {
 
   const refreshHistoryState = useCallback(() => {
     setHistoryVersion((version) => version + 1)
+  }, [])
+
+  const selectClip = useCallback((clipId: string | null) => {
+    setSelectedClipId(clipId)
+    setSelectedClipIds(clipId ? [clipId] : [])
+  }, [])
+
+  const selectClips = useCallback((clipIds: string[]) => {
+    setSelectedClipIds(clipIds)
+    setSelectedClipId(clipIds[clipIds.length - 1] ?? null)
   }, [])
 
   const recordUndoSnapshot = useCallback(() => {
@@ -597,6 +617,15 @@ function App() {
         : null,
     [selectedClipId, timeline.tracks]
   )
+  const activeSelectedClipIds = useMemo(() => {
+    const selectedIds =
+      selectedClipIds.length > 0 ? selectedClipIds : selectedClipId ? [selectedClipId] : []
+    const timelineClipIds = new Set(
+      timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id))
+    )
+
+    return selectedIds.filter((clipId) => timelineClipIds.has(clipId))
+  }, [selectedClipId, selectedClipIds, timeline.tracks])
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
@@ -662,12 +691,12 @@ function App() {
 
       midiRecordingSessionRef.current = result.session
       setTimeline(result.timeline)
-      setSelectedClipId(result.session.clipId)
+      selectClip(result.session.clipId)
       setIsMidiRecording(true)
       markProjectDirty()
       return true
     },
-    [clearMidiCountdown, markProjectDirty, timeline]
+    [clearMidiCountdown, markProjectDirty, selectClip, timeline]
   )
 
   const startMidiCountdown = useCallback(
@@ -897,11 +926,11 @@ function App() {
           : null
       )
       setSelectedTrackId(null)
-      setSelectedClipId(null)
+      selectClip(null)
       setTimeline(loaded.timeline)
       setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
     },
-    [refreshHistoryState, stop]
+    [refreshHistoryState, selectClip, stop]
   )
 
   const handleSave = useCallback(async () => {
@@ -1092,7 +1121,7 @@ function App() {
       setTimeline(initialTimeline)
       setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
       setSelectedTrackId(null)
-      setSelectedClipId(null)
+      selectClip(null)
       setRecordingTargetTrackIds([])
       setIsMidiRecording(false)
       clearMidiCountdown()
@@ -1124,6 +1153,7 @@ function App() {
       cancelRecording,
       clearMidiCountdown,
       refreshHistoryState,
+      selectClip,
       removeRecordingPreviewClips,
       resetExport,
       stop,
@@ -1682,13 +1712,14 @@ function App() {
         track.id === targetTrack.id ? { ...track, clips: [...track.clips, midiClip] } : track
       ),
     }))
-    setSelectedClipId(clipId)
+    selectClip(clipId)
     setPlaybackMessage(null)
   }, [
     bpm,
     currentTime,
     markProjectDirty,
     recordUndoSnapshot,
+    selectClip,
     selectedTrack,
     timeline.timeSignature,
     timeline.tracks,
@@ -1753,14 +1784,22 @@ function App() {
           }
         })
         setSelectedTrackId(targetTrack.id)
-        setSelectedClipId(clipId)
+        selectClip(clipId)
         setPlaybackMessage(null)
       } catch (error) {
         console.error('[App] audio import failed', error)
         setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
       }
     },
-    [bpm, currentTime, markProjectDirty, recordUndoSnapshot, selectedTrack, timeline.tracks]
+    [
+      bpm,
+      currentTime,
+      markProjectDirty,
+      recordUndoSnapshot,
+      selectClip,
+      selectedTrack,
+      timeline.tracks,
+    ]
   )
 
   const handleImportAudio = useCallback(() => {
@@ -1775,6 +1814,182 @@ function App() {
     }
     input.click()
   }, [importAudioFile])
+
+  const getSelectedClipboardEntries = useCallback((): ClipboardClipEntry[] => {
+    const selectedIds = new Set(activeSelectedClipIds)
+    if (selectedIds.size === 0) return []
+
+    return timeline.tracks.flatMap((track, sourceTrackIndex) =>
+      track.clips
+        .filter((clip) => selectedIds.has(clip.id))
+        .map((clip) => ({
+          clip,
+          sourceTrackId: track.id,
+          sourceTrackIndex,
+          startBeats: timePositionToBeats(clip.startTime, timeline.timeSignature),
+        }))
+    )
+  }, [activeSelectedClipIds, timeline.timeSignature, timeline.tracks])
+
+  const handleCopyClips = useCallback(() => {
+    const entries = getSelectedClipboardEntries()
+    if (entries.length === 0) return
+
+    setClipboardClips(entries)
+    setPlaybackMessage(null)
+  }, [getSelectedClipboardEntries])
+
+  const handleDeleteSelectedClips = useCallback(() => {
+    const entries = getSelectedClipboardEntries()
+    if (entries.length === 0) return
+
+    const deletedIds = new Set(entries.map((entry) => entry.clip.id))
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.filter((clip) => !deletedIds.has(clip.id)),
+      })),
+    }))
+    selectClip(null)
+    setPlaybackMessage(null)
+  }, [getSelectedClipboardEntries, markProjectDirty, recordUndoSnapshot, selectClip])
+
+  const handleCutClips = useCallback(() => {
+    const entries = getSelectedClipboardEntries()
+    if (entries.length === 0) return
+
+    setClipboardClips(entries)
+    handleDeleteSelectedClips()
+  }, [getSelectedClipboardEntries, handleDeleteSelectedClips])
+
+  const handlePasteClips = useCallback(() => {
+    if (clipboardClips.length === 0) return
+
+    const baseStartBeats = Math.min(...clipboardClips.map((entry) => entry.startBeats))
+    const playheadBeats = Math.max(0, currentTime * (bpm / 60))
+    const pastedClipIds: string[] = []
+
+    const nextClips = clipboardClips.map((entry) => {
+      const clipId = crypto.randomUUID()
+      pastedClipIds.push(clipId)
+
+      return {
+        ...entry.clip,
+        id: clipId,
+        startTime: beatsToTimePosition(
+          playheadBeats + entry.startBeats - baseStartBeats,
+          timeline.timeSignature
+        ),
+        notes: entry.clip.notes?.map((note) => ({
+          ...note,
+          id: crypto.randomUUID(),
+        })),
+      }
+    })
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => {
+      const clipsByTrackId = new Map<string, Clip[]>()
+
+      clipboardClips.forEach((entry, index) => {
+        const targetTrack =
+          current.tracks.find((track) => track.id === entry.sourceTrackId) ??
+          current.tracks[entry.sourceTrackIndex] ??
+          current.tracks[0]
+
+        if (!targetTrack) return
+
+        clipsByTrackId.set(targetTrack.id, [
+          ...(clipsByTrackId.get(targetTrack.id) ?? []),
+          nextClips[index],
+        ])
+      })
+
+      return {
+        ...current,
+        tracks: current.tracks.map((track) => {
+          const clipsForTrack = clipsByTrackId.get(track.id) ?? []
+          return clipsForTrack.length > 0
+            ? { ...track, clips: [...track.clips, ...clipsForTrack] }
+            : track
+        }),
+      }
+    })
+    selectClips(pastedClipIds)
+    setPlaybackMessage(null)
+  }, [
+    bpm,
+    clipboardClips,
+    currentTime,
+    markProjectDirty,
+    recordUndoSnapshot,
+    selectClips,
+    timeline.timeSignature,
+  ])
+
+  const handleSelectAllClips = useCallback(() => {
+    const allClipIds = timeline.tracks.flatMap((track) => track.clips.map((clip) => clip.id))
+    if (allClipIds.length === 0) return
+
+    selectClips(allClipIds)
+    setPlaybackMessage(null)
+  }, [selectClips, timeline.tracks])
+
+  useEffect(() => {
+    const handleClipboardShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+
+      const key = event.key.toLowerCase()
+      const hasCommandModifier = event.metaKey || event.ctrlKey
+
+      if (hasCommandModifier && key === 'c') {
+        event.preventDefault()
+        handleCopyClips()
+        return
+      }
+
+      if (hasCommandModifier && key === 'x') {
+        event.preventDefault()
+        handleCutClips()
+        return
+      }
+
+      if (hasCommandModifier && key === 'v') {
+        event.preventDefault()
+        handlePasteClips()
+        return
+      }
+
+      if (hasCommandModifier && key === 'a') {
+        event.preventDefault()
+        handleSelectAllClips()
+        return
+      }
+
+      if (!hasCommandModifier && !event.shiftKey && (key === 'delete' || key === 'backspace')) {
+        event.preventDefault()
+        handleDeleteSelectedClips()
+      }
+    }
+
+    window.addEventListener('keydown', handleClipboardShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleClipboardShortcut)
+    }
+  }, [
+    handleCopyClips,
+    handleCutClips,
+    handleDeleteSelectedClips,
+    handlePasteClips,
+    handleSelectAllClips,
+  ])
 
   const handleAddTrack = useCallback(
     (kind: 'audio' | 'midi') => {
@@ -1828,8 +2043,8 @@ function App() {
       }
     })
     setSelectedTrackId(duplicateTrack.id)
-    setSelectedClipId(null)
-  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks])
+    selectClip(null)
+  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
   const handleDeleteSelectedTrack = useCallback(() => {
     if (!selectedTrackId || timeline.tracks.length <= 1) return
@@ -1850,10 +2065,11 @@ function App() {
       tracks: current.tracks.filter((item) => item.id !== selectedTrackId),
     }))
     setSelectedTrackId(fallbackTrackId)
-    setSelectedClipId(null)
+    selectClip(null)
   }, [
     markProjectDirty,
     recordUndoSnapshot,
+    selectClip,
     selectedTrackId,
     timeline.tracks,
     timeline.tracks.length,
@@ -1873,9 +2089,15 @@ function App() {
       tracks: current.tracks.filter((track) => track.id !== pendingDeleteTrackId),
     }))
     setSelectedTrackId((current) => (current === pendingDeleteTrackId ? fallbackTrackId : current))
-    setSelectedClipId(null)
+    selectClip(null)
     setPendingDeleteTrackId(null)
-  }, [markProjectDirty, pendingDeleteTrackId, recordUndoSnapshot, timeline.tracks.length])
+  }, [
+    markProjectDirty,
+    pendingDeleteTrackId,
+    recordUndoSnapshot,
+    selectClip,
+    timeline.tracks.length,
+  ])
 
   const cancelDeleteTrack = useCallback(() => {
     setPendingDeleteTrackId(null)
@@ -2147,6 +2369,14 @@ function App() {
         onRedo={handleRedo}
         canUndo={canUndo}
         canRedo={canRedo}
+        onCut={handleCutClips}
+        onCopy={handleCopyClips}
+        onPaste={handlePasteClips}
+        onSelectAll={handleSelectAllClips}
+        canCut={activeSelectedClipIds.length > 0}
+        canCopy={activeSelectedClipIds.length > 0}
+        canPaste={clipboardClips.length > 0}
+        canSelectAll={timeline.tracks.some((track) => track.clips.length > 0)}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
         onSaveAsProject={handleSaveAs}
@@ -2544,7 +2774,8 @@ function App() {
                 onTimelineChange={handleTimelineChange}
                 playheadSeconds={currentTime}
                 selectedClipId={selectedClipId}
-                onSelectedClipChange={setSelectedClipId}
+                selectedClipIds={activeSelectedClipIds}
+                onSelectedClipChange={selectClip}
                 onCreateMidiClip={handleCreateMidiClip}
                 onSeek={handleSeek}
                 onVolumeChange={handleVolumeChange}

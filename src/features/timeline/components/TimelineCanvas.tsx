@@ -328,6 +328,7 @@ interface RenderData {
   timeline: TimelineState
   viewport: TimelineViewport
   selectedClipId: string | null
+  selectedClipIds: string[]
   selectedTrackId: string | null
   playheadBeat: number
   dragState: DragState | null
@@ -892,6 +893,7 @@ const drawTracks = (
   tracks: Track[],
   viewport: TimelineViewport,
   selectedClipId: string | null,
+  selectedClipIds: string[],
   dragState: DragState | null,
   recordingPreviewWaveforms: Map<string, Float32Array> | null
 ): void => {
@@ -929,13 +931,14 @@ const drawTracks = (
       .forEach(({ clip, overlapVisual }) => {
         const isDragging = dragState?.clipId === clip.id
         const displayTrackIndex = isDragging ? dragState.currentTrackIndex : index
+        const isSelected = selectedClipIds.includes(clip.id) || clip.id === selectedClipId
 
         drawClip(
           ctx,
           clip,
           displayTrackIndex,
           viewport,
-          clip.id === selectedClipId,
+          isSelected,
           dragState,
           overlapVisual,
           recordingPreviewWaveforms?.get(clip.id)
@@ -985,6 +988,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     timeline.tracks,
     viewport,
     data.selectedClipId,
+    data.selectedClipIds,
     dragState,
     data.recordingPreviewWaveforms
   )
@@ -1050,6 +1054,7 @@ interface TimelineCanvasProps {
   timeline: TimelineState
   viewport: TimelineViewport
   selectedClipId: string | null
+  selectedClipIds?: string[]
   selectedTrackId: string | null
   playheadBeat?: number
   onWheel: (e: React.WheelEvent<HTMLCanvasElement>) => void
@@ -1066,6 +1071,7 @@ export const TimelineCanvas = ({
   timeline,
   viewport,
   selectedClipId,
+  selectedClipIds = [],
   selectedTrackId,
   playheadBeat,
   onWheel,
@@ -1087,6 +1093,7 @@ export const TimelineCanvas = ({
   const timelineRef = useRef(timeline)
   const viewportRef = useRef(viewport)
   const selectedClipIdRef = useRef(selectedClipId)
+  const selectedClipIdsRef = useRef(selectedClipIds)
   const selectedTrackIdRef = useRef(selectedTrackId)
   const playheadBeatRef = useRef(playheadBeat)
   const rafRef = useRef<number>(0)
@@ -1094,6 +1101,7 @@ export const TimelineCanvas = ({
   timelineRef.current = timeline
   viewportRef.current = viewport
   selectedClipIdRef.current = selectedClipId
+  selectedClipIdsRef.current = selectedClipIds
   selectedTrackIdRef.current = selectedTrackId
   playheadBeatRef.current = playheadBeat
 
@@ -1323,6 +1331,7 @@ export const TimelineCanvas = ({
         timeline: timelineRef.current,
         viewport: viewportRef.current,
         selectedClipId: selectedClipIdRef.current,
+        selectedClipIds: selectedClipIdsRef.current,
         selectedTrackId: selectedTrackIdRef.current,
         playheadBeat: playheadBeatRef.current ?? 0,
         dragState: dragRef.current,
