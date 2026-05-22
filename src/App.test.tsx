@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultProject } from './features/audio/types'
 import App from './App'
@@ -162,6 +162,43 @@ describe('App project rename', () => {
     fireEvent.keyDown(screen.getByLabelText('Project name'), { key: 'Enter' })
 
     expect(screen.getByText('Renamed Session *')).toBeInTheDocument()
+  })
+})
+
+describe('App MIDI recording countdown', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('shows the countdown before recording a MIDI-only target', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: MIDI Track 1' })[0]
+    )
+    fireEvent.click(screen.getByTitle('Record'))
+
+    expect(screen.getByRole('dialog', { name: 'Recording starts in' })).toBeInTheDocument()
+    expect(screen.getByText('3')).toBeInTheDocument()
+    expect(screen.getByText('Target: MIDI Track 1')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+    expect(screen.getByText('2')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(2000)
+    })
+    expect(screen.queryByRole('dialog', { name: 'Recording starts in' })).not.toBeInTheDocument()
+    expect(screen.getByTitle('Recording')).toBeInTheDocument()
   })
 })
 

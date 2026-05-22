@@ -128,6 +128,7 @@ const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to 
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
+const MIDI_RECORD_COUNTDOWN_SECONDS = 3
 
 const timelineHasRecordedAudioAssets = (timeline: TimelineState): boolean =>
   timeline.tracks.some((track) =>
@@ -511,10 +512,12 @@ function App() {
   } = useRecording()
   const [recordingError, setRecordingError] = useState<string | null>(null)
   const [recordingTargetTrackIds, setRecordingTargetTrackIds] = useState<string[]>([])
+  const [midiCountdownValue, setMidiCountdownValue] = useState<number | null>(null)
   const [isMidiRecording, setIsMidiRecording] = useState(false)
   const recordStartSecondsRef = useRef(0)
   const midiRecordStartTimestampRef = useRef(0)
   const midiRecordingSessionRef = useRef<MidiRecordingSession | null>(null)
+  const midiCountdownIntervalRef = useRef<number | null>(null)
   const recordingPreviewClipIdsRef = useRef<string[]>([])
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
@@ -558,8 +561,10 @@ function App() {
     () => getRecordingTargetLabel(armedRecordingTargetTrackIds),
     [armedRecordingTargetTrackIds, getRecordingTargetLabel]
   )
-  const effectiveRecordingState = isMidiRecording ? 'recording' : recordingState
+  const effectiveRecordingState =
+    midiCountdownValue !== null ? 'countdown' : isMidiRecording ? 'recording' : recordingState
   const effectiveIsRecording = isRecording || isMidiRecording
+  const effectiveCountdownValue = midiCountdownValue ?? countdownValue
   const selectedClip = useMemo<Clip | null>(() => {
     if (!selectedClipId) return null
 
@@ -619,8 +624,17 @@ function App() {
     recordingDurationRef.current = recordingDuration
   }, [recordingDuration])
 
+  const clearMidiCountdown = useCallback(() => {
+    if (midiCountdownIntervalRef.current !== null) {
+      clearInterval(midiCountdownIntervalRef.current)
+      midiCountdownIntervalRef.current = null
+    }
+    setMidiCountdownValue(null)
+  }, [])
+
   const beginMidiRecording = useCallback(
     (trackId: string): boolean => {
+      clearMidiCountdown()
       recordStartSecondsRef.current = currentTimeRef.current
       midiRecordStartTimestampRef.current = performance.now()
       const result = beginMidiRecordingSession(
@@ -640,8 +654,37 @@ function App() {
       markProjectDirty()
       return true
     },
-    [markProjectDirty, timeline]
+    [clearMidiCountdown, markProjectDirty, timeline]
   )
+
+  const startMidiCountdown = useCallback(
+    (trackId: string) => {
+      clearMidiCountdown()
+      setMidiCountdownValue(MIDI_RECORD_COUNTDOWN_SECONDS)
+
+      let nextValue = MIDI_RECORD_COUNTDOWN_SECONDS
+      midiCountdownIntervalRef.current = window.setInterval(() => {
+        nextValue -= 1
+
+        if (nextValue <= 0) {
+          clearMidiCountdown()
+          beginMidiRecording(trackId)
+          return
+        }
+
+        setMidiCountdownValue(nextValue)
+      }, 1000)
+    },
+    [beginMidiRecording, clearMidiCountdown]
+  )
+
+  useEffect(() => {
+    return () => {
+      if (midiCountdownIntervalRef.current !== null) {
+        clearInterval(midiCountdownIntervalRef.current)
+      }
+    }
+  }, [])
 
   const finalizeMidiRecording = useCallback((): boolean => {
     const session = midiRecordingSessionRef.current
@@ -650,7 +693,10 @@ function App() {
       return false
     }
 
-    const elapsedSeconds = Math.max(0, (performance.now() - midiRecordStartTimestampRef.current) / 1000)
+    const elapsedSeconds = Math.max(
+      0,
+      (performance.now() - midiRecordStartTimestampRef.current) / 1000
+    )
     setTimeline((prev) => {
       const result = finalizeMidiRecordingSession(prev, session, elapsedSeconds, bpmRef.current)
       midiRecordingSessionRef.current = null
@@ -661,21 +707,34 @@ function App() {
     return true
   }, [markProjectDirty])
 
-  const handleLiveMidiNoteMessage = useCallback((message: LiveMidiNoteMessage) => {
-    const session = midiRecordingSessionRef.current
-    if (!session || !isMidiRecording) return
+  const handleLiveMidiNoteMessage = useCallback(
+    (message: LiveMidiNoteMessage) => {
+      const session = midiRecordingSessionRef.current
+      if (!session || !isMidiRecording) return
 
-    const elapsedSeconds = Math.max(0, (performance.now() - midiRecordStartTimestampRef.current) / 1000)
-    setTimeline((prev) => {
-      const result =
-        message.type === 'note-on'
-          ? recordMidiNoteOn(prev, session, message.pitch, message.velocity, elapsedSeconds, bpmRef.current)
-          : recordMidiNoteOff(prev, session, message.pitch, elapsedSeconds, bpmRef.current)
+      const elapsedSeconds = Math.max(
+        0,
+        (performance.now() - midiRecordStartTimestampRef.current) / 1000
+      )
+      setTimeline((prev) => {
+        const result =
+          message.type === 'note-on'
+            ? recordMidiNoteOn(
+                prev,
+                session,
+                message.pitch,
+                message.velocity,
+                elapsedSeconds,
+                bpmRef.current
+              )
+            : recordMidiNoteOff(prev, session, message.pitch, elapsedSeconds, bpmRef.current)
 
-      midiRecordingSessionRef.current = result.session
-      return result.timeline
-    })
-  }, [isMidiRecording])
+        midiRecordingSessionRef.current = result.session
+        return result.timeline
+      })
+    },
+    [isMidiRecording]
+  )
 
   const { activeMidiNotes } = useLiveMidiMonitoring({
     availableMidiInputs,
@@ -766,7 +825,13 @@ function App() {
     }
 
     previousRecordingStateRef.current = recordingState
-  }, [beginMidiRecording, recordingState, recordingTargetTrackIds, removeRecordingPreviewClips, timeline.tracks])
+  }, [
+    beginMidiRecording,
+    recordingState,
+    recordingTargetTrackIds,
+    removeRecordingPreviewClips,
+    timeline.tracks,
+  ])
 
   useEffect(() => {
     if (recordingState !== 'recording') return
@@ -1017,6 +1082,7 @@ function App() {
       setSelectedClipId(null)
       setRecordingTargetTrackIds([])
       setIsMidiRecording(false)
+      clearMidiCountdown()
       setRecordingError(null)
       setPlaybackMessage(null)
       setIsOpenProjectConfirmOpen(false)
@@ -1041,7 +1107,14 @@ function App() {
       midiRecordStartTimestampRef.current = 0
       recordStartSecondsRef.current = 0
     },
-    [cancelRecording, refreshHistoryState, removeRecordingPreviewClips, resetExport, stop]
+    [
+      cancelRecording,
+      clearMidiCountdown,
+      refreshHistoryState,
+      removeRecordingPreviewClips,
+      resetExport,
+      stop,
+    ]
   )
 
   const handleNewProject = useCallback(() => {
@@ -1279,8 +1352,9 @@ function App() {
       return
     }
 
-    if (recordingState === 'countdown') {
+    if (recordingState === 'countdown' || midiCountdownValue !== null) {
       cancelRecording()
+      clearMidiCountdown()
       setRecordingTargetTrackIds([])
       return
     }
@@ -1301,7 +1375,7 @@ function App() {
     setRecordingTargetTrackIds(targetTrackIds)
     setRecordingError(null)
     if (!hasAudioTargets && midiTargetTrack) {
-      beginMidiRecording(midiTargetTrack.id)
+      startMidiCountdown(midiTargetTrack.id)
       return
     }
 
@@ -1316,11 +1390,13 @@ function App() {
     }
   }, [
     cancelRecording,
-    beginMidiRecording,
+    clearMidiCountdown,
     ensureAudioReady,
     isMidiRecording,
+    midiCountdownValue,
     recordingState,
     resolveRecordingTargetTrackIds,
+    startMidiCountdown,
     startRecording,
     timeline.tracks,
   ])
@@ -1367,8 +1443,9 @@ function App() {
       handledRecording = true
     }
 
-    if (recordingState === 'countdown') {
+    if (recordingState === 'countdown' || midiCountdownValue !== null) {
       cancelRecording()
+      clearMidiCountdown()
       setRecordingTargetTrackIds([])
       handledRecording = true
     }
@@ -1378,10 +1455,12 @@ function App() {
     }
   }, [
     cancelRecording,
+    clearMidiCountdown,
     finalizeMidiRecording,
     finishRecording,
     isMidiRecording,
     isPlaying,
+    midiCountdownValue,
     recordingState,
     returnTimelineToStart,
     stop,
@@ -2021,8 +2100,8 @@ function App() {
                 Create new project?
               </h2>
               <p className="app-confirm-modal__copy">
-                You have unsaved changes. Creating a new project will discard them unless you
-                export your current project first.
+                You have unsaved changes. Creating a new project will discard them unless you export
+                your current project first.
               </p>
               <div className="app-confirm-modal__actions">
                 <button type="button" className="app-confirm-modal__btn" onClick={cancelNewProject}>
@@ -2214,7 +2293,7 @@ function App() {
             isPlaying={isPlaying}
             isRecording={effectiveIsRecording}
             recordingState={effectiveRecordingState}
-            countdownValue={countdownValue}
+            countdownValue={effectiveCountdownValue}
             recordingDestinationLabel={recordingDestinationLabel}
             currentTime={currentTime}
             bpm={bpm}
@@ -2234,7 +2313,7 @@ function App() {
             onBpmChange={setBpm}
             onMidiInputSelect={selectMidiInput}
           />
-          {recordingState === 'countdown' && countdownValue !== null && (
+          {effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null && (
             <div className="recording-countdown" role="presentation">
               <div
                 className="recording-countdown__modal"
@@ -2247,7 +2326,7 @@ function App() {
                   Recording starts in
                 </p>
                 <div className="recording-countdown__value" aria-live="polite">
-                  {countdownValue}
+                  {effectiveCountdownValue}
                 </div>
                 {recordingTargetLabel && (
                   <p className="recording-countdown__target">Target: {recordingTargetLabel}</p>
@@ -2256,6 +2335,7 @@ function App() {
                   className="btn recording-countdown__cancel"
                   onClick={() => {
                     cancelRecording()
+                    clearMidiCountdown()
                     setRecordingTargetTrackIds([])
                   }}
                 >
