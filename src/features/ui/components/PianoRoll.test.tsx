@@ -11,6 +11,7 @@ import PianoRoll, {
   normalizeRootNote,
   PIANO_ROLL_GUTTER_WIDTH,
   quantizeBeat,
+  quantizeMidiNotes,
   snapBeat,
 } from './PianoRoll'
 import type { Clip, MidiNote } from '../../timeline/types'
@@ -144,6 +145,54 @@ describe('PianoRoll', () => {
     expect(humanizeMidiNoteVelocities(notes, 'strong', null, () => 1)).toEqual([
       expect.objectContaining({ id: 'soft', velocity: 18 }),
       expect.objectContaining({ id: 'loud', velocity: 127 }),
+    ])
+  })
+
+  it('quantizes notes toward the selected snap grid by strength', () => {
+    const notes: MidiNote[] = [
+      { id: 'note-1', pitch: 60, startBeat: 0.4, durationBeats: 0.7, velocity: 50 },
+    ]
+
+    expect(quantizeMidiNotes(notes, 1, 50, true)).toEqual([
+      {
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0.2,
+        durationBeats: 0.85,
+        velocity: 50,
+      },
+    ])
+
+    expect(quantizeMidiNotes(notes, 1, 75, false)).toEqual([
+      {
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0.1,
+        durationBeats: 0.7,
+        velocity: 50,
+      },
+    ])
+  })
+
+  it('keeps quantize stable when imported MIDI timing values are invalid', () => {
+    const notes = [
+      {
+        id: 'note-1',
+        pitch: 60,
+        startBeat: Number.NaN,
+        durationBeats: Number.NaN,
+        velocity: 50,
+      },
+    ]
+
+    expect(quantizeMidiNotes(notes, 1, 100, true)).toEqual([
+      {
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0,
+        durationBeats: 0.01,
+        velocity: 50,
+      },
     ])
   })
 
@@ -308,6 +357,104 @@ describe('PianoRoll', () => {
     } finally {
       randomSpy.mockRestore()
     }
+  })
+
+  it('quantizes only the selected note when a note is selected', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0.3, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 64, startBeat: 1.4, durationBeats: 2, velocity: 60 },
+          ],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Velocity 60'))
+    fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0.3,
+        durationBeats: 1,
+        velocity: 50,
+      }),
+      expect.objectContaining({
+        id: 'note-2',
+        pitch: 64,
+        startBeat: 1,
+        durationBeats: 2,
+        velocity: 60,
+      }),
+    ])
+  })
+
+  it('quantizes all notes when no note is selected', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0.3, durationBeats: 0.7, velocity: 50 },
+            { id: 'note-2', pitch: 64, startBeat: 1.4, durationBeats: 2.2, velocity: 60 },
+          ],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Quantize Duration'))
+    fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0,
+        durationBeats: 1,
+        velocity: 50,
+      }),
+      expect.objectContaining({
+        id: 'note-2',
+        pitch: 64,
+        startBeat: 1,
+        durationBeats: 2,
+        velocity: 60,
+      }),
+    ])
+  })
+
+  it('uses the selected quantize strength amount from the command controls', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0.4, durationBeats: 1, velocity: 50 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('Strength'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 0.2,
+        durationBeats: 1,
+        velocity: 50,
+      }),
+    ])
   })
 
   it('clamps invalid selected note inspector edits safely', () => {

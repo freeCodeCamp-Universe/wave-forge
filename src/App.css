@@ -2641,6 +2641,12 @@ button.mixer-slot {
   color: var(--accent-blue, #99c9ff);
 }
 
+.piano-roll__quantize-btn:not(:disabled):hover,
+.piano-roll__quantize-btn:not(:disabled):focus-visible {
+  border-color: var(--accent-blue, #99c9ff);
+  color: var(--accent-blue, #99c9ff);
+}
+
 .piano-roll__scale-snap {
   display: flex;
   align-items: center;

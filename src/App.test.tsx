@@ -782,6 +782,30 @@ describe('App undo and redo history', () => {
     expect(screen.getByTitle('Velocity 100')).toBeInTheDocument()
   })
 
+  it('undoes MIDI note quantize', async () => {
+    render(<App />)
+    createMidiClipWithNote()
+
+    fireEvent.change(screen.getByLabelText('Start'), { target: { value: '0.3' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
+    await saveProject()
+
+    expect(getFirstSavedClip().notes?.[0]).toMatchObject({
+      startBeat: 0,
+      pitch: 83,
+      velocity: 100,
+    })
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    await saveProject()
+
+    expect(getFirstSavedClip().notes?.[0]).toMatchObject({
+      startBeat: 0.3,
+      pitch: 83,
+      velocity: 100,
+    })
+  })
+
   it('does not create history entries for playhead movement', () => {
     render(<App />)
 

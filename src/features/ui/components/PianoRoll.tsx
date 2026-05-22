@@ -38,10 +38,12 @@ const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_GUTTER_WIDTH = 64
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
+const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
 
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
+export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
 export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
 
 const SNAP_BEAT_INCREMENTS: Record<PianoRollSnapResolution, number> = {
@@ -75,6 +77,66 @@ export const snapBeat = (value: number, snapIncrement: number): number => {
 
 export const quantizeBeat = (value: number, snapIncrement: number): number =>
   Math.max(0, snapBeat(value, snapIncrement))
+
+const roundBeatValue = (value: number): number => Math.round(value * 1_000_000) / 1_000_000
+const getFiniteBeatValue = (value: number, fallback = 0): number =>
+  Number.isFinite(value) ? value : fallback
+const isQuantizeStrength = (value: number): value is QuantizeStrength =>
+  QUANTIZE_STRENGTH_OPTIONS.includes(value as QuantizeStrength)
+
+export const quantizeMidiNotes = (
+  notes: MidiNote[],
+  snapIncrement: number,
+  strength: QuantizeStrength,
+  quantizeDuration: boolean,
+  targetNoteIds: string[] | null = null
+): MidiNote[] => {
+  const targetIdSet = targetNoteIds ? new Set(targetNoteIds) : null
+  const strengthRatio = strength / 100
+
+  return notes.map((note) => {
+    if (targetIdSet && !targetIdSet.has(note.id)) {
+      return note
+    }
+
+    const startBeat = getFiniteBeatValue(note.startBeat)
+    const durationBeats = getFiniteBeatValue(note.durationBeats, MIN_NOTE_DURATION_BEATS)
+    const snappedStartBeat = quantizeBeat(startBeat, snapIncrement)
+    const nextStartBeat = roundBeatValue(
+      Math.max(0, startBeat + (snappedStartBeat - startBeat) * strengthRatio)
+    )
+    const snappedDurationBeats = Math.max(
+      MIN_NOTE_DURATION_BEATS,
+      quantizeBeat(durationBeats, snapIncrement)
+    )
+    const nextDurationBeats = quantizeDuration
+      ? roundBeatValue(
+          Math.max(
+            MIN_NOTE_DURATION_BEATS,
+            durationBeats + (snappedDurationBeats - durationBeats) * strengthRatio
+          )
+        )
+      : durationBeats
+
+    return {
+      ...note,
+      startBeat: nextStartBeat,
+      durationBeats: nextDurationBeats,
+    }
+  })
+}
+
+const haveMidiNotesChanged = (currentNotes: MidiNote[], nextNotes: MidiNote[]): boolean =>
+  currentNotes.some((note, index) => {
+    const nextNote = nextNotes[index]
+    return (
+      !nextNote ||
+      nextNote.startBeat !== note.startBeat ||
+      nextNote.durationBeats !== note.durationBeats ||
+      nextNote.pitch !== note.pitch ||
+      nextNote.velocity !== note.velocity
+    )
+  })
 
 type EditMode = 'draw' | 'move' | 'resize' | 'velocity'
 
@@ -279,6 +341,8 @@ const PianoRoll = ({
   const [snapResolution, setSnapResolution] = useState<PianoRollSnapResolution>('1/4')
   const [humanizeVelocityAmount, setHumanizeVelocityAmount] =
     useState<HumanizeVelocityAmount>('subtle')
+  const [quantizeStrength, setQuantizeStrength] = useState<QuantizeStrength>(100)
+  const [shouldQuantizeDuration, setShouldQuantizeDuration] = useState(false)
   const [scaleRoot, setScaleRoot] = useState('C')
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
@@ -547,6 +611,31 @@ const PianoRoll = ({
       )
     )
   }, [humanizeVelocityAmount, onBeginMidiEdit, selectedNote, updateNotes])
+
+  const handleQuantize = useCallback(() => {
+    if (notesRef.current.length === 0) return
+
+    const currentNotes = notesRef.current
+    const nextNotes = quantizeMidiNotes(
+      currentNotes,
+      snapIncrement,
+      quantizeStrength,
+      shouldQuantizeDuration,
+      selectedNote ? [selectedNote.id] : null
+    )
+
+    if (!haveMidiNotesChanged(currentNotes, nextNotes)) return
+
+    onBeginMidiEdit?.()
+    updateNotes(nextNotes)
+  }, [
+    onBeginMidiEdit,
+    quantizeStrength,
+    selectedNote,
+    shouldQuantizeDuration,
+    snapIncrement,
+    updateNotes,
+  ])
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
@@ -869,6 +958,40 @@ const PianoRoll = ({
             disabled={notes.length === 0}
           >
             Humanize Velocity
+          </button>
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-quantize-strength">
+            Strength
+          </label>
+          <select
+            id="piano-roll-quantize-strength"
+            className="piano-roll__snap-select"
+            value={quantizeStrength}
+            onChange={(event) => {
+              const nextStrength = Number(event.currentTarget.value)
+              setQuantizeStrength(isQuantizeStrength(nextStrength) ? nextStrength : 100)
+            }}
+          >
+            {QUANTIZE_STRENGTH_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {option}%
+              </option>
+            ))}
+          </select>
+          <label className="piano-roll__scale-snap">
+            <input
+              type="checkbox"
+              checked={shouldQuantizeDuration}
+              onChange={(event) => setShouldQuantizeDuration(event.currentTarget.checked)}
+            />
+            Quantize Duration
+          </label>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__quantize-btn"
+            onClick={handleQuantize}
+            disabled={notes.length === 0}
+          >
+            Quantize
           </button>
           <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
             Root
