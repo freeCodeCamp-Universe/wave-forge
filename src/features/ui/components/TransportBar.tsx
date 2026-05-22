@@ -19,12 +19,14 @@ export interface TransportBarProps {
   selectedMidiInputId?: string | null
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
+  timeSignature: [number, number]
   onPause: () => void
   onRewind?: () => void
   onPlay: () => void
   onStop: () => void
   onRecord?: () => void
   onBpmChange: (bpm: number) => void
+  onTimeSignatureChange: (timeSignature: [number, number]) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
 
@@ -39,19 +41,28 @@ export const TransportBar = ({
   selectedMidiInputId = null,
   midiConnectionStatus = 'idle',
   midiMessage = null,
+  timeSignature,
   onPause,
   onRewind,
   onPlay,
   onStop,
   onRecord,
   onBpmChange,
+  onTimeSignatureChange,
   onMidiInputSelect,
 }: TransportBarProps) => {
   const [bpmInput, setBpmInput] = useState(String(bpm))
+  const [numeratorInput, setNumeratorInput] = useState(String(timeSignature[0]))
+  const [denominatorInput, setDenominatorInput] = useState(String(timeSignature[1]))
 
   useEffect(() => {
     setBpmInput(String(bpm))
   }, [bpm])
+
+  useEffect(() => {
+    setNumeratorInput(String(timeSignature[0]))
+    setDenominatorInput(String(timeSignature[1]))
+  }, [timeSignature])
 
   const handlePlayPause = () => {
     if (isPlaying) {
@@ -70,6 +81,26 @@ export const TransportBar = ({
     }
 
     onBpmChange(nextBpm)
+  }
+
+  const handleTimeSignatureBlur = () => {
+    const numerator = Number.parseInt(numeratorInput, 10)
+    const denominator = Number.parseInt(denominatorInput, 10)
+    const isValidDenominator = [2, 4, 8, 16].includes(denominator)
+
+    if (
+      Number.isNaN(numerator) ||
+      numerator < 1 ||
+      numerator > 32 ||
+      Number.isNaN(denominator) ||
+      !isValidDenominator
+    ) {
+      setNumeratorInput(String(timeSignature[0]))
+      setDenominatorInput(String(timeSignature[1]))
+      return
+    }
+
+    onTimeSignatureChange([numerator, denominator])
   }
 
   const isRecordActive =
@@ -163,6 +194,48 @@ export const TransportBar = ({
           }
         }}
       />
+      <label className="transport-bpm-label" htmlFor="transport-time-signature-numerator">
+        Sig
+      </label>
+      <div className="transport-signature" aria-label="Time signature">
+        <input
+          id="transport-time-signature-numerator"
+          className="transport-signature__input"
+          type="text"
+          inputMode="numeric"
+          maxLength={2}
+          aria-label="Time signature numerator"
+          value={numeratorInput}
+          onChange={(event) => setNumeratorInput(event.target.value.replace(/[^0-9]/g, ''))}
+          onBlur={handleTimeSignatureBlur}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.currentTarget.blur()
+            }
+          }}
+        />
+        <span className="transport-signature__slash" aria-hidden="true">
+          /
+        </span>
+        <select
+          className="transport-signature__input transport-signature__select"
+          aria-label="Time signature denominator"
+          value={denominatorInput}
+          onChange={(event) => {
+            setDenominatorInput(event.target.value)
+            onTimeSignatureChange([
+              Number.parseInt(numeratorInput, 10) || timeSignature[0],
+              Number.parseInt(event.target.value, 10),
+            ])
+          }}
+          onBlur={handleTimeSignatureBlur}
+        >
+          <option value="2">2</option>
+          <option value="4">4</option>
+          <option value="8">8</option>
+          <option value="16">16</option>
+        </select>
+      </div>
       <div className="transport-midi" aria-label="MIDI input device">
         <label className="transport-midi__label" htmlFor="transport-midi-input">
           MIDI

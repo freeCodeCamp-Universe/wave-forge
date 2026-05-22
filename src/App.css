@@ -1853,6 +1853,41 @@ button.mixer-slot {
   outline-offset: 1px;
 }
 
+.transport-signature {
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+
+.transport-signature__input {
+  width: 34px;
+  height: 26px;
+  padding: 0 0.25rem;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: var(--tertiary-background);
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-align: center;
+}
+
+.transport-signature__select {
+  width: 42px;
+  padding: 0 0.1rem;
+}
+
+.transport-signature__input:focus {
+  outline: 2px solid #198eee;
+  outline-offset: 1px;
+}
+
+.transport-signature__slash {
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
 .transport-midi {
   display: flex;
   align-items: center;
@@ -2864,6 +2899,7 @@ button.mixer-slot {
   bottom: 0;
   width: 1px;
   background: rgba(59, 59, 79, 0.3);
+  pointer-events: none;
 }
 
 .piano-roll__beat-line--subdivision {
@@ -2872,6 +2908,7 @@ button.mixer-slot {
 
 .piano-roll__beat-line--bar {
   background: rgba(153, 201, 255, 0.55);
+  width: 2px;
 }
 
 .piano-roll__beat-line--start,
@@ -2886,6 +2923,17 @@ button.mixer-slot {
   top: 0;
   bottom: 0;
   pointer-events: none;
+}
+
+.piano-roll__bar-label {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  padding: 0 0.2rem;
+  background: rgba(10, 10, 35, 0.8);
+  color: var(--muted-color, #858591);
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
 }
 
 .piano-roll__note {

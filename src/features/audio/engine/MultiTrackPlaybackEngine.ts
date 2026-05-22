@@ -1,6 +1,6 @@
 import * as Tone from 'tone'
 import type { TimelineState, Track } from '../../timeline/types'
-import { timePositionToBeats } from '../../timeline/operations'
+import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import { beatsToSeconds, getPlayheadPosition, midiClipToScheduledNotes } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
 import { SimpleSynth } from '../synth'
@@ -239,7 +239,7 @@ export class MultiTrackPlaybackEngine {
         }
 
         const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
-        const durationBeats = timePositionToBeats(clip.duration, timeline.timeSignature)
+        const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
         const startTime = beatsToSeconds(startBeat, timeline.bpm)
         const duration = beatsToSeconds(durationBeats, timeline.bpm)
 

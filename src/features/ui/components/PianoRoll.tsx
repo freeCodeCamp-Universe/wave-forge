@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Clip, MidiNote } from '../../timeline/types'
-import { timePositionToBeats } from '../../timeline/operations'
+import {
+  durationTimePositionToBeats,
+  getMeasureBeatLength,
+  getTimeSignatureBeatUnit,
+  type TimeSignature,
+} from '../../timeline/operations'
 
 interface PianoRollProps {
   selectedClip: Clip | null
+  timeSignature?: TimeSignature
   activeMidiNotes?: number[]
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
@@ -83,6 +89,37 @@ const getFiniteBeatValue = (value: number, fallback = 0): number =>
   Number.isFinite(value) ? value : fallback
 const isQuantizeStrength = (value: number): value is QuantizeStrength =>
   QUANTIZE_STRENGTH_OPTIONS.includes(value as QuantizeStrength)
+
+export interface PianoRollGridLine {
+  beat: number
+  bar: number
+  type: 'bar' | 'beat' | 'subdivision'
+}
+
+export const getPianoRollGridLines = (
+  totalBeats: number,
+  snapIncrement: number,
+  timeSignature: TimeSignature
+): PianoRollGridLine[] => {
+  const measureBeatLength = getMeasureBeatLength(timeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(timeSignature)
+  const lineCount = Math.floor(totalBeats / snapIncrement) + 1
+
+  return Array.from({ length: lineCount }, (_, i) => {
+    const beat = Math.round(i * snapIncrement * 1_000_000) / 1_000_000
+    const barIndex = Math.floor(beat / measureBeatLength)
+    const beatIntoBar = beat - barIndex * measureBeatLength
+    const isBar =
+      Math.abs(beatIntoBar) < 0.0001 || Math.abs(beatIntoBar - measureBeatLength) < 0.0001
+    const isBeat = Math.abs(beatIntoBar / beatUnit - Math.round(beatIntoBar / beatUnit)) < 0.0001
+
+    return {
+      beat,
+      bar: barIndex + 1,
+      type: isBar ? 'bar' : isBeat ? 'beat' : 'subdivision',
+    }
+  })
+}
 
 export const quantizeMidiNotes = (
   notes: MidiNote[],
@@ -295,7 +332,11 @@ export const normalizeRootNote = (root: string | number): number => {
   return rootIndex === -1 ? 0 : rootIndex
 }
 
-export const isPitchInScale = (pitch: number, root: string | number, scale: PianoRollScale): boolean => {
+export const isPitchInScale = (
+  pitch: number,
+  root: string | number,
+  scale: PianoRollScale
+): boolean => {
   const pitchClass = normalizeRootNote(pitch)
   const rootClass = normalizeRootNote(root)
   const interval = (pitchClass - rootClass + 12) % 12
@@ -330,6 +371,7 @@ const getNumericInputValue = (value: string, fallback: number): number => {
 
 const PianoRoll = ({
   selectedClip,
+  timeSignature = [4, 4],
   activeMidiNotes = [],
   onUpdateMidiNotes,
   onBeginMidiEdit,
@@ -357,9 +399,12 @@ const PianoRoll = ({
   const hasRecordedEditHistoryRef = useRef(false)
   notesRef.current = notes
   const rawClipDurationBeats =
-    selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.duration, [4, 4]) : 0
+    selectedClip?.type === 'midi'
+      ? durationTimePositionToBeats(selectedClip.duration, timeSignature)
+      : 0
   const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
+  const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
   const velocityLaneNotes = notes
     .map((note, index) => ({
@@ -421,23 +466,26 @@ const PianoRoll = ({
     [updateNotes]
   )
 
-  const getVelocityPaintPoint = useCallback((event: React.MouseEvent): VelocityPaintPoint | null => {
-    const lane = velocityLaneRef.current
-    if (!lane) return null
+  const getVelocityPaintPoint = useCallback(
+    (event: React.MouseEvent): VelocityPaintPoint | null => {
+      const lane = velocityLaneRef.current
+      if (!lane) return null
 
-    const rect = lane.getBoundingClientRect()
-    const localY = event.clientY - rect.top
-    const velocity = clamp(
-      Math.round(MAX_MIDI_VELOCITY - (localY / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY),
-      MIN_MIDI_VELOCITY,
-      MAX_MIDI_VELOCITY
-    )
+      const rect = lane.getBoundingClientRect()
+      const localY = event.clientY - rect.top
+      const velocity = clamp(
+        Math.round(MAX_MIDI_VELOCITY - (localY / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY),
+        MIN_MIDI_VELOCITY,
+        MAX_MIDI_VELOCITY
+      )
 
-    return {
-      x: event.clientX - rect.left,
-      velocity,
-    }
-  }, [])
+      return {
+        x: event.clientX - rect.left,
+        velocity,
+      }
+    },
+    []
+  )
 
   const getVelocityPaintTargets = useCallback((paintNotes: MidiNote[]): VelocityPaintTarget[] => {
     const startCounts = new Map<number, number>()
@@ -1050,9 +1098,7 @@ const PianoRoll = ({
               <span className="piano-roll__inspector-note-name">
                 {getPitchName(selectedNote.pitch)}
               </span>
-              <span className="piano-roll__inspector-note-detail">
-                MIDI {selectedNote.pitch}
-              </span>
+              <span className="piano-roll__inspector-note-detail">MIDI {selectedNote.pitch}</span>
             </div>
             <label className="piano-roll__inspector-field">
               <span>Pitch</span>
@@ -1146,16 +1192,15 @@ const PianoRoll = ({
               aria-hidden="true"
             />
 
-            {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
-              const beat = i * snapIncrement
-              const isBar = beat % 4 === 0
-              const isWholeBeat = beat % 1 === 0
+            {gridLines.map((line) => {
               return (
                 <div
-                  key={`beat-${beat}`}
-                  className={`piano-roll__beat-line${beat === 0 ? ' piano-roll__beat-line--start' : ''}${isBar ? ' piano-roll__beat-line--bar' : ''}${!isWholeBeat ? ' piano-roll__beat-line--subdivision' : ''}`}
-                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
-                />
+                  key={`beat-${line.beat}`}
+                  className={`piano-roll__beat-line${line.beat === 0 ? ' piano-roll__beat-line--start' : ''}${line.type === 'bar' ? ' piano-roll__beat-line--bar' : ''}${line.type === 'subdivision' ? ' piano-roll__beat-line--subdivision' : ''}`}
+                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + line.beat * BEAT_WIDTH }}
+                >
+                  {line.type === 'bar' && <span className="piano-roll__bar-label">{line.bar}</span>}
+                </div>
               )
             })}
 
@@ -1202,15 +1247,12 @@ const PianoRoll = ({
             <div className="piano-roll__velocity-gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }}>
               Velocity
             </div>
-            {Array.from({ length: Math.floor(TOTAL_BEATS / snapIncrement) + 1 }, (_, i) => {
-              const beat = i * snapIncrement
-              const isBar = beat % 4 === 0
-              const isWholeBeat = beat % 1 === 0
+            {gridLines.map((line) => {
               return (
                 <div
-                  key={`velocity-beat-${beat}`}
-                  className={`piano-roll__velocity-line${isBar ? ' piano-roll__velocity-line--bar' : ''}${!isWholeBeat ? ' piano-roll__velocity-line--subdivision' : ''}`}
-                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + beat * BEAT_WIDTH }}
+                  key={`velocity-beat-${line.beat}`}
+                  className={`piano-roll__velocity-line${line.type === 'bar' ? ' piano-roll__velocity-line--bar' : ''}${line.type === 'subdivision' ? ' piano-roll__velocity-line--subdivision' : ''}`}
+                  style={{ left: PIANO_ROLL_GUTTER_WIDTH + line.beat * BEAT_WIDTH }}
                 />
               )
             })}

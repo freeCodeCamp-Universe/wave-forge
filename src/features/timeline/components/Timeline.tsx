@@ -10,11 +10,14 @@ import {
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { TimelineState, TimePosition } from '../types'
-import { moveClipInTrack, moveClipToTrack, resizeClipInTrack } from '../operations'
+import {
+  getMeasureBeatLength,
+  moveClipInTrack,
+  moveClipToTrack,
+  resizeClipInTrack,
+} from '../operations'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import { TrackControlButtons } from '../../ui/components/TrackList'
-
-const DEFAULT_BEATS_PER_BAR = 4
 
 export type TimelineViewCommandAction = 'zoom-in' | 'zoom-out' | 'fit'
 
@@ -71,7 +74,7 @@ export const Timeline = ({
   playheadFollowResetKey = 0,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
-    getDefaultViewport(DEFAULT_BEATS_PER_BAR)
+    getDefaultViewport(getMeasureBeatLength(timeline.timeSignature), timeline.timeSignature)
   )
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null)
@@ -106,6 +109,19 @@ export const Timeline = ({
     const width = canvasAreaRef.current?.getBoundingClientRect().width ?? 0
     setViewport(getFitTimelineViewport(timeline, viewport, width))
   }, [setViewport, setZoom, timeline, viewCommand, viewport])
+
+  useEffect(() => {
+    const beatsPerBar = getMeasureBeatLength(timeline.timeSignature)
+    if (
+      viewport.beatsPerBar === beatsPerBar &&
+      viewport.timeSignature[0] === timeline.timeSignature[0] &&
+      viewport.timeSignature[1] === timeline.timeSignature[1]
+    ) {
+      return
+    }
+
+    setViewport({ ...viewport, beatsPerBar, timeSignature: timeline.timeSignature })
+  }, [setViewport, timeline.timeSignature, viewport])
 
   useEffect(() => {
     setScrollX(0)

@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
   createSeededRandom,
+  getPianoRollGridLines,
   getVelocityPaintHits,
   humanizeMidiNoteVelocities,
   interpolateVelocityAtX,
@@ -78,6 +79,18 @@ const VelocityPaintHarness = ({
 }
 
 describe('PianoRoll', () => {
+  it('builds 6/8 grid lines with eighth-note beat ticks and three-beat bars', () => {
+    const lines = getPianoRollGridLines(6, 0.25, [6, 8])
+
+    expect(lines.filter((line) => line.type === 'bar').map((line) => line.beat)).toEqual([0, 3, 6])
+    expect(
+      lines
+        .filter((line) => line.type === 'beat')
+        .map((line) => line.beat)
+        .slice(0, 5)
+    ).toEqual([0.5, 1, 1.5, 2, 2.5])
+  })
+
   it('snaps beats to the selected increment', () => {
     expect(snapBeat(1.2, 0.5)).toBe(1)
     expect(snapBeat(1.3, 0.5)).toBe(1.5)
@@ -543,9 +556,7 @@ describe('PianoRoll', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
     expect(screen.getByText('E4').parentElement).toHaveClass('piano-roll__pitch-row--in-scale')
-    expect(screen.getByText('C#4').parentElement).toHaveClass(
-      'piano-roll__pitch-row--out-of-scale'
-    )
+    expect(screen.getByText('C#4').parentElement).toHaveClass('piano-roll__pitch-row--out-of-scale')
   })
 
   it('emphasizes root rows and octave boundary rows', () => {

@@ -14,7 +14,9 @@ import {
 } from './features/timeline/types'
 import {
   beatsToTimePosition,
+  durationTimePositionToBeats,
   secondsToTimePosition,
+  setTimeSignature,
   toggleTrackArmInTimeline,
   timePositionToBeats,
 } from './features/timeline/operations'
@@ -400,7 +402,7 @@ function App() {
     pause,
     stop,
     rewind,
-    setBpm,
+    setBpm: setTransportBpm,
     ensureAudioReady,
     updateTrackVolume,
     updateTrackPan,
@@ -682,7 +684,7 @@ function App() {
     if (!selectedClip) return null
 
     const startBeat = timePositionToBeats(selectedClip.startTime, timeline.timeSignature)
-    const durationBeats = timePositionToBeats(selectedClip.duration, timeline.timeSignature)
+    const durationBeats = durationTimePositionToBeats(selectedClip.duration, timeline.timeSignature)
 
     return {
       startBeat,
@@ -870,8 +872,12 @@ function App() {
   useEffect(() => {
     if (previousRecordingStateRef.current !== 'recording' && recordingState === 'recording') {
       recordStartSecondsRef.current = currentTimeRef.current
-      const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
-      const previewDuration = secondsToTimePosition(0.05, bpmRef.current)
+      const startPos = secondsToTimePosition(
+        recordStartSecondsRef.current,
+        bpmRef.current,
+        timeline.timeSignature
+      )
+      const previewDuration = secondsToTimePosition(0.05, bpmRef.current, timeline.timeSignature)
       const midiRecordingTrackId =
         recordingTargetTrackIds.find((trackId) =>
           timeline.tracks.some((track) => track.id === trackId && track.type === 'midi')
@@ -939,6 +945,7 @@ function App() {
     recordingState,
     recordingTargetTrackIds,
     removeRecordingPreviewClips,
+    timeline.timeSignature,
     timeline.tracks,
   ])
 
@@ -948,7 +955,11 @@ function App() {
     const previewClipIds = recordingPreviewClipIdsRef.current
     if (previewClipIds.length === 0) return
 
-    const previewDuration = secondsToTimePosition(Math.max(recordingDuration, 0.05), bpmRef.current)
+    const previewDuration = secondsToTimePosition(
+      Math.max(recordingDuration, 0.05),
+      bpmRef.current,
+      timeline.timeSignature
+    )
 
     setTimeline((prev) => ({
       ...prev,
@@ -959,7 +970,7 @@ function App() {
         ),
       })),
     }))
-  }, [recordingDuration, recordingState])
+  }, [recordingDuration, recordingState, timeline.timeSignature])
 
   const {
     status: storageStatus,
@@ -1446,8 +1457,16 @@ function App() {
     })
     const audioAssetId = crypto.randomUUID()
     const audioBufferId = URL.createObjectURL(session.audioBlob)
-    const startPos = secondsToTimePosition(recordStartSecondsRef.current, bpmRef.current)
-    const durationPos = secondsToTimePosition(session.duration, bpmRef.current)
+    const startPos = secondsToTimePosition(
+      recordStartSecondsRef.current,
+      bpmRef.current,
+      timeline.timeSignature
+    )
+    const durationPos = secondsToTimePosition(
+      session.duration,
+      bpmRef.current,
+      timeline.timeSignature
+    )
     const previewClipIds = recordingPreviewClipIdsRef.current
     markProjectDirty()
     setTimeline((prev) => {
@@ -1489,6 +1508,7 @@ function App() {
     recordingTargetTrackIds,
     removeRecordingPreviewClips,
     stopRecording,
+    timeline.timeSignature,
   ])
 
   const handleRecord = useCallback(async () => {
@@ -1566,7 +1586,7 @@ function App() {
     setPlayheadFollowResetKey((key) => key + 1)
     setTimeline((prev) => ({
       ...prev,
-      currentTime: secondsToTimePosition(0, prev.bpm),
+      currentTime: secondsToTimePosition(0, prev.bpm, prev.timeSignature),
     }))
   }, [rewind])
 
@@ -1623,11 +1643,34 @@ function App() {
       console.log('[App] seeking to beat', { beat: safeBeat, seconds })
       setTimeline((prev) => ({
         ...prev,
-        currentTime: secondsToTimePosition(seconds, timeline.bpm),
+        currentTime: secondsToTimePosition(seconds, timeline.bpm, timeline.timeSignature),
       }))
       seekToSeconds(seconds)
     },
-    [timeline.bpm, setTimeline, seekToSeconds]
+    [timeline.bpm, timeline.timeSignature, setTimeline, seekToSeconds]
+  )
+
+  const handleBpmChange = useCallback(
+    (nextBpm: number) => {
+      const safeBpm = Math.max(20, Math.min(300, nextBpm))
+      setTransportBpm(safeBpm)
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((prev) => ({
+        ...prev,
+        bpm: safeBpm,
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot, setTransportBpm]
+  )
+
+  const handleTimeSignatureChange = useCallback(
+    (nextTimeSignature: [number, number]) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((prev) => setTimeSignature(prev, nextTimeSignature))
+    },
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   useTransportShortcuts({
@@ -1805,9 +1848,9 @@ function App() {
     }
 
     const clipId = crypto.randomUUID()
-    const startTime = secondsToTimePosition(currentTime, bpm)
+    const startTime = secondsToTimePosition(currentTime, bpm, timeline.timeSignature)
     const fourBarDuration = beatsToTimePosition(
-      timeline.timeSignature[0] * 4,
+      timePositionToBeats({ bars: 5, beats: 0, sixteenths: 0 }, timeline.timeSignature),
       timeline.timeSignature
     )
     const midiClip = createMidiClip(clipId, 'MIDI Clip', startTime, fourBarDuration, '#dbb8ff', [])
@@ -1867,8 +1910,8 @@ function App() {
           ...createClip(
             clipId,
             file.name.trim() || 'Imported Audio',
-            secondsToTimePosition(currentTime, bpm),
-            secondsToTimePosition(duration, bpm),
+            secondsToTimePosition(currentTime, bpm, timeline.timeSignature),
+            secondsToTimePosition(duration, bpm, timeline.timeSignature),
             '#99c9ff',
             audioBufferId,
             waveformData
@@ -1906,6 +1949,7 @@ function App() {
       recordUndoSnapshot,
       selectClip,
       selectedTrack,
+      timeline.timeSignature,
       timeline.tracks,
     ]
   )
@@ -2921,6 +2965,7 @@ function App() {
             recordingDestinationLabel={recordingDestinationLabel}
             currentTime={currentTime}
             bpm={bpm}
+            timeSignature={timeline.timeSignature}
             availableMidiInputs={availableMidiInputs}
             selectedMidiInputId={selectedMidiInputId}
             midiConnectionStatus={midiConnectionStatus}
@@ -2934,7 +2979,8 @@ function App() {
             onRecord={() => {
               void handleRecord()
             }}
-            onBpmChange={setBpm}
+            onBpmChange={handleBpmChange}
+            onTimeSignatureChange={handleTimeSignatureChange}
             onMidiInputSelect={selectMidiInput}
           />
           {effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null && (
@@ -3092,6 +3138,7 @@ function App() {
             ) : activeTab === 'piano' ? (
               <PianoRoll
                 selectedClip={selectedClip}
+                timeSignature={timeline.timeSignature}
                 activeMidiNotes={activeMidiNotes}
                 onUpdateMidiNotes={handleUpdateMidiNotes}
                 onBeginMidiEdit={handleBeginMidiEdit}

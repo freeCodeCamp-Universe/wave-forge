@@ -1,6 +1,10 @@
 import type { TimePosition, Clip, Track, TimelineState, MidiNote } from './types'
 import { createTimePosition } from './types'
 
+export type TimeSignature = [number, number]
+
+export const SUPPORTED_TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16] as const
+
 const clampNumber = (value: number, min = 0): number => {
   if (!Number.isFinite(value) || Number.isNaN(value)) {
     return min
@@ -9,9 +13,34 @@ const clampNumber = (value: number, min = 0): number => {
   return Math.max(min, value)
 }
 
+export const sanitizeTimeSignature = (timeSignature: TimeSignature): TimeSignature => {
+  const [rawNumerator, rawDenominator] = timeSignature
+  const roundedNumerator = Math.round(rawNumerator)
+  const numerator = Number.isFinite(roundedNumerator)
+    ? Math.max(1, Math.min(32, roundedNumerator))
+    : 4
+  const denominator = SUPPORTED_TIME_SIGNATURE_DENOMINATORS.includes(
+    rawDenominator as (typeof SUPPORTED_TIME_SIGNATURE_DENOMINATORS)[number]
+  )
+    ? rawDenominator
+    : 4
+
+  return [numerator, denominator]
+}
+
+export const getMeasureBeatLength = (timeSignature: TimeSignature): number => {
+  const [numerator, denominator] = sanitizeTimeSignature(timeSignature)
+  return numerator * (4 / denominator)
+}
+
+export const getTimeSignatureBeatUnit = (timeSignature: TimeSignature): number => {
+  const [, denominator] = sanitizeTimeSignature(timeSignature)
+  return 4 / denominator
+}
+
 export const clampTimePositionToTimelineStart = (
   time: TimePosition,
-  timeSignature: [number, number] = [4, 4]
+  timeSignature: TimeSignature = [4, 4]
 ): TimePosition => {
   const totalBeats = timePositionToBeats(time, timeSignature)
   if (totalBeats >= 0) {
@@ -27,23 +56,20 @@ export const clampDurationTimePosition = (duration: TimePosition): TimePosition 
   sixteenths: clampNumber(duration.sixteenths),
 })
 
-export const timePositionToBeats = (
-  time: TimePosition,
-  timeSignature: [number, number]
-): number => {
-  const beatsPerBar = timeSignature[0]
-  return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
+export const timePositionToBeats = (time: TimePosition, timeSignature: TimeSignature): number => {
+  const measureBeatLength = getMeasureBeatLength(timeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(timeSignature)
+  return (time.bars - 1) * measureBeatLength + time.beats * beatUnit + time.sixteenths / 4
 }
 
-export const beatsToTimePosition = (
-  beats: number,
-  timeSignature: [number, number]
-): TimePosition => {
-  const beatsPerBar = timeSignature[0]
+export const beatsToTimePosition = (beats: number, timeSignature: TimeSignature): TimePosition => {
+  const measureBeatLength = getMeasureBeatLength(timeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(timeSignature)
   const safeBeats = clampNumber(beats)
-  const fullBars = Math.floor(safeBeats / beatsPerBar) + 1
-  const remainingBeats = Math.floor(safeBeats % beatsPerBar)
-  const sixteenths = Math.floor((safeBeats % 1) * 4)
+  const fullBars = Math.floor(safeBeats / measureBeatLength) + 1
+  const remainingMeasureBeats = safeBeats % measureBeatLength
+  const remainingBeats = Math.floor(remainingMeasureBeats / beatUnit)
+  const sixteenths = Math.floor((remainingMeasureBeats % beatUnit) / 0.25 + 1e-6)
 
   return {
     bars: fullBars,
@@ -52,45 +78,71 @@ export const beatsToTimePosition = (
   }
 }
 
-export const timePositionToSeconds = (time: TimePosition, bpm: number): number => {
+export const timePositionToSeconds = (
+  time: TimePosition,
+  bpm: number,
+  timeSignature: TimeSignature = [4, 4]
+): number => {
   const beatsPerSecond = bpm / 60
-  const totalBeats = (time.bars - 1) * 4 + time.beats + time.sixteenths / 4
+  const totalBeats = timePositionToBeats(time, timeSignature)
   return totalBeats / beatsPerSecond
 }
 
-export const secondsToTimePosition = (seconds: number, bpm: number): TimePosition => {
+export const secondsToTimePosition = (
+  seconds: number,
+  bpm: number,
+  timeSignature: TimeSignature = [4, 4]
+): TimePosition => {
   const beatsPerSecond = bpm / 60
   const totalBeats = clampNumber(seconds) * beatsPerSecond
-  return beatsToTimePosition(totalBeats, [4, 4])
+  return beatsToTimePosition(totalBeats, timeSignature)
 }
 
-export const addTimePositions = (a: TimePosition, b: TimePosition): TimePosition => {
-  const totalSixteenths = a.sixteenths + b.sixteenths
-  const newSixteenths = totalSixteenths % 4
-  const carryBeats = Math.floor(totalSixteenths / 4)
-
-  const totalBeats = a.beats + b.beats + carryBeats
-  const newBeats = totalBeats % 4
-  const carryBars = Math.floor(totalBeats / 4)
-
-  return {
-    bars: a.bars + b.bars + carryBars,
-    beats: newBeats,
-    sixteenths: newSixteenths,
+export const durationTimePositionToBeats = (
+  duration: TimePosition,
+  timeSignature: TimeSignature
+): number => {
+  if (duration.bars <= 0) {
+    return (
+      duration.bars * getMeasureBeatLength(timeSignature) +
+      duration.beats * getTimeSignatureBeatUnit(timeSignature) +
+      duration.sixteenths / 4
+    )
   }
+
+  return timePositionToBeats(duration, timeSignature)
 }
 
-export const subtractTimePositions = (a: TimePosition, b: TimePosition): TimePosition => {
-  const aTotalSixteenths = (a.bars - 1) * 16 + a.beats * 4 + a.sixteenths
-  const bTotalSixteenths = (b.bars - 1) * 16 + b.beats * 4 + b.sixteenths
-  const diffSixteenths = Math.max(0, aTotalSixteenths - bTotalSixteenths)
+export const addTimePositions = (
+  a: TimePosition,
+  b: TimePosition,
+  timeSignature: TimeSignature = [4, 4]
+): TimePosition =>
+  beatsToTimePosition(
+    timePositionToBeats(a, timeSignature) + durationTimePositionToBeats(b, timeSignature),
+    timeSignature
+  )
 
-  return beatsToTimePosition(diffSixteenths / 4, [4, 4])
+export const subtractTimePositions = (
+  a: TimePosition,
+  b: TimePosition,
+  timeSignature: TimeSignature = [4, 4]
+): TimePosition => {
+  const diffBeats = Math.max(
+    0,
+    timePositionToBeats(a, timeSignature) - timePositionToBeats(b, timeSignature)
+  )
+
+  return beatsToTimePosition(diffBeats, timeSignature)
 }
 
-export const isTimePositionAfter = (time: TimePosition, compareTo: TimePosition): boolean => {
-  const timeTotal = timePositionToBeats(time, [4, 4])
-  const compareTotal = timePositionToBeats(compareTo, [4, 4])
+export const isTimePositionAfter = (
+  time: TimePosition,
+  compareTo: TimePosition,
+  timeSignature: TimeSignature = [4, 4]
+): boolean => {
+  const timeTotal = timePositionToBeats(time, timeSignature)
+  const compareTotal = timePositionToBeats(compareTo, timeSignature)
   return timeTotal > compareTotal
 }
 
@@ -324,4 +376,12 @@ export const setCurrentTime = (timeline: TimelineState, time: TimePosition): Tim
 export const setBpm = (timeline: TimelineState, bpm: number): TimelineState => ({
   ...timeline,
   bpm: Math.max(20, Math.min(300, bpm)),
+})
+
+export const setTimeSignature = (
+  timeline: TimelineState,
+  timeSignature: TimeSignature
+): TimelineState => ({
+  ...timeline,
+  timeSignature: sanitizeTimeSignature(timeSignature),
 })

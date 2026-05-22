@@ -19,12 +19,14 @@ export interface TopBarProps {
   selectedMidiInputId?: string | null
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
+  timeSignature: [number, number]
   onPlay: () => void
   onPause: () => void
   onStop: () => void
   onRewind: () => void
   onRecord: () => void
   onBpmChange: (bpm: number) => void
+  onTimeSignatureChange: (timeSignature: [number, number]) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
 
@@ -40,12 +42,14 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     selectedMidiInputId,
     midiConnectionStatus,
     midiMessage,
+    timeSignature,
     onPlay,
     onPause,
     onStop,
     onRewind,
     onRecord,
     onBpmChange,
+    onTimeSignatureChange,
     onMidiInputSelect,
     bpm,
   } = props
@@ -62,12 +66,14 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         selectedMidiInputId={selectedMidiInputId}
         midiConnectionStatus={midiConnectionStatus}
         midiMessage={midiMessage}
+        timeSignature={timeSignature}
         onPlay={onPlay}
         onPause={onPause}
         onStop={onStop}
         onRewind={onRewind}
         onRecord={onRecord}
         onBpmChange={onBpmChange}
+        onTimeSignatureChange={onTimeSignatureChange}
         onMidiInputSelect={onMidiInputSelect}
       />
       {recordingDestinationLabel && (

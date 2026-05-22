@@ -1,4 +1,8 @@
-import { beatsToTimePosition, timePositionToBeats } from '../../timeline/operations'
+import {
+  beatsToTimePosition,
+  durationTimePositionToBeats,
+  timePositionToBeats,
+} from '../../timeline/operations'
 import { createMidiClip, type MidiNote, type TimelineState } from '../../timeline/types'
 
 export interface ActiveMidiRecordingNote {
@@ -33,7 +37,7 @@ const getClipEndBeat = (
   timeSignature: [number, number]
 ): number => {
   const startBeat = timePositionToBeats(clip.startTime, timeSignature)
-  return startBeat + timePositionToBeats(clip.duration, timeSignature)
+  return startBeat + durationTimePositionToBeats(clip.duration, timeSignature)
 }
 
 const getRecordingClipDurationBeats = (notes: MidiNote[]): number => {
@@ -60,10 +64,7 @@ const updateMidiClip = (
       return {
         ...clip,
         notes,
-        duration: beatsToTimePosition(
-          getRecordingClipDurationBeats(notes),
-          timeline.timeSignature
-        ),
+        duration: beatsToTimePosition(getRecordingClipDurationBeats(notes), timeline.timeSignature),
       }
     }),
   })),

@@ -9,6 +9,7 @@ import {
   getFollowPlayheadScrollX,
   getMidiNotePreviewRects,
   getTimelineContentClipRect,
+  getTimelineRulerTicks,
   gridXToTime,
   applyTimelineContentClip,
   pixelsToTimePosition,
@@ -45,7 +46,7 @@ describe('getMidiNotePreviewRects', () => {
   }
 
   it('maps MIDI notes to horizontal preview blocks inside the clip', () => {
-    const rects = getMidiNotePreviewRects(midiClip, 100, 40, 240, 60, 4)
+    const rects = getMidiNotePreviewRects(midiClip, 100, 40, 240, 60, [4, 4])
 
     expect(rects).toHaveLength(2)
     expect(rects[0]).toEqual(
@@ -60,7 +61,7 @@ describe('getMidiNotePreviewRects', () => {
   })
 
   it('returns no preview blocks for an empty MIDI clip', () => {
-    const rects = getMidiNotePreviewRects({ ...midiClip, notes: [] }, 100, 40, 240, 60, 4)
+    const rects = getMidiNotePreviewRects({ ...midiClip, notes: [] }, 100, 40, 240, 60, [4, 4])
 
     expect(rects).toEqual([])
   })
@@ -166,6 +167,27 @@ describe('timeline grid coordinates', () => {
     expect(ctx.beginPath).toHaveBeenCalledTimes(1)
     expect(ctx.rect).toHaveBeenCalledWith(TRACK_HEADER_WIDTH, 0, 600, 320)
     expect(ctx.clip).toHaveBeenCalledTimes(1)
+  })
+
+  it('spaces 3/4 measure boundaries every three quarter-note beats', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [3, 4]), 800, 0).filter(
+      (tick) => tick.type === 'bar'
+    )
+
+    expect(ticks.map((tick) => tick.beat).slice(0, 4)).toEqual([0, 3, 6, 9])
+  })
+
+  it('renders 6/8 beat subdivisions on eighth-note boundaries', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [6, 8]), 600, 0)
+    const beatTicks = ticks.filter((tick) => tick.type === 'beat').map((tick) => tick.beat)
+
+    expect(beatTicks.slice(0, 5)).toEqual([0.5, 1, 1.5, 2, 2.5])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'bar')
+        .map((tick) => tick.beat)
+        .slice(0, 3)
+    ).toEqual([0, 3, 6])
   })
 })
 

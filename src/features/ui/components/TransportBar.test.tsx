@@ -6,11 +6,13 @@ const renderTransportBar = (props: Partial<TransportBarProps> = {}) => {
   const defaultProps: TransportBarProps = {
     isPlaying: false,
     bpm: 120,
+    timeSignature: [4, 4],
     currentTimeLabel: '001:01:00',
     onPause: vi.fn(),
     onPlay: vi.fn(),
     onStop: vi.fn(),
     onBpmChange: vi.fn(),
+    onTimeSignatureChange: vi.fn(),
   }
 
   return render(<TransportBar {...defaultProps} {...props} />)
@@ -91,5 +93,25 @@ describe('TransportBar MIDI selector', () => {
 
     expect(screen.getByLabelText('MIDI')).toHaveDisplayValue('Launchkey Mini MK3 (Disconnected)')
     expect(screen.getByRole('status')).toHaveTextContent('Disconnected')
+  })
+})
+
+describe('TransportBar time signature controls', () => {
+  it('edits the time signature numerator and denominator', () => {
+    const onTimeSignatureChange = vi.fn()
+    renderTransportBar({ onTimeSignatureChange })
+
+    fireEvent.change(screen.getByLabelText('Time signature numerator'), {
+      target: { value: '6' },
+    })
+    fireEvent.blur(screen.getByLabelText('Time signature numerator'))
+
+    expect(onTimeSignatureChange).toHaveBeenCalledWith([6, 4])
+
+    fireEvent.change(screen.getByLabelText('Time signature denominator'), {
+      target: { value: '8' },
+    })
+
+    expect(onTimeSignatureChange).toHaveBeenLastCalledWith([6, 8])
   })
 })

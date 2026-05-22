@@ -10,6 +10,8 @@ import {
 import {
   timePositionToBeats,
   beatsToTimePosition,
+  durationTimePositionToBeats,
+  getMeasureBeatLength,
   timePositionToSeconds,
   secondsToTimePosition,
   addTimePositions,
@@ -33,6 +35,7 @@ import {
   removeTrackFromTimeline,
   setCurrentTime,
   setBpm,
+  setTimeSignature,
 } from './operations'
 
 describe('TimePosition', () => {
@@ -61,6 +64,17 @@ describe('TimePosition', () => {
       expect(timePositionToBeats(createTimePosition(2, 0, 0), [4, 4])).toBe(4)
     })
 
+    it('uses 3 quarter-note beats per measure in 3/4', () => {
+      expect(getMeasureBeatLength([3, 4])).toBe(3)
+      expect(timePositionToBeats(createTimePosition(2, 0, 0), [3, 4])).toBe(3)
+    })
+
+    it('uses eighth-note beat fields in 6/8', () => {
+      expect(getMeasureBeatLength([6, 8])).toBe(3)
+      expect(timePositionToBeats(createTimePosition(1, 3, 0), [6, 8])).toBe(1.5)
+      expect(timePositionToBeats(createTimePosition(2, 0, 0), [6, 8])).toBe(3)
+    })
+
     it('handles sixteenths', () => {
       expect(timePositionToBeats(createTimePosition(1, 0, 2), [4, 4])).toBe(0.5)
     })
@@ -81,6 +95,21 @@ describe('TimePosition', () => {
 
     it('converts 5 beats to bar 2 beat 1', () => {
       expect(beatsToTimePosition(5, [4, 4])).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    })
+
+    it('converts quarter-note beats to 6/8 bars and eighth-note beats', () => {
+      expect(beatsToTimePosition(1.5, [6, 8])).toEqual({ bars: 1, beats: 3, sixteenths: 0 })
+      expect(beatsToTimePosition(3, [6, 8])).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    })
+  })
+
+  describe('durationTimePositionToBeats', () => {
+    it('supports legacy zero-bar durations', () => {
+      expect(durationTimePositionToBeats(createTimePosition(0, 2, 0), [4, 4])).toBe(2)
+    })
+
+    it('supports measure-aligned encoded durations', () => {
+      expect(durationTimePositionToBeats(beatsToTimePosition(6, [3, 4]), [3, 4])).toBe(6)
     })
   })
 
@@ -614,6 +643,20 @@ describe('TimelineState', () => {
       const state = createTimelineState()
       expect(setBpm(state, 10).bpm).toBe(20)
       expect(setBpm(state, 400).bpm).toBe(300)
+    })
+  })
+
+  describe('setTimeSignature', () => {
+    it('updates the timeline time signature', () => {
+      const state = createTimelineState()
+
+      expect(setTimeSignature(state, [6, 8]).timeSignature).toEqual([6, 8])
+    })
+
+    it('sanitizes unsupported denominators', () => {
+      const state = createTimelineState()
+
+      expect(setTimeSignature(state, [0, 7]).timeSignature).toEqual([1, 4])
     })
   })
 })

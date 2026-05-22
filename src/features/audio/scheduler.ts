@@ -1,5 +1,9 @@
 import type { TimelineState, TimePosition, Clip, MidiNote } from '../timeline/types'
-import { timePositionToBeats } from '../timeline/operations'
+import {
+  beatsToTimePosition as timelineBeatsToTimePosition,
+  durationTimePositionToBeats,
+  timePositionToBeats,
+} from '../timeline/operations'
 import { clipHasPlayableContent } from '../timeline/playbackEligibility'
 
 export interface AudioSchedulerConfig {
@@ -31,7 +35,7 @@ export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip
   timeline.tracks.forEach((track, trackIndex) => {
     track.clips.forEach((clip) => {
       const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
-      const durationBeats = timePositionToBeats(clip.duration, timeline.timeSignature)
+      const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
 
       clips.push({
         clipId: clip.id,
@@ -188,9 +192,5 @@ export const beatsToTimePosition = (
   beats: number,
   timeSignature: [number, number]
 ): TimePosition => {
-  const beatsPerBar = timeSignature[0]
-  const bars = Math.floor(beats / beatsPerBar) + 1
-  const remainingBeats = Math.floor(beats % beatsPerBar)
-
-  return { bars, beats: remainingBeats, sixteenths: 0 }
+  return timelineBeatsToTimePosition(beats, timeSignature)
 }

@@ -518,7 +518,7 @@ describe('Audio Scheduler', () => {
 
       const result = await scheduleTimeline(mockEngine, timeline, createTimePosition(1, 0, 0))
 
-      expect(result.duration).toBe(0)
+      expect(result.duration).toBe(2)
     })
   })
 
@@ -560,6 +560,11 @@ describe('Audio Scheduler', () => {
       expect(beatsToTimePosition(3, [3, 4])).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
       expect(beatsToTimePosition(4, [3, 4])).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
     })
+
+    it('handles compound-meter eighth-note beat fields', () => {
+      expect(beatsToTimePosition(1.5, [6, 8])).toEqual({ bars: 1, beats: 3, sixteenths: 0 })
+      expect(beatsToTimePosition(3, [6, 8])).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    })
   })
 
   describe('timing accuracy', () => {
@@ -595,6 +600,24 @@ describe('Audio Scheduler', () => {
 
       const startSeconds = beatsToSeconds(scheduled[0].startBeat, 120)
       expect(startSeconds).toBe(1)
+    })
+
+    it('schedules bars using the current time signature', () => {
+      const clip = createClip(
+        'clip-6-8',
+        'Compound Meter Clip',
+        createTimePosition(2, 0, 0),
+        beatsToTimePosition(3, [6, 8])
+      )
+      const timeline: TimelineState = {
+        ...createTimelineState(120, [6, 8]),
+        tracks: [{ ...createTrack('t1', 'T'), clips: [clip] }],
+      }
+
+      const scheduled = timelineToScheduledClips(timeline)
+
+      expect(scheduled[0].startBeat).toBe(3)
+      expect(scheduled[0].durationBeats).toBe(3)
     })
   })
 })

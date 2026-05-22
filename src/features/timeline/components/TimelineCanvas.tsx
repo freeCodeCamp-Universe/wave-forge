@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import type { TimelineState, TimePosition, Clip, Track } from '../types'
+import {
+  beatsToTimePosition,
+  durationTimePositionToBeats,
+  getMeasureBeatLength,
+  getTimeSignatureBeatUnit,
+  timePositionToBeats,
+  type TimeSignature,
+} from '../operations'
 
 const TRACK_HEIGHT = 80
 const TRACK_HEADER_WIDTH = 180
@@ -16,6 +24,7 @@ export interface TimelineViewport {
   zoom: number
   pixelsPerBeat: number
   beatsPerBar: number
+  timeSignature: TimeSignature
 }
 
 export interface ClipHitResult {
@@ -37,11 +46,15 @@ interface MidiNotePreviewRect {
   height: number
 }
 
-export const getDefaultViewport = (beatsPerBar = 4): TimelineViewport => ({
+export const getDefaultViewport = (
+  beatsPerBar = 4,
+  timeSignature: TimeSignature = [4, 4]
+): TimelineViewport => ({
   scrollX: 0,
   zoom: 1,
   pixelsPerBeat: 50,
   beatsPerBar,
+  timeSignature,
 })
 
 export const visibleGridLeft = TRACK_HEADER_WIDTH
@@ -130,24 +143,15 @@ export const getFollowPlayheadScrollX = (
   return getTimelineScrollLeft(viewport)
 }
 
-const timePositionToBeats = (time: TimePosition, timeSignature: [number, number]): number => {
-  const beatsPerBar = timeSignature[0]
-  return (time.bars - 1) * beatsPerBar + time.beats + time.sixteenths / 4
-}
-
 export const timePositionToPixels = (time: TimePosition, viewport: TimelineViewport): number => {
-  const totalBeats = (time.bars - 1) * viewport.beatsPerBar + time.beats + time.sixteenths / 4
+  const totalBeats = timePositionToBeats(time, viewport.timeSignature)
   return totalBeats * viewport.pixelsPerBeat * viewport.zoom
 }
 
 export const pixelsToTimePosition = (pixels: number, viewport: TimelineViewport): TimePosition => {
   const safePixels = Number.isFinite(pixels) ? Math.max(0, pixels) : 0
   const totalBeats = safePixels / getPixelsPerBeat(viewport)
-  const bars = Math.floor(totalBeats / viewport.beatsPerBar) + 1
-  const remainingBeats = Math.floor(totalBeats % viewport.beatsPerBar)
-  const sixteenths = Math.floor((totalBeats % 1) * 4)
-
-  return { bars, beats: remainingBeats, sixteenths }
+  return beatsToTimePosition(totalBeats, viewport.timeSignature)
 }
 
 const snapToGrid = (time: TimePosition, timeSignature: [number, number]): TimePosition => {
@@ -156,20 +160,12 @@ const snapToGrid = (time: TimePosition, timeSignature: [number, number]): TimePo
   return beatsToTimePosition(snappedBeats, timeSignature)
 }
 
-const beatsToTimePosition = (beats: number, timeSignature: [number, number]): TimePosition => {
-  const beatsPerBar = timeSignature[0]
-  const fullBars = Math.floor(beats / beatsPerBar) + 1
-  const remainingBeats = Math.floor(beats % beatsPerBar)
-  const sixteenths = Math.floor((beats % 1) * 4)
-  return { bars: fullBars, beats: remainingBeats, sixteenths }
-}
-
 const getClipBeatRange = (
   clip: Clip,
-  beatsPerBar: number
+  timeSignature: TimeSignature
 ): { startBeat: number; endBeat: number } => {
-  const startBeat = timePositionToBeats(clip.startTime, [beatsPerBar, 4])
-  const durationBeats = timePositionToBeats(clip.duration, [beatsPerBar, 4])
+  const startBeat = timePositionToBeats(clip.startTime, timeSignature)
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
 
   return {
     startBeat,
@@ -183,7 +179,7 @@ export const getFitTimelineViewport = (
   viewportWidth: number
 ): TimelineViewport => {
   const ranges = timeline.tracks.flatMap((track) =>
-    track.clips.map((clip) => getClipBeatRange(clip, viewport.beatsPerBar))
+    track.clips.map((clip) => getClipBeatRange(clip, timeline.timeSignature))
   )
 
   if (ranges.length === 0) {
@@ -210,13 +206,13 @@ const clipsOverlap = (
 
 const getClipOverlapVisuals = (
   clips: Clip[],
-  beatsPerBar: number
+  timeSignature: TimeSignature
 ): Map<string, ClipOverlapVisual> => {
   const visuals = new Map<string, ClipOverlapVisual>()
   const ranges = clips.map((clip, index) => ({
     clip,
     index,
-    ...getClipBeatRange(clip, beatsPerBar),
+    ...getClipBeatRange(clip, timeSignature),
   }))
 
   const activeLaneEndBeats: number[] = []
@@ -278,7 +274,7 @@ export const hitTestClip = (
     return null
   }
 
-  const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.beatsPerBar)
+  const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
   const clipsByVisualStack = track.clips
     .map((clip, index) => ({ clip, index, visual: overlapVisuals.get(clip.id) }))
     .sort((a, b) => (b.visual?.lane ?? 0) - (a.visual?.lane ?? 0) || b.index - a.index)
@@ -286,8 +282,8 @@ export const hitTestClip = (
   for (const { clip, visual } of clipsByVisualStack) {
     if (clip.isRecordingPreview) continue
 
-    const { startBeat: clipStartBeats } = getClipBeatRange(clip, viewport.beatsPerBar)
-    const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
+    const { startBeat: clipStartBeats } = getClipBeatRange(clip, viewport.timeSignature)
+    const clipDurationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
 
     const clipX = (clipStartBeats - startBeat) * pixelsPerBeat
     const clipWidth = clipDurationBeats * pixelsPerBeat
@@ -336,53 +332,107 @@ interface RenderData {
   recordingPreviewWaveforms: Map<string, Float32Array> | null
 }
 
+export interface TimelineRulerTick {
+  beat: number
+  bar: number
+  x: number
+  type: 'bar' | 'beat' | 'subdivision'
+}
+
+export const getTimelineRulerTicks = (
+  viewport: TimelineViewport,
+  width: number,
+  startBeat: number
+): TimelineRulerTick[] => {
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+  const measureBeatLength = getMeasureBeatLength(viewport.timeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(viewport.timeSignature)
+  const visibleEndBeat = startBeat + Math.max(0, width - TRACK_HEADER_WIDTH) / pixelsPerBeat
+  const firstTick = Math.floor(startBeat / SNAP_RESOLUTION) * SNAP_RESOLUTION
+  const ticks: TimelineRulerTick[] = []
+
+  for (let beat = firstTick; beat <= visibleEndBeat + SNAP_RESOLUTION; beat += SNAP_RESOLUTION) {
+    const roundedBeat = Math.round(beat * 1_000_000) / 1_000_000
+    const x = TRACK_HEADER_WIDTH + (roundedBeat - startBeat) * pixelsPerBeat
+    if (x < TRACK_HEADER_WIDTH || x > width) continue
+
+    const barIndex = Math.floor(roundedBeat / measureBeatLength)
+    const beatIntoBar = roundedBeat - barIndex * measureBeatLength
+    const isBar =
+      Math.abs(beatIntoBar) < 0.0001 || Math.abs(beatIntoBar - measureBeatLength) < 0.0001
+    const isBeat = Math.abs(beatIntoBar / beatUnit - Math.round(beatIntoBar / beatUnit)) < 0.0001
+
+    ticks.push({
+      beat: roundedBeat,
+      bar: barIndex + 1,
+      x,
+      type: isBar ? 'bar' : isBeat ? 'beat' : 'subdivision',
+    })
+  }
+
+  return ticks
+}
+
 const drawRuler = (
   ctx: CanvasRenderingContext2D,
   viewport: TimelineViewport,
   width: number,
   startBeat: number
 ): void => {
-  const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
-  const startBar = Math.floor(startBeat / viewport.beatsPerBar) + 1
   const gridWidth = Math.max(0, width - TRACK_HEADER_WIDTH)
+  const ticks = getTimelineRulerTicks(viewport, width, startBeat)
 
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, HEADER_HEIGHT)
 
-  // Beat subdivision ticks between bar lines
-  for (let bar = startBar - 1; bar <= startBar + 22; bar++) {
-    for (let beat = 1; beat < viewport.beatsPerBar; beat++) {
-      const beatNumber = (bar - 1) * viewport.beatsPerBar + beat
-      const x = TRACK_HEADER_WIDTH + (beatNumber - startBeat) * pixelsPerBeat
-      if (x < TRACK_HEADER_WIDTH || x > width) continue
-      ctx.strokeStyle = 'rgba(75, 75, 95, 0.7)'
+  ticks
+    .filter((tick) => tick.type !== 'bar')
+    .forEach((tick) => {
+      ctx.strokeStyle = tick.type === 'beat' ? 'rgba(75, 75, 95, 0.78)' : 'rgba(75, 75, 95, 0.42)'
       ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.moveTo(x, HEADER_HEIGHT - 6)
-      ctx.lineTo(x, HEADER_HEIGHT)
+      ctx.moveTo(tick.x, tick.type === 'beat' ? HEADER_HEIGHT - 8 : HEADER_HEIGHT - 4)
+      ctx.lineTo(tick.x, HEADER_HEIGHT)
       ctx.stroke()
-    }
-  }
+    })
 
   ctx.fillStyle = '#858591'
   ctx.font = '11px "Fira Mono", monospace'
   ctx.textAlign = 'center'
 
-  for (let bar = startBar; bar <= startBar + 20; bar++) {
-    const beat = (bar - 1) * viewport.beatsPerBar
-    const x = TRACK_HEADER_WIDTH + (beat - startBeat) * pixelsPerBeat
+  ticks
+    .filter((tick) => tick.type === 'bar')
+    .forEach((tick) => {
+      ctx.fillText(String(tick.bar), tick.x, 18)
+      ctx.strokeStyle = '#99c9ff'
+      ctx.lineWidth = 1.5
+      ctx.beginPath()
+      ctx.moveTo(tick.x, 18)
+      ctx.lineTo(tick.x, HEADER_HEIGHT)
+      ctx.stroke()
+    })
+}
 
-    if (x < TRACK_HEADER_WIDTH - 50 || x > width + 50) continue
-
-    ctx.fillText(String(bar), x, 18)
-
-    ctx.strokeStyle = '#4b4b5f'
-    ctx.lineWidth = 1
+const drawTimelineGridLines = (
+  ctx: CanvasRenderingContext2D,
+  viewport: TimelineViewport,
+  width: number,
+  height: number,
+  startBeat: number
+): void => {
+  getTimelineRulerTicks(viewport, width, startBeat).forEach((tick) => {
+    ctx.strokeStyle =
+      tick.type === 'bar'
+        ? 'rgba(153, 201, 255, 0.26)'
+        : tick.type === 'beat'
+          ? 'rgba(59, 59, 79, 0.38)'
+          : 'rgba(59, 59, 79, 0.18)'
+    ctx.lineWidth = tick.type === 'bar' ? 1.5 : 1
     ctx.beginPath()
-    ctx.moveTo(x, 20)
-    ctx.lineTo(x, HEADER_HEIGHT)
+    ctx.moveTo(tick.x, HEADER_HEIGHT)
+    ctx.lineTo(tick.x, height)
     ctx.stroke()
-  }
+  })
 }
 
 const drawClip = (
@@ -397,13 +447,13 @@ const drawClip = (
 ): void => {
   const pixelsPerBeat = getPixelsPerBeat(viewport)
 
-  let clipStartBeats = timePositionToBeats(clip.startTime, [viewport.beatsPerBar, 4])
+  let clipStartBeats = timePositionToBeats(clip.startTime, viewport.timeSignature)
 
   if (dragState && dragState.clipId === clip.id && dragState.edge === 'body') {
     clipStartBeats = dragState.originalStartBeats + dragState.dragOffsetPixels / pixelsPerBeat
   }
 
-  const clipDurationBeats = timePositionToBeats(clip.duration, [viewport.beatsPerBar, 4])
+  const clipDurationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
 
   const x = timeToGridX(clipStartBeats, viewport)
   const laneOffset = overlapVisual.lane * CLIP_OVERLAP_LANE_OFFSET
@@ -440,7 +490,7 @@ const drawClip = (
       height,
       isSelected,
       overlapVisual.hasOverlap,
-      viewport.beatsPerBar
+      viewport.timeSignature
     )
     return
   }
@@ -657,12 +707,15 @@ export const getMidiNotePreviewRects = (
   y: number,
   width: number,
   height: number,
-  beatsPerBar: number
+  timeSignature: TimeSignature
 ): MidiNotePreviewRect[] => {
   const notes = clip.notes ?? []
   if (notes.length === 0 || width <= 16 || height <= 24) return []
 
-  const clipDurationBeats = Math.max(0.25, timePositionToBeats(clip.duration, [beatsPerBar, 4]))
+  const clipDurationBeats = Math.max(
+    0.25,
+    durationTimePositionToBeats(clip.duration, timeSignature)
+  )
   const drawableLeft = x + 8
   const drawableTop = y + 24
   const drawableWidth = Math.max(1, width - 16)
@@ -701,9 +754,9 @@ const drawMidiClipPreview = (
   y: number,
   width: number,
   height: number,
-  beatsPerBar: number
+  timeSignature: TimeSignature
 ): void => {
-  const noteRects = getMidiNotePreviewRects(clip, x, y, width, height, beatsPerBar)
+  const noteRects = getMidiNotePreviewRects(clip, x, y, width, height, timeSignature)
 
   ctx.save()
   ctx.beginPath()
@@ -745,7 +798,7 @@ const drawMidiClip = (
   height: number,
   isSelected: boolean,
   hasOverlap: boolean,
-  beatsPerBar: number
+  timeSignature: TimeSignature
 ): void => {
   ctx.save()
   if (hasOverlap) {
@@ -768,7 +821,7 @@ const drawMidiClip = (
   ctx.stroke()
   ctx.restore()
 
-  drawMidiClipPreview(ctx, clip, x, y, width, height, beatsPerBar)
+  drawMidiClipPreview(ctx, clip, x, y, width, height, timeSignature)
 
   if (width > 54) {
     ctx.fillStyle = 'rgba(10, 10, 35, 0.78)'
@@ -907,9 +960,17 @@ const drawTracks = (
     ctx.canvas.height - HEADER_HEIGHT
   )
 
+  drawTimelineGridLines(
+    ctx,
+    viewport,
+    ctx.canvas.getBoundingClientRect().width || ctx.canvas.width,
+    ctx.canvas.getBoundingClientRect().height || ctx.canvas.height,
+    getTimelineScrollLeft(viewport) / getPixelsPerBeat(viewport)
+  )
+
   tracks.forEach((track, index) => {
     const y = index * TRACK_HEIGHT + HEADER_HEIGHT + TRACK_HEIGHT
-    const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.beatsPerBar)
+    const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
 
     ctx.strokeStyle = '#3b3b4f'
     ctx.lineWidth = 1
@@ -1000,9 +1061,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
       ? scrubBeats
       : playheadBeat !== undefined
         ? playheadBeat
-        : (timeline.currentTime.bars - 1) * timeline.timeSignature[0] +
-          timeline.currentTime.beats +
-          timeline.currentTime.sixteenths / 4
+        : timePositionToBeats(timeline.currentTime, timeline.timeSignature)
   drawPlayhead(ctx, currentBeat, viewport)
   ctx.restore()
 
@@ -1116,11 +1175,11 @@ export const TimelineCanvas = ({
         drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
       )
       const snapped = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [
-            viewportRef.current.beatsPerBar,
-            4,
-          ])
-        : beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4])
+        ? snapToGrid(
+            beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature),
+            viewportRef.current.timeSignature
+          )
+        : beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature)
 
       if (snapped.bars >= 1) {
         onClipMove(drag.clipId, snapped, drag.currentTrackIndex)
@@ -1133,22 +1192,19 @@ export const TimelineCanvas = ({
         Math.max(0, drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat)
       )
       const snappedStart = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4]), [
-            viewportRef.current.beatsPerBar,
-            4,
-          ])
-        : beatsToTimePosition(newStartBeats, [viewportRef.current.beatsPerBar, 4])
-      const snappedStartBeats = timePositionToBeats(snappedStart, [
-        viewportRef.current.beatsPerBar,
-        4,
-      ])
+        ? snapToGrid(
+            beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature),
+            viewportRef.current.timeSignature
+          )
+        : beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature)
+      const snappedStartBeats = timePositionToBeats(snappedStart, viewportRef.current.timeSignature)
       const newDurationBeats = Math.max(0, originalEndBeats - snappedStartBeats)
       const snappedDuration = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [
-            viewportRef.current.beatsPerBar,
-            4,
-          ])
-        : beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4])
+        ? snapToGrid(
+            beatsToTimePosition(newDurationBeats, viewportRef.current.timeSignature),
+            viewportRef.current.timeSignature
+          )
+        : beatsToTimePosition(newDurationBeats, viewportRef.current.timeSignature)
 
       if (
         snappedStart.bars >= 1 &&
@@ -1163,11 +1219,11 @@ export const TimelineCanvas = ({
         drag.originalDurationBeats + drag.dragOffsetPixels / pixelsPerBeat
       )
       const snapped = onSnapEnabled
-        ? snapToGrid(beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4]), [
-            viewportRef.current.beatsPerBar,
-            4,
-          ])
-        : beatsToTimePosition(newDurationBeats, [viewportRef.current.beatsPerBar, 4])
+        ? snapToGrid(
+            beatsToTimePosition(newDurationBeats, viewportRef.current.timeSignature),
+            viewportRef.current.timeSignature
+          )
+        : beatsToTimePosition(newDurationBeats, viewportRef.current.timeSignature)
 
       if (snapped.bars > 0 || snapped.beats > 0 || snapped.sixteenths > 0) {
         onClipResize(drag.clipId, snapped)
@@ -1206,14 +1262,14 @@ export const TimelineCanvas = ({
       if (hit) {
         onClipSelect(hit.clip.id)
 
-        const originalStartBeats = timePositionToBeats(hit.clip.startTime, [
-          viewportRef.current.beatsPerBar,
-          4,
-        ])
-        const originalDurationBeats = timePositionToBeats(hit.clip.duration, [
-          viewportRef.current.beatsPerBar,
-          4,
-        ])
+        const originalStartBeats = timePositionToBeats(
+          hit.clip.startTime,
+          viewportRef.current.timeSignature
+        )
+        const originalDurationBeats = timePositionToBeats(
+          hit.clip.duration,
+          viewportRef.current.timeSignature
+        )
 
         dragRef.current = {
           clipId: hit.clip.id,

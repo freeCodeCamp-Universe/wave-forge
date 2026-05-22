@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { OfflineRenderer } from '../../audio/export/OfflineRenderer'
 import type { RenderProgress } from '../../audio/export/types'
+import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState } from '../../timeline/types'
 
 export type ExportStatus = 'idle' | 'exporting' | 'error'
@@ -23,23 +24,16 @@ interface UseExportReturn {
 /** Compute total timeline duration in seconds across all tracks/clips. */
 const computeDuration = (timeline: TimelineState): number => {
   const bps = timeline.bpm / 60
-  let maxSixteenths = 0
+  let maxBeats = 0
   for (const track of timeline.tracks) {
     for (const clip of track.clips) {
-      const startS =
-        (clip.startTime.bars - 1) * timeline.timeSignature[0] * 4 +
-        clip.startTime.beats * 4 +
-        clip.startTime.sixteenths
-      const durS =
-        (clip.duration.bars - 1) * timeline.timeSignature[0] * 4 +
-        clip.duration.beats * 4 +
-        clip.duration.sixteenths
-      maxSixteenths = Math.max(maxSixteenths, startS + durS)
+      const startBeats = timePositionToBeats(clip.startTime, timeline.timeSignature)
+      const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
+      maxBeats = Math.max(maxBeats, startBeats + durationBeats)
     }
   }
-  if (maxSixteenths === 0) return 0
-  const totalBeats = maxSixteenths / 4
-  return totalBeats / bps
+  if (maxBeats === 0) return 0
+  return maxBeats / bps
 }
 
 export const useExport = (): UseExportReturn => {

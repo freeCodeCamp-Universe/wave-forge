@@ -3,6 +3,7 @@ import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
 import { getTimelineEndSeconds } from '../../audio/scheduler'
+import { timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
 
@@ -68,6 +69,12 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     if (!engineRef.current || !mixerState) return
     engineRef.current.updateMixerState(mixerState)
   }, [mixerState])
+
+  useEffect(() => {
+    const safeBpm = Math.max(20, Math.min(300, timeline.bpm))
+    setBpmState(safeBpm)
+    engineRef.current?.setBpm(safeBpm)
+  }, [timeline.bpm])
 
   const ensureAudioReady = useCallback(
     async (source: 'play' | 'record') => {
@@ -177,10 +184,14 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [])
 
   const setBpm = useCallback((newBpm: number) => {
-    if (!engineRef.current) return
+    const safeBpm = Math.max(20, Math.min(300, newBpm))
+    if (!engineRef.current) {
+      setBpmState(safeBpm)
+      return
+    }
     try {
-      engineRef.current.setBpm(newBpm)
-      setBpmState(newBpm)
+      engineRef.current.setBpm(safeBpm)
+      setBpmState(safeBpm)
     } catch (error) {
       console.error('Failed to set BPM:', error)
     }
@@ -194,8 +205,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     (time: TimePosition) => {
       if (!engineRef.current) return
 
-      const beatsPerBar = timeline.timeSignature[0]
-      const totalBeats = (time.bars - 1) * beatsPerBar + time.beats
+      const totalBeats = timePositionToBeats(time, timeline.timeSignature)
       const seconds = Math.max(0, (totalBeats / timeline.bpm) * 60)
 
       Tone.getTransport().seconds = seconds

@@ -1,6 +1,7 @@
 import { LiveAudioVisualizer } from 'react-audio-visualize'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
-import type { Clip, TimelineState } from '../types'
+import type { TimelineState } from '../types'
+import { durationTimePositionToBeats, timePositionToBeats } from '../operations'
 import type { TimelineViewport } from './TimelineCanvas'
 import { HEADER_HEIGHT, TRACK_HEADER_WIDTH, TRACK_HEIGHT } from './TimelineCanvas'
 
@@ -9,15 +10,6 @@ interface RecordingWaveformPreviewProps {
   viewport: TimelineViewport
   recordingState: RecordingStateName
   mediaRecorder: MediaRecorder | null
-}
-
-const timePositionToBeats = (
-  time: Clip['startTime'],
-  beatsPerBar: number,
-  includeLeadingBar = true
-): number => {
-  const barOffset = includeLeadingBar ? time.bars - 1 : Math.max(0, time.bars - 1)
-  return barOffset * beatsPerBar + time.beats + time.sixteenths / 4
 }
 
 export const RecordingWaveformPreview = ({
@@ -45,8 +37,8 @@ export const RecordingWaveformPreview = ({
   return (
     <div className="recording-waveform-preview-layer" aria-hidden="true">
       {previewClips.map(({ clip, trackIndex }) => {
-        const clipStartBeats = timePositionToBeats(clip.startTime, viewport.beatsPerBar)
-        const clipDurationBeats = timePositionToBeats(clip.duration, viewport.beatsPerBar, false)
+        const clipStartBeats = timePositionToBeats(clip.startTime, viewport.timeSignature)
+        const clipDurationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
         const x = (clipStartBeats - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
         const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4
         const width = Math.max(1, clipDurationBeats * pixelsPerBeat)
