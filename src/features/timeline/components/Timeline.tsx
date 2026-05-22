@@ -69,7 +69,6 @@ export const Timeline = ({
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
     getDefaultViewport(DEFAULT_BEATS_PER_BAR)
   )
-  const [isFollowPlayheadEnabled, setIsFollowPlayheadEnabled] = useState(true)
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
@@ -107,16 +106,15 @@ export const Timeline = ({
   }, [playheadFollowResetKey, setScrollX])
 
   useEffect(() => {
-    if (!isFollowPlayheadEnabled || !isPlayheadFollowActive) return
+    if (!isPlayheadFollowActive) return
     if (playheadBeat === undefined) return
 
     const width = canvasAreaRef.current?.getBoundingClientRect().width ?? 0
     if (width <= 0) return
 
-    // Manual wheel scrolling stays simple: follow remains enabled and resumes on the next
-    // transport tick, matching DAW-style "always follow while enabled" behavior.
+    // Manual wheel scrolling stays simple: follow resumes on the next transport tick.
     setScrollX(getFollowPlayheadScrollX(playheadBeat, viewport, width))
-  }, [isFollowPlayheadEnabled, isPlayheadFollowActive, playheadBeat, setScrollX, viewport])
+  }, [isPlayheadFollowActive, playheadBeat, setScrollX, viewport])
 
   const handleClipSelect = useCallback(
     (clipId: string | null) => {
@@ -210,14 +208,6 @@ export const Timeline = ({
         </span>
         <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
           New MIDI Clip
-        </button>
-        <button
-          type="button"
-          className={`timeline__toolbar-command timeline__toolbar-command--follow${isFollowPlayheadEnabled ? ' timeline__toolbar-command--active' : ''}`}
-          aria-pressed={isFollowPlayheadEnabled}
-          onClick={() => setIsFollowPlayheadEnabled((current) => !current)}
-        >
-          Follow
         </button>
       </div>
       <div className="timeline__canvas-area" ref={canvasAreaRef}>

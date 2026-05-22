@@ -143,6 +143,14 @@ describe('Timeline track controls', () => {
     expect(onCreateMidiClip).toHaveBeenCalledTimes(1)
   })
 
+  it('does not expose a playhead follow toggle', () => {
+    render(
+      <Timeline timeline={createTimeline()} selectedClipId={null} onSelectedClipChange={vi.fn()} />
+    )
+
+    expect(screen.queryByRole('button', { name: 'Follow' })).not.toBeInTheDocument()
+  })
+
   it('delegates clip selection changes to the parent', () => {
     const onSelectedClipChange = vi.fn()
     const timeline = createTimeline()

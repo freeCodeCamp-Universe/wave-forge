@@ -1345,15 +1345,6 @@ button.mixer-slot {
   color: var(--primary-color);
 }
 
-.timeline__toolbar-command--follow {
-  margin-left: 0.5rem;
-}
-
-.timeline__toolbar-command--active {
-  border-color: var(--accent-green, #acd157);
-  color: var(--accent-green, #acd157);
-}
-
 .timeline__canvas-area {
   flex: 1;
   position: relative;
