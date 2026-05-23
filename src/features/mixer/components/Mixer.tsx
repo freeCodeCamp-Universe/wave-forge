@@ -1,5 +1,6 @@
 import { memo, type Dispatch } from 'react'
 import type { MixerState } from '../types'
+import { addMixerBusChannel } from '../operations'
 import { ChannelStrip } from './ChannelStrip'
 import { MasterChannelStrip } from './MasterChannelStrip'
 
@@ -10,6 +11,12 @@ export interface MixerProps {
 
 export const Mixer = memo(({ mixerState, onChangeMixerState }: MixerProps) => (
   <div className="mixer" aria-label="Mixer">
+    <div className="mixer__routing-toolbar">
+      <span>Routing Matrix</span>
+      <button type="button" onClick={() => onChangeMixerState(addMixerBusChannel(mixerState))}>
+        Add Bus
+      </button>
+    </div>
     <div className="mixer__channels">
       {mixerState.trackChannels.map((channel) => (
         <ChannelStrip

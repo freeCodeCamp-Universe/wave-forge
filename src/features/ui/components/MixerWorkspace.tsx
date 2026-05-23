@@ -3,7 +3,7 @@ import { useMasterLevel } from '../../audio/hooks/useMasterLevel'
 import { useTrackLevels, type TrackLevelSource } from '../../audio/hooks/useTrackLevels'
 import type { MasterLevelSource } from '../../audio/hooks/useMasterLevel'
 import type { EffectType } from '../../audio/effects/types'
-import type { MixerState } from '../../mixer/types'
+import type { MixerSendMode, MixerState } from '../../mixer/types'
 import type { Track } from '../../timeline/types'
 import { TrackList } from './TrackList'
 import { MasterStrip } from './MasterStrip'
@@ -31,6 +31,12 @@ export interface MixerWorkspaceProps {
   onAddInsertEffect: (trackId: string, insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect: (trackId: string, insertId: string) => void
   onSendLevelChange: (trackId: string, sendId: string, level: number) => void
+  onSendModeChange: (trackId: string, sendId: string, mode: MixerSendMode) => void
+  onCreateSend: (trackId: string, destinationChannelId: string) => void
+  onChannelOutputChange: (channelId: string, destinationChannelId: string) => void
+  getOutputDestinations: (
+    channelId: string
+  ) => Array<{ id: string; name: string; disabled: boolean }>
   onAuxVolumeChange: (auxBusId: string, volume: number) => void
   onToggleAuxMute: (auxBusId: string) => void
   onToggleAuxInsertEnabled: (auxBusId: string, insertId: string) => void
@@ -72,6 +78,10 @@ const MixerWorkspace = memo(
     onAddInsertEffect,
     onRemoveInsertEffect,
     onSendLevelChange,
+    onSendModeChange,
+    onCreateSend,
+    onChannelOutputChange,
+    getOutputDestinations,
     onAuxVolumeChange,
     onToggleAuxMute,
     onToggleAuxInsertEnabled,
@@ -123,9 +133,17 @@ const MixerWorkspace = memo(
                 ...send,
                 destinationName: auxBusNames.get(send.destinationChannelId),
               })) ?? [],
+            outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
+            outputDestinations: mixerChannel ? getOutputDestinations(mixerChannel.id) : [],
+            availableSendDestinations: mixerState.auxBusChannels
+              .filter(
+                (bus) =>
+                  !(mixerChannel?.sends ?? []).some((send) => send.destinationChannelId === bus.id)
+              )
+              .map((bus) => ({ id: bus.id, name: bus.name })),
           }
         }),
-      [auxBusNames, mixerState.trackChannels, tracks]
+      [auxBusNames, getOutputDestinations, mixerState, tracks]
     )
 
     return (
@@ -147,6 +165,9 @@ const MixerWorkspace = memo(
           onAddInsertEffect={onAddInsertEffect}
           onRemoveInsertEffect={onRemoveInsertEffect}
           onSendLevelChange={onSendLevelChange}
+          onSendModeChange={onSendModeChange}
+          onCreateSend={onCreateSend}
+          onChannelOutputChange={onChannelOutputChange}
         />
         {mixerState.auxBusChannels.map((auxBus) => (
           <MasterStrip
@@ -164,6 +185,11 @@ const MixerWorkspace = memo(
               onAddAuxInsertEffect(auxBus.id, insertId, effectType)
             }
             onRemoveInsertEffect={(insertId) => onRemoveAuxInsertEffect(auxBus.id, insertId)}
+            outputChannelId={auxBus.outputChannelId}
+            outputDestinations={getOutputDestinations(auxBus.id)}
+            onOutputChange={(destinationChannelId) =>
+              onChannelOutputChange(auxBus.id, destinationChannelId)
+            }
           />
         ))}
         <MasterStrip

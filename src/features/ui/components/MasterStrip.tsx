@@ -15,6 +15,9 @@ interface MasterStripProps {
   onToggleInsertEnabled?: (insertId: string) => void
   onAddInsertEffect?: (insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (insertId: string) => void
+  outputChannelId?: string
+  outputDestinations?: Array<{ id: string; name: string; disabled: boolean }>
+  onOutputChange?: (destinationChannelId: string) => void
 }
 
 const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
@@ -38,6 +41,9 @@ export function MasterStrip({
   onToggleInsertEnabled,
   onAddInsertEffect,
   onRemoveInsertEffect,
+  outputChannelId,
+  outputDestinations = [],
+  onOutputChange,
 }: MasterStripProps) {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const vol = parseFloat(e.target.value)
@@ -105,6 +111,33 @@ export function MasterStrip({
             <div className="mixer-slot mixer-slot--placeholder">Empty</div>
           )}
         </div>
+        {outputChannelId && (
+          <div className="mixer-channel__slots master-strip__slots">
+            <div className="mixer-channel__slot-label">Routing</div>
+            <label className="mixer-routing-row">
+              <span>Out</span>
+              <select
+                className="mixer-routing-select"
+                value={outputChannelId}
+                aria-label={`${name} output routing`}
+                onChange={(event) => onOutputChange?.(event.target.value)}
+              >
+                {outputDestinations.map((destination) => (
+                  <option
+                    key={destination.id}
+                    value={destination.id}
+                    disabled={destination.disabled}
+                  >
+                    {destination.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <div className="mixer-routing-indicator">
+              {outputDestinations.find((destination) => destination.id === outputChannelId)?.name}
+            </div>
+          </div>
+        )}
         <div className="master-strip__control">
           <label className="track-strip__label">Vol</label>
           <span className="track-strip__value">{formatVolumeDb(volumeDb)}</span>

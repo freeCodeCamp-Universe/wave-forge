@@ -8,6 +8,7 @@ import {
   createMixerTrackChannel,
   type MixerInsertSlot,
   type MixerInsertParams,
+  type MixerSendMode,
   type MixerState,
 } from './types'
 
@@ -18,6 +19,7 @@ const MAX_PAN = 1
 const MIN_SEND_LEVEL = 0
 const MAX_SEND_LEVEL = 1
 const MASTER_CHANNEL_ID = 'master'
+export const MIXER_MASTER_CHANNEL_ID = MASTER_CHANNEL_ID
 const DEFAULT_AUX_BUSES = [
   { id: 'aux-reverb', name: 'Reverb' },
   { id: 'aux-delay', name: 'Delay' },
@@ -42,6 +44,47 @@ const getDefaultInsertParams = (effectType: EffectType): MixerInsertParams => {
     case 'reverb':
       return { decay: 1.5, wet: 0.5 }
   }
+}
+
+const getAuxBus = (state: MixerState, channelId: string) =>
+  state.auxBusChannels.find((channel) => channel.id === channelId)
+
+export const getMixerOutputDestinations = (
+  state: MixerState,
+  sourceChannelId?: string
+): Array<{ id: string; name: string; disabled: boolean }> => [
+  { id: state.masterChannel.id, name: state.masterChannel.name, disabled: false },
+  ...state.auxBusChannels.map((bus) => ({
+    id: bus.id,
+    name: bus.name,
+    disabled: sourceChannelId
+      ? wouldCreateRoutingFeedbackLoop(state, sourceChannelId, bus.id)
+      : false,
+  })),
+]
+
+export const wouldCreateRoutingFeedbackLoop = (
+  state: MixerState,
+  sourceChannelId: string,
+  destinationChannelId: string
+): boolean => {
+  if (destinationChannelId === state.masterChannel.id) return false
+  if (sourceChannelId === destinationChannelId) return true
+
+  const sourceIsAux = state.auxBusChannels.some((channel) => channel.id === sourceChannelId)
+  if (!sourceIsAux) return false
+
+  let nextDestination = getAuxBus(state, destinationChannelId)?.outputChannelId
+  const visited = new Set<string>([destinationChannelId])
+
+  while (nextDestination && nextDestination !== state.masterChannel.id) {
+    if (nextDestination === sourceChannelId) return true
+    if (visited.has(nextDestination)) return true
+    visited.add(nextDestination)
+    nextDestination = getAuxBus(state, nextDestination)?.outputChannelId
+  }
+
+  return false
 }
 
 const setInsertSlotEffect = (
@@ -117,7 +160,22 @@ export const reconcileMixerStateWithTracks = (
         : defaultChannel
     }),
     ...(mixerState.auxBusChannels ?? []).filter((channel) => !defaultAuxBusIds.has(channel.id)),
-  ]
+  ].reduce<MixerState['auxBusChannels']>((channels, channel) => {
+    const candidateState = {
+      ...mixerState,
+      auxBusChannels: [...channels, channel],
+      masterChannel: mixerState.masterChannel,
+    }
+    const outputChannelId = wouldCreateRoutingFeedbackLoop(
+      candidateState,
+      channel.id,
+      channel.outputChannelId
+    )
+      ? MASTER_CHANNEL_ID
+      : channel.outputChannelId
+
+    return [...channels, { ...channel, outputChannelId }]
+  }, [])
 
   const trackChannels = defaults.trackChannels.map((defaultChannel) => {
     const existing = mixerState.trackChannels.find(
@@ -128,7 +186,9 @@ export const reconcileMixerStateWithTracks = (
       const existingSend = existing?.sends.find(
         (send) => send.destinationChannelId === defaultSend.destinationChannelId
       )
-      return existingSend ? { ...defaultSend, ...existingSend, id: defaultSend.id } : defaultSend
+      return existingSend
+        ? { ...defaultSend, ...existingSend, id: defaultSend.id, mode: existingSend.mode ?? 'post' }
+        : defaultSend
     })
 
     if (!existing) {
@@ -147,6 +207,15 @@ export const reconcileMixerStateWithTracks = (
       muted: defaultChannel.muted,
       soloed: defaultChannel.soloed,
       armed: defaultChannel.armed,
+      outputChannelId:
+        existing.outputChannelId &&
+        !wouldCreateRoutingFeedbackLoop(
+          { ...mixerState, auxBusChannels, masterChannel: mixerState.masterChannel },
+          defaultChannel.id,
+          existing.outputChannelId
+        )
+          ? existing.outputChannelId
+          : defaultChannel.outputChannelId,
       sends,
     }
   })
@@ -203,6 +272,31 @@ export const addMixerBusChannel = (state: MixerState): MixerState => {
       ...channel,
       sends: [...channel.sends, createMixerSend(`${channel.id}-send-${busId}`, busId)],
     })),
+  }
+}
+
+export const setChannelOutput = (
+  state: MixerState,
+  channelId: string,
+  destinationChannelId: string
+): MixerState => {
+  if (wouldCreateRoutingFeedbackLoop(state, channelId, destinationChannelId)) {
+    return state
+  }
+
+  const isValidDestination =
+    destinationChannelId === state.masterChannel.id ||
+    state.auxBusChannels.some((channel) => channel.id === destinationChannelId)
+  if (!isValidDestination) return state
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) =>
+      channel.id === channelId ? { ...channel, outputChannelId: destinationChannelId } : channel
+    ),
+    auxBusChannels: state.auxBusChannels.map((channel) =>
+      channel.id === channelId ? { ...channel, outputChannelId: destinationChannelId } : channel
+    ),
   }
 }
 
@@ -362,6 +456,55 @@ export const setSendLevel = (
       : channel
   ),
 })
+
+export const setSendMode = (
+  state: MixerState,
+  channelId: string,
+  sendId: string,
+  mode: MixerSendMode
+): MixerState => ({
+  ...state,
+  trackChannels: state.trackChannels.map((channel) =>
+    channel.id === channelId
+      ? {
+          ...channel,
+          sends: channel.sends.map((send) =>
+            send.id === sendId
+              ? {
+                  ...send,
+                  mode,
+                }
+              : send
+          ),
+        }
+      : channel
+  ),
+})
+
+export const addMixerSendToChannel = (
+  state: MixerState,
+  channelId: string,
+  destinationChannelId: string
+): MixerState => {
+  const destination = state.auxBusChannels.find((channel) => channel.id === destinationChannelId)
+  if (!destination) return state
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) => {
+      if (channel.id !== channelId) return channel
+      if (channel.sends.some((send) => send.destinationChannelId === destination.id)) return channel
+
+      return {
+        ...channel,
+        sends: [
+          ...channel.sends,
+          createMixerSend(`${channel.id}-send-${destination.id}`, destination.id),
+        ],
+      }
+    }),
+  }
+}
 
 export const toggleInsertEnabled = (
   state: MixerState,

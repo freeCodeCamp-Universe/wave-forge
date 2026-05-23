@@ -1,6 +1,8 @@
 import { memo, type Dispatch } from 'react'
 import {
+  getMixerOutputDestinations,
   removeInsertEffect,
+  setChannelOutput,
   setChannelVolume,
   setInsertEffect,
   setMasterVolume,
@@ -109,8 +111,39 @@ export const MasterChannelStrip = memo(
         />
 
         <div className="mixer-channel__slots">
-          <div className="mixer-channel__slot-label">Sends</div>
-          <div className="mixer-slot mixer-slot--placeholder">Bus</div>
+          <div className="mixer-channel__slot-label">Routing</div>
+          {'outputChannelId' in channel ? (
+            <label className="mixer-channel__control">
+              <span className="track-strip__label">Output</span>
+              <select
+                className="mixer-routing-select"
+                value={channel.outputChannelId}
+                aria-label={`${channel.name} output routing`}
+                onChange={(event) =>
+                  onChangeMixerState(setChannelOutput(mixerState, channel.id, event.target.value))
+                }
+              >
+                {getMixerOutputDestinations(mixerState, channel.id).map((destination) => (
+                  <option
+                    key={destination.id}
+                    value={destination.id}
+                    disabled={destination.disabled}
+                  >
+                    {destination.name}
+                  </option>
+                ))}
+              </select>
+              <span className="mixer-routing-indicator">
+                {
+                  getMixerOutputDestinations(mixerState, channel.id).find(
+                    (destination) => destination.id === channel.outputChannelId
+                  )?.name
+                }
+              </span>
+            </label>
+          ) : (
+            <div className="mixer-slot mixer-slot--placeholder">Main Out</div>
+          )}
         </div>
 
         <div className="mixer-channel__fader-section">

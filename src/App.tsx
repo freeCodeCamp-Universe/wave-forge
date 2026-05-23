@@ -40,20 +40,24 @@ import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
+  addMixerSendToChannel,
   addMixerBusChannel,
+  getMixerOutputDestinations,
   reconcileMixerStateWithTracks,
   removeInsertEffect,
   setChannelPan,
+  setChannelOutput,
   setChannelVolume,
   setInsertEffect,
   setInsertParams,
   setMasterVolume as setMixerMasterVolume,
   setSendLevel,
+  setSendMode,
   toggleChannelMute,
   toggleInsertEnabled,
 } from './features/mixer/operations'
 import type { EffectType } from './features/audio/effects/types'
-import type { MixerInsertParams } from './features/mixer/types'
+import type { MixerInsertParams, MixerSendMode } from './features/mixer/types'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
@@ -2971,6 +2975,39 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
+  const handleSendModeChange = useCallback(
+    (trackId: string, sendId: string, mode: MixerSendMode) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? setSendMode(current, channel.id, sendId, mode) : current
+      })
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleCreateSend = useCallback(
+    (trackId: string, destinationChannelId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? addMixerSendToChannel(current, channel.id, destinationChannelId) : current
+      })
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleChannelOutputChange = useCallback(
+    (channelId: string, destinationChannelId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => setChannelOutput(current, channelId, destinationChannelId))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleAuxVolumeChange = useCallback(
     (channelId: string, volume: number) => {
       recordUndoSnapshot()
@@ -3816,6 +3853,12 @@ function App() {
                   onAddInsertEffect={handleAddInsertEffect}
                   onRemoveInsertEffect={handleRemoveInsertEffect}
                   onSendLevelChange={handleSendLevelChange}
+                  onSendModeChange={handleSendModeChange}
+                  onCreateSend={handleCreateSend}
+                  onChannelOutputChange={handleChannelOutputChange}
+                  getOutputDestinations={(channelId) =>
+                    getMixerOutputDestinations(mixerState, channelId)
+                  }
                   onAuxVolumeChange={handleAuxVolumeChange}
                   onToggleAuxMute={handleToggleAuxMute}
                   onToggleAuxInsertEnabled={handleToggleAuxInsertEnabled}

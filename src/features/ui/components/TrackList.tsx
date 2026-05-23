@@ -1,6 +1,6 @@
 import { memo, useCallback } from 'react'
 import { TrackMeter } from './TrackMeter'
-import type { MixerInsertSlot, MixerSend } from '../../mixer/types'
+import type { MixerInsertSlot, MixerSend, MixerSendMode } from '../../mixer/types'
 import type { EffectType } from '../../audio/effects/types'
 import type { TrackType } from '../../timeline/types'
 
@@ -40,6 +40,9 @@ export interface TrackListItem {
   eqHigh: number
   inserts?: MixerInsertSlot[]
   sends?: TrackListSend[]
+  outputChannelId?: string
+  outputDestinations?: Array<{ id: string; name: string; disabled: boolean }>
+  availableSendDestinations?: Array<{ id: string; name: string }>
 }
 
 export interface TrackListProps {
@@ -59,6 +62,9 @@ export interface TrackListProps {
   onAddInsertEffect?: (trackId: string, insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (trackId: string, insertId: string) => void
   onSendLevelChange?: (trackId: string, sendId: string, level: number) => void
+  onSendModeChange?: (trackId: string, sendId: string, mode: MixerSendMode) => void
+  onCreateSend?: (trackId: string, destinationChannelId: string) => void
+  onChannelOutputChange?: (channelId: string, destinationChannelId: string) => void
 }
 
 export interface TrackControlButtonsProps {
@@ -143,6 +149,9 @@ export const TrackList = memo(
     onAddInsertEffect,
     onRemoveInsertEffect,
     onSendLevelChange,
+    onSendModeChange,
+    onCreateSend,
+    onChannelOutputChange,
   }: TrackListProps) => {
     const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const volume = parseFloat(e.target.value)
@@ -287,7 +296,10 @@ export const TrackList = memo(
 
                     return (
                       <label className="mixer-send" key={send.id}>
-                        <span>{destinationLabel}</span>
+                        <span>
+                          {destinationLabel}
+                          <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
+                        </span>
                         <input
                           type="range"
                           min="0"
@@ -301,12 +313,82 @@ export const TrackList = memo(
                             onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
                           }
                         />
+                        <select
+                          className="mixer-send__mode"
+                          value={send.mode ?? 'post'}
+                          aria-label={`${track.name} ${destinationLabel} send mode`}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            event.stopPropagation()
+                            onSendModeChange?.(
+                              track.id,
+                              send.id,
+                              event.target.value as MixerSendMode
+                            )
+                          }}
+                        >
+                          <option value="post">Post</option>
+                          <option value="pre">Pre</option>
+                        </select>
                       </label>
                     )
                   })
                 ) : (
                   <div className="mixer-slot mixer-slot--placeholder">None</div>
                 )}
+                <select
+                  className="mixer-slot mixer-slot--placeholder"
+                  value=""
+                  aria-label={`Create send on ${track.name}`}
+                  onClick={(event) => event.stopPropagation()}
+                  onChange={(event) => {
+                    event.stopPropagation()
+                    if (event.target.value) {
+                      onCreateSend?.(track.id, event.target.value)
+                    }
+                  }}
+                >
+                  <option value="">Add send...</option>
+                  {(track.availableSendDestinations ?? []).map((destination) => (
+                    <option key={destination.id} value={destination.id}>
+                      {destination.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="mixer-channel__slots track-strip__slots">
+                <div className="mixer-channel__slot-label">Routing</div>
+                <label className="mixer-routing-row">
+                  <span>Out</span>
+                  <select
+                    className="mixer-routing-select"
+                    value={track.outputChannelId}
+                    aria-label={`${track.name} output routing`}
+                    onClick={(event) => event.stopPropagation()}
+                    onChange={(event) => {
+                      event.stopPropagation()
+                      onChannelOutputChange?.(track.id, event.target.value)
+                    }}
+                  >
+                    {(track.outputDestinations ?? []).map((destination) => (
+                      <option
+                        key={destination.id}
+                        value={destination.id}
+                        disabled={destination.disabled}
+                      >
+                        {destination.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="mixer-routing-indicator">
+                  {
+                    (track.outputDestinations ?? []).find(
+                      (destination) => destination.id === track.outputChannelId
+                    )?.name
+                  }
+                </div>
               </div>
 
               <div className="track-strip__control">

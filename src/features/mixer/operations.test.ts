@@ -9,15 +9,19 @@ import {
 } from './types'
 import {
   addMixerBusChannel,
+  addMixerSendToChannel,
   createMixerStateFromTracks,
+  getMixerOutputDestinations,
   reconcileMixerStateWithTracks,
   removeInsertEffect,
   setChannelPan,
+  setChannelOutput,
   setChannelVolume,
   setInsertEffect,
   setInsertParams,
   setMasterVolume,
   setSendLevel,
+  setSendMode,
   toggleChannelArm,
   toggleChannelMute,
   toggleChannelSolo,
@@ -292,6 +296,45 @@ describe('mixer operations', () => {
     expect(state.trackChannels[0].sends[0].level).toBe(0)
 
     expect(setSendLevel(state, 'track-1', 'send-1', -1).trackChannels[0].sends[0].level).toBe(0)
+  })
+
+  it('sets send mode and creates missing sends from the mixer', () => {
+    const state = {
+      ...createState(),
+      trackChannels: [
+        {
+          ...createState().trackChannels[0],
+          sends: [],
+        },
+      ],
+    }
+
+    const withSend = addMixerSendToChannel(state, 'track-1', 'aux-reverb')
+    const withPreMode = setSendMode(withSend, 'track-1', 'track-1-send-aux-reverb', 'pre')
+
+    expect(withSend.trackChannels[0].sends).toHaveLength(1)
+    expect(withSend.trackChannels[0].sends[0]).toMatchObject({
+      destinationChannelId: 'aux-reverb',
+      mode: 'post',
+    })
+    expect(withPreMode.trackChannels[0].sends[0].mode).toBe('pre')
+    expect(withSend.trackChannels[0].sends[0].mode).toBe('post')
+  })
+
+  it('updates output routing and disables feedback loop destinations', () => {
+    const state = addMixerBusChannel(createState())
+    const routedTrack = setChannelOutput(state, 'track-1', 'aux-reverb')
+    const routedBus = setChannelOutput(routedTrack, 'aux-reverb', 'aux-bus-1')
+    const rejectedLoop = setChannelOutput(routedBus, 'aux-bus-1', 'aux-reverb')
+
+    expect(routedTrack.trackChannels[0].outputChannelId).toBe('aux-reverb')
+    expect(routedBus.auxBusChannels.find((bus) => bus.id === 'aux-reverb')?.outputChannelId).toBe(
+      'aux-bus-1'
+    )
+    expect(rejectedLoop).toBe(routedBus)
+    expect(getMixerOutputDestinations(routedBus, 'aux-bus-1')).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: 'aux-reverb', disabled: true })])
+    )
   })
 
   it('toggles insert enabled for track and master channels', () => {

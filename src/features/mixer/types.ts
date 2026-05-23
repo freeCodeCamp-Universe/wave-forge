@@ -3,6 +3,7 @@ import type { EffectType } from '../audio/effects/types'
 export type MixerChannelId = string
 export type MixerSendId = string
 export type MixerInsertSlotId = string
+export type MixerSendMode = 'pre' | 'post'
 export const MIXER_INSERT_SLOT_COUNT = 3
 
 export interface MixerSend {
@@ -10,6 +11,7 @@ export interface MixerSend {
   destinationChannelId: MixerChannelId
   level: number
   muted: boolean
+  mode: MixerSendMode
 }
 
 export interface MixerInsertSlot {
@@ -38,6 +40,7 @@ export interface MixerTrackChannel {
   muted: boolean
   soloed: boolean
   armed: boolean
+  outputChannelId: MixerChannelId
   inputLevel: number
   outputLevel: number
   sends: MixerSend[]
@@ -47,6 +50,7 @@ export interface MixerTrackChannel {
 export interface MixerAuxBusChannel {
   id: MixerChannelId
   name: string
+  outputChannelId: MixerChannelId
   volumeDb: number
   muted: boolean
   outputLevel: number
@@ -72,12 +76,14 @@ export interface MixerState {
 
 export const createMixerSend = (
   id: MixerSendId,
-  destinationChannelId: MixerChannelId
+  destinationChannelId: MixerChannelId,
+  mode: MixerSendMode = 'post'
 ): MixerSend => ({
   id,
   destinationChannelId,
   level: 0,
   muted: false,
+  mode,
 })
 
 export const createMixerInsertSlot = (
@@ -113,6 +119,7 @@ export const createMixerTrackChannel = (
   muted: false,
   soloed: false,
   armed: false,
+  outputChannelId: 'master',
   inputLevel: 0,
   outputLevel: 0,
   sends: [],
@@ -134,6 +141,7 @@ export const createMixerMasterChannel = (
 export const createMixerAuxBusChannel = (id: MixerChannelId, name: string): MixerAuxBusChannel => ({
   id,
   name,
+  outputChannelId: 'master',
   volumeDb: 0,
   muted: false,
   outputLevel: 0,

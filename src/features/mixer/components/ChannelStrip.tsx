@@ -1,10 +1,14 @@
 import { memo, type ChangeEvent, type CSSProperties, type Dispatch } from 'react'
 import {
+  addMixerSendToChannel,
+  getMixerOutputDestinations,
   removeInsertEffect,
   setChannelPan,
+  setChannelOutput,
   setChannelVolume,
   setInsertEffect,
   setSendLevel,
+  setSendMode,
   toggleChannelArm,
   toggleChannelMute,
   toggleChannelSolo,
@@ -118,7 +122,10 @@ const SendSlots = ({ channel, mixerState, onChangeMixerState }: ChannelStripProp
 
         return (
           <label className="mixer-send" key={send.id}>
-            <span>{destinationLabel}</span>
+            <span>
+              {destinationLabel}
+              <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
+            </span>
             <input
               type="range"
               min="0"
@@ -133,12 +140,43 @@ const SendSlots = ({ channel, mixerState, onChangeMixerState }: ChannelStripProp
               }
               title={`Send level: ${Math.round(send.level * 100)}%`}
             />
+            <select
+              className="mixer-send__mode"
+              value={send.mode ?? 'post'}
+              aria-label={`${channel.name} ${destinationLabel} send mode`}
+              onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+                onChangeMixerState(
+                  setSendMode(mixerState, channel.id, send.id, event.target.value as 'pre' | 'post')
+                )
+              }
+            >
+              <option value="post">Post</option>
+              <option value="pre">Pre</option>
+            </select>
           </label>
         )
       })
     ) : (
       <div className="mixer-slot mixer-slot--placeholder">None</div>
     )}
+    <select
+      className="mixer-slot mixer-slot--placeholder"
+      value=""
+      aria-label={`Create send on ${channel.name}`}
+      onChange={(event: ChangeEvent<HTMLSelectElement>) => {
+        if (!event.target.value) return
+        onChangeMixerState(addMixerSendToChannel(mixerState, channel.id, event.target.value))
+      }}
+    >
+      <option value="">Add send...</option>
+      {mixerState.auxBusChannels
+        .filter((bus) => !channel.sends.some((send) => send.destinationChannelId === bus.id))
+        .map((bus) => (
+          <option key={bus.id} value={bus.id}>
+            {bus.name}
+          </option>
+        ))}
+    </select>
   </div>
 )
 
@@ -163,6 +201,31 @@ export const ChannelStrip = memo(
           mixerState={mixerState}
           onChangeMixerState={onChangeMixerState}
         />
+
+        <label className="mixer-channel__control">
+          <span className="track-strip__label">Output</span>
+          <select
+            className="mixer-routing-select"
+            value={channel.outputChannelId}
+            aria-label={`${channel.name} output routing`}
+            onChange={(event: ChangeEvent<HTMLSelectElement>) =>
+              onChangeMixerState(setChannelOutput(mixerState, channel.id, event.target.value))
+            }
+          >
+            {getMixerOutputDestinations(mixerState, channel.id).map((destination) => (
+              <option key={destination.id} value={destination.id} disabled={destination.disabled}>
+                {destination.name}
+              </option>
+            ))}
+          </select>
+          <span className="mixer-routing-indicator">
+            {
+              getMixerOutputDestinations(mixerState, channel.id).find(
+                (destination) => destination.id === channel.outputChannelId
+              )?.name
+            }
+          </span>
+        </label>
 
         <div className="mixer-channel__fader-section">
           <LevelMeter value={channel.outputLevel} />

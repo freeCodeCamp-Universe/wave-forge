@@ -13,8 +13,10 @@ import { createMixerStateFromTracks } from '../../mixer/operations'
 import {
   setInsertEffect,
   setChannelPan,
+  setChannelOutput,
   setChannelVolume,
   setMasterVolume,
+  setSendMode,
   setSendLevel,
   setInsertParams,
   toggleChannelMute,
@@ -104,26 +106,42 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
 
   it('applies interpolated volume and pan automation to track playback', () => {
     let timeline = createTimeline()
-    timeline = setAutomationPoint(timeline, { type: 'track-volume', trackId: 'track-1' }, {
-      id: 'volume-a',
-      beat: 0,
-      value: 0.25,
-    })
-    timeline = setAutomationPoint(timeline, { type: 'track-volume', trackId: 'track-1' }, {
-      id: 'volume-b',
-      beat: 4,
-      value: 0.75,
-    })
-    timeline = setAutomationPoint(timeline, { type: 'track-pan', trackId: 'track-1' }, {
-      id: 'pan-a',
-      beat: 0,
-      value: -1,
-    })
-    timeline = setAutomationPoint(timeline, { type: 'track-pan', trackId: 'track-1' }, {
-      id: 'pan-b',
-      beat: 4,
-      value: 1,
-    })
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-a',
+        beat: 0,
+        value: 0.25,
+      }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-b',
+        beat: 4,
+        value: 0.75,
+      }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-pan', trackId: 'track-1' },
+      {
+        id: 'pan-a',
+        beat: 0,
+        value: -1,
+      }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-pan', trackId: 'track-1' },
+      {
+        id: 'pan-b',
+        beat: 4,
+        value: 1,
+      }
+    )
 
     const engine = new MultiTrackPlaybackEngine()
     engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
@@ -569,6 +587,53 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.updateMixerState(mixerState)
 
     expect(track?.sendGains.get('track-1-send-aux-reverb')?.gain.value).toBe(0.25)
+
+    engine.dispose()
+  })
+
+  it('updates track output routing in the playback graph', () => {
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setChannelOutput(mixerState, 'track-1', 'aux-reverb')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    const track = engine.getTrackChain('track-1')
+    const auxBus = engine.getAuxBusChain('aux-reverb')
+    expect(track?.output.connect).toHaveBeenLastCalledWith(auxBus?.input)
+
+    mixerState = setChannelOutput(mixerState, 'track-1', 'master')
+    engine.updateMixerState(mixerState)
+
+    expect(track?.output.connect).toHaveBeenLastCalledWith(
+      engine.getMasterEffectsChain()?.inputNode
+    )
+
+    engine.dispose()
+  })
+
+  it('connects pre-fader and post-fader sends from the correct source nodes', () => {
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setSendLevel(mixerState, 'track-1', 'track-1-send-aux-reverb', 0.75)
+    mixerState = setSendLevel(mixerState, 'track-1', 'track-1-send-aux-delay', 0.4)
+    mixerState = setSendMode(mixerState, 'track-1', 'track-1-send-aux-reverb', 'pre')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    const track = engine.getTrackChain('track-1')
+    const preSend = track?.sendGains.get('track-1-send-aux-reverb')
+    const postSend = track?.sendGains.get('track-1-send-aux-delay')
+
+    expect(track?.input.connect).toHaveBeenCalledWith(preSend)
+    expect(track?.panner.connect).toHaveBeenCalledWith(postSend)
+
+    mixerState = setSendMode(mixerState, 'track-1', 'track-1-send-aux-reverb', 'post')
+    engine.updateMixerState(mixerState)
+    const movedSend = track?.sendGains.get('track-1-send-aux-reverb')
+    expect(track?.panner.connect).toHaveBeenCalledWith(movedSend)
 
     engine.dispose()
   })

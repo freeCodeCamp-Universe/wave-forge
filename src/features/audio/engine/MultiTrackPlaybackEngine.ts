@@ -19,11 +19,14 @@ import type {
 } from '../../mixer/types'
 
 export interface TrackSignalChain {
+  input: Tone.Gain
   gain: Tone.Gain
   panner: Tone.Panner
+  output: Tone.Gain
   analyser: Tone.Analyser
   effectsChain: EffectsChain
   sendGains: Map<string, Tone.Gain>
+  sendModes: Map<string, MixerSend['mode']>
   track: Track
 }
 
@@ -32,6 +35,7 @@ export interface AuxBusSignalChain {
   gain: Tone.Gain
   analyser: Tone.Analyser
   effectsChain: EffectsChain
+  outputChannelId: string
 }
 
 export interface ScheduleClipsOptions {
@@ -72,8 +76,10 @@ export class MultiTrackPlaybackEngine {
 
     for (const track of tracks) {
       const mixerChannel = this.getMixerChannelForTrack(track.id)
+      const input = new Tone.Gain(1)
       const gain = new Tone.Gain(this.getTrackGainValue(track, mixerChannel))
       const panner = new Tone.Panner(mixerChannel?.pan ?? track.pan)
+      const output = new Tone.Gain(1)
       const analyser = new Tone.Analyser('waveform', 256)
       const effectsChain = new EffectsChain()
 
@@ -83,18 +89,26 @@ export class MultiTrackPlaybackEngine {
       effectsChain.setEqHigh(track.eqHigh)
       this.syncTrackInserts(track.id, effectsChain)
 
+      input.connect(gain)
       gain.connect(effectsChain.inputNode)
       effectsChain.connect(analyser)
       analyser.connect(panner)
-      panner.connect(this.masterEffectsChain.inputNode)
-      const sendGains = this.createTrackSendGains(mixerChannel?.sends ?? [], panner)
+      panner.connect(output)
+      this.connectAudioOutput(output, mixerChannel?.outputChannelId)
+      const { sendGains, sendModes } = this.createTrackSendGains(mixerChannel?.sends ?? [], {
+        pre: input,
+        post: panner,
+      })
 
       this.trackChains.set(track.id, {
+        input,
         gain,
         panner,
+        output,
         analyser,
         effectsChain,
         sendGains,
+        sendModes,
         track,
       })
     }
@@ -149,6 +163,7 @@ export class MultiTrackPlaybackEngine {
       chain.panner.pan.rampTo(mixerChannel?.pan ?? chain.track.pan, 0.05)
       this.syncTrackInserts(trackId, chain.effectsChain)
       this.syncTrackSends(chain, mixerChannel?.sends ?? [])
+      this.connectAudioOutput(chain.output, mixerChannel?.outputChannelId)
     }
   }
 
@@ -536,6 +551,10 @@ export class MultiTrackPlaybackEngine {
       const chain = this.auxBusChains.get(auxBus.id) ?? this.createAuxBusChain(auxBus)
       chain.gain.gain.rampTo(this.getAuxBusGainValue(auxBus), 0.05)
       this.syncInsertSlots(`aux:${auxBus.id}`, chain.effectsChain, auxBus.inserts)
+      if (chain.outputChannelId !== auxBus.outputChannelId) {
+        this.connectAudioOutput(chain.analyser, auxBus.outputChannelId)
+        chain.outputChannelId = auxBus.outputChannelId
+      }
     }
 
     for (const [auxBusId, chain] of this.auxBusChains) {
@@ -554,30 +573,30 @@ export class MultiTrackPlaybackEngine {
     input.connect(effectsChain.inputNode)
     effectsChain.connect(gain)
     gain.connect(analyser)
-    if (this.masterEffectsChain) {
-      analyser.connect(this.masterEffectsChain.inputNode)
-    }
+    this.connectAudioOutput(analyser, auxBus.outputChannelId)
 
-    const chain = { input, gain, analyser, effectsChain }
+    const chain = { input, gain, analyser, effectsChain, outputChannelId: auxBus.outputChannelId }
     this.auxBusChains.set(auxBus.id, chain)
     return chain
   }
 
   private createTrackSendGains(
     sends: MixerSend[],
-    source: Tone.ToneAudioNode
-  ): Map<string, Tone.Gain> {
+    sources: { pre: Tone.ToneAudioNode; post: Tone.ToneAudioNode }
+  ): { sendGains: Map<string, Tone.Gain>; sendModes: Map<string, MixerSend['mode']> } {
     const sendGains = new Map<string, Tone.Gain>()
+    const sendModes = new Map<string, MixerSend['mode']>()
     for (const send of sends) {
       const destination = this.auxBusChains.get(send.destinationChannelId)
       if (!destination) continue
       const sendGain = new Tone.Gain(send.muted ? 0 : send.level)
-      source.connect(sendGain)
+      sources[send.mode ?? 'post'].connect(sendGain)
       sendGain.connect(destination.input)
       sendGains.set(send.id, sendGain)
+      sendModes.set(send.id, send.mode ?? 'post')
     }
 
-    return sendGains
+    return { sendGains, sendModes }
   }
 
   private syncTrackSends(chain: TrackSignalChain, sends: MixerSend[]): void {
@@ -589,11 +608,23 @@ export class MultiTrackPlaybackEngine {
 
       activeSendIds.add(send.id)
       let sendGain = chain.sendGains.get(send.id)
+      const mode = send.mode ?? 'post'
+      const existingMode = chain.sendModes.get(send.id)
+      if (sendGain && existingMode !== mode) {
+        sendGain.disconnect()
+        sendGain.dispose()
+        chain.sendGains.delete(send.id)
+        chain.sendModes.delete(send.id)
+        sendGain = undefined
+      }
+
       if (!sendGain) {
         sendGain = new Tone.Gain(0)
-        chain.panner.connect(sendGain)
+        const source = mode === 'pre' ? chain.input : chain.panner
+        source.connect(sendGain)
         sendGain.connect(destination.input)
         chain.sendGains.set(send.id, sendGain)
+        chain.sendModes.set(send.id, mode)
       }
       sendGain.gain.rampTo(send.muted ? 0 : send.level, 0.05)
     }
@@ -603,7 +634,25 @@ export class MultiTrackPlaybackEngine {
       sendGain.disconnect()
       sendGain.dispose()
       chain.sendGains.delete(sendId)
+      chain.sendModes.delete(sendId)
     }
+  }
+
+  private connectAudioOutput(source: Tone.ToneAudioNode, outputChannelId?: string): void {
+    source.disconnect()
+    const destination = this.getOutputDestination(outputChannelId)
+    if (destination) {
+      source.connect(destination)
+    }
+  }
+
+  private getOutputDestination(outputChannelId?: string): Tone.ToneAudioNode | null {
+    if (outputChannelId && outputChannelId !== this.mixerState?.masterChannel.id) {
+      const auxDestination = this.auxBusChains.get(outputChannelId)
+      if (auxDestination) return auxDestination.input
+    }
+
+    return this.masterEffectsChain?.inputNode ?? null
   }
 
   private async getOrCreateMidiInstrument(
@@ -622,7 +671,7 @@ export class MultiTrackPlaybackEngine {
 
     const output = audioContext.createGain()
     output.gain.value = chain.track.instrument?.volume ?? 0.8
-    const destination = chain.gain.input as unknown as AudioNode | undefined
+    const destination = chain.input.input as unknown as AudioNode | undefined
     if (destination?.connect) {
       output.connect(destination)
     } else {
@@ -752,13 +801,17 @@ export class MultiTrackPlaybackEngine {
         sendGain.disconnect()
         sendGain.dispose()
       }
+      chain.input.disconnect()
       chain.gain.disconnect()
       chain.analyser.disconnect()
       chain.panner.disconnect()
+      chain.output.disconnect()
       chain.effectsChain.disconnect()
+      chain.input.dispose()
       chain.gain.dispose()
       chain.analyser.dispose()
       chain.panner.dispose()
+      chain.output.dispose()
       chain.effectsChain.dispose()
     }
     this.trackChains.clear()
