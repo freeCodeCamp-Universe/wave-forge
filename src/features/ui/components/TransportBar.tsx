@@ -1,4 +1,4 @@
-import { Circle, Pause, Play, Repeat, Rewind, Square, Volume2 } from 'lucide-react'
+import { Circle, Metronome, Pause, Play, Repeat, Rewind, Square } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { CountInMode } from '../../audio/metronome'
 import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
@@ -195,7 +195,7 @@ export const TransportBar = ({
         aria-pressed={metronomeEnabled}
         onClick={onMetronomeToggle}
       >
-        <Volume2 size={14} strokeWidth={2.25} aria-hidden="true" />
+        <Metronome size={14} strokeWidth={2.25} aria-hidden="true" />
       </button>
       <button
         className={`btn btn-icon transport-btn${loopEnabled ? ' active' : ''}`}
