@@ -186,6 +186,11 @@ describe('useTransport', () => {
     })
 
     expect(scheduleSpy).toHaveBeenCalledTimes(2)
+    expect(scheduleSpy).toHaveBeenLastCalledWith(
+      timeline,
+      undefined,
+      expect.objectContaining({ playheadSeconds: 0 })
+    )
   })
 
   it('schedules metronome clicks during playback when enabled', async () => {

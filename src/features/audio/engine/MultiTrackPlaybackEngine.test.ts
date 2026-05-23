@@ -347,6 +347,41 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
+  it('can schedule MIDI clips from an explicit playhead during loop rescheduling', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'loop-start',
+          pitch: 60,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 0.8,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [{ ...createTrack('track-1', 'Track 1'), clips: [midiClip] }],
+    }
+    const transport = Tone.getTransport() as unknown as { seconds: number }
+    transport.seconds = 2
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline, undefined, { playheadSeconds: 0 })
+
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(1)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+
+    engine.dispose()
+  })
+
   it('does nothing for MIDI clips without notes', async () => {
     const midiClip = createMidiClip(
       'midi-clip',

@@ -34,6 +34,10 @@ export interface AuxBusSignalChain {
   effectsChain: EffectsChain
 }
 
+export interface ScheduleClipsOptions {
+  playheadSeconds?: number
+}
+
 export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
@@ -211,7 +215,11 @@ export class MultiTrackPlaybackEngine {
     return this.auxBusChains.get(auxBusId)
   }
 
-  async scheduleClips(timeline: TimelineState, mixerState?: MixerState): Promise<void> {
+  async scheduleClips(
+    timeline: TimelineState,
+    mixerState?: MixerState,
+    options: ScheduleClipsOptions = {}
+  ): Promise<void> {
     this.disposePlayers()
     this.disposeMidiPlayback()
     if (mixerState) {
@@ -270,7 +278,7 @@ export class MultiTrackPlaybackEngine {
             continue
           }
 
-          const transportSeconds = Tone.getTransport().seconds
+          const transportSeconds = options.playheadSeconds ?? Tone.getTransport().seconds
           const playheadPosition = getPlayheadPosition(
             transportSeconds,
             timeline.bpm,
@@ -735,7 +743,6 @@ export class MultiTrackPlaybackEngine {
       player.dispose()
     }
     this.players.clear()
-    Tone.getTransport().cancel(0)
   }
 
   private disposeTrackChains(): void {

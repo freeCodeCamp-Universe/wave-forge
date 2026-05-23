@@ -56,6 +56,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const [bpm, setBpmState] = useState(initialBpm)
   const [isInitialized, setIsInitialized] = useState(false)
   const isLoopWrappingRef = useRef(false)
+  const isPlayingRef = useRef(false)
   const currentTimeRef = useRef(0)
   const lastPlayheadUiUpdateRef = useRef(0)
   const projectEndSeconds = useMemo(() => getTimelineEndSeconds(timeline), [timeline])
@@ -130,6 +131,10 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   }, [setPlayheadTime])
 
   useEffect(() => {
+    isPlayingRef.current = isPlaying
+  }, [isPlaying])
+
+  useEffect(() => {
     if (!isPlaying) return
 
     let animationId: number
@@ -141,12 +146,25 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       if (playbackLoopRegion && nextTime >= playbackLoopRegion.endSeconds) {
         if (!isLoopWrappingRef.current) {
           isLoopWrappingRef.current = true
-          Tone.getTransport().seconds = playbackLoopRegion.startSeconds
+          const transport = Tone.getTransport()
+          transport.pause()
+          transport.seconds = playbackLoopRegion.startSeconds
           setPlayheadTime(playbackLoopRegion.startSeconds, { force: true })
-          void engineRef.current?.scheduleClips(timeline, mixerState).finally(() => {
-            isLoopWrappingRef.current = false
-            animationId = requestAnimationFrame(updatePlayhead)
-          })
+          engineRef.current?.applyAutomation(
+            timeline,
+            (playbackLoopRegion.startSeconds * timeline.bpm) / 60
+          )
+          void engineRef.current
+            ?.scheduleClips(timeline, mixerState, {
+              playheadSeconds: playbackLoopRegion.startSeconds,
+            })
+            .finally(() => {
+              if (isPlayingRef.current) {
+                Tone.getTransport().start()
+              }
+              isLoopWrappingRef.current = false
+              animationId = requestAnimationFrame(updatePlayhead)
+            })
           return
         }
       }
@@ -204,7 +222,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
 
-    await engine.scheduleClips(timeline, mixerState)
+    await engine.scheduleClips(timeline, mixerState, { playheadSeconds: startSeconds })
     metronomeRef.current?.clearTransportClicks()
     if (metronomeEnabled) {
       if (!metronomeRef.current) {
