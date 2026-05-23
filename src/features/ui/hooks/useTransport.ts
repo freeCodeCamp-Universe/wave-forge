@@ -14,7 +14,6 @@ import type { MixerState } from '../../mixer/types'
 
 const PLAYHEAD_UI_UPDATE_INTERVAL_SECONDS = 1 / 30
 
-/* eslint-disable no-unused-vars */
 interface UseTransportReturn {
   isPlaying: boolean
   currentTime: number
@@ -37,7 +36,6 @@ interface UseTransportReturn {
   updateMixerState: (mixerState: MixerState) => void
   getTrackChain: (trackId: string) => TrackSignalChain | undefined
 }
-/* eslint-enable no-unused-vars */
 
 interface UseTransportOptions {
   timeline: TimelineState
@@ -83,7 +81,6 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     setBpmState(timeline.bpm)
     setIsInitialized(true)
 
-    // eslint-disable-next-line no-console
     console.log('[useTransport] initialized', {
       trackCount: timeline.tracks.length,
     })
@@ -216,7 +213,6 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     setPlayheadTime(startSeconds, { force: true })
     engine.applyAutomation(timeline, (startSeconds * timeline.bpm) / 60)
 
-    // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
@@ -242,7 +238,6 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     engine.play()
     setIsPlaying(true)
 
-    // eslint-disable-next-line no-console
     console.log('[useTransport] playback started', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),

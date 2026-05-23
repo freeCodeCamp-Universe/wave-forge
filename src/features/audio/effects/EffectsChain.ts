@@ -150,19 +150,16 @@ export class EffectsChain {
   }
 
   setEqLow(value: number): void {
-    // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqLow', { value })
     this.eqLow.gain.value = value
   }
 
   setEqMid(value: number): void {
-    // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqMid', { value })
     this.eqMid.gain.value = value
   }
 
   setEqHigh(value: number): void {
-    // eslint-disable-next-line no-console
     console.log('[EffectsChain] setEqHigh', { value })
     this.eqHigh.gain.value = value
   }

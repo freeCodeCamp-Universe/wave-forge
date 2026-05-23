@@ -28,16 +28,29 @@ export default [
     },
     rules: {
       ...js.configs.recommended.rules,
-      'react-refresh/only-export-components': [
-        'warn',
-        { allowConstantExport: true },
-      ],
+      'no-undef': 'off',
+      'no-unused-vars': 'off',
+      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
       'react-hooks/rules-of-hooks': 'error',
       'react-hooks/exhaustive-deps': 'warn',
       '@typescript-eslint/no-unused-vars': [
-        'warn',
-        { argsIgnorePattern: '^_' },
+        'error',
+        {
+          argsIgnorePattern: '^_',
+          caughtErrorsIgnorePattern: '^_',
+          varsIgnorePattern: '^_',
+        },
       ],
+    },
+  },
+  {
+    files: [
+      'src/features/timeline/components/Timeline.tsx',
+      'src/features/timeline/components/TimelineCanvas.tsx',
+      'src/features/ui/components/PianoRoll.tsx',
+    ],
+    rules: {
+      'react-refresh/only-export-components': 'off',
     },
   },
 ]

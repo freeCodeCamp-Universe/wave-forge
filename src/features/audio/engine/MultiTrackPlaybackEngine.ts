@@ -246,7 +246,6 @@ export class MultiTrackPlaybackEngine {
     let scheduledCount = 0
     const loadPromises: Promise<void>[] = []
 
-    // eslint-disable-next-line no-console
     console.log('[MultiTrackPlaybackEngine] scheduleClips called', {
       trackCount: timeline.tracks.length,
       hasSolo,
@@ -258,14 +257,12 @@ export class MultiTrackPlaybackEngine {
     for (const track of timeline.tracks) {
       const chain = this.trackChains.get(track.id)
       if (!chain) {
-        // eslint-disable-next-line no-console
         console.log('[MultiTrackPlaybackEngine] no chain for track', track.id)
         continue
       }
 
       const shouldPlay = this.shouldPlayTrack(track, hasSolo)
       if (!shouldPlay) {
-        // eslint-disable-next-line no-console
         console.log('[MultiTrackPlaybackEngine] skipping track', {
           trackId: track.id,
           name: track.name,
@@ -275,7 +272,6 @@ export class MultiTrackPlaybackEngine {
         continue
       }
 
-      // eslint-disable-next-line no-console
       console.log('[MultiTrackPlaybackEngine] processing track', {
         trackId: track.id,
         name: track.name,
@@ -324,7 +320,6 @@ export class MultiTrackPlaybackEngine {
         }
 
         if (!clip.audioBufferId) {
-          // eslint-disable-next-line no-console
           console.log('[MultiTrackPlaybackEngine] clip has no audioBufferId', clip.id)
           continue
         }
@@ -334,7 +329,6 @@ export class MultiTrackPlaybackEngine {
         const startTime = beatsToSeconds(startBeat, timeline.bpm)
         const duration = beatsToSeconds(durationBeats, timeline.bpm)
 
-        // eslint-disable-next-line no-console
         console.log('[MultiTrackPlaybackEngine] creating player for clip', {
           clipId: clip.id,
           startTime,
@@ -347,7 +341,6 @@ export class MultiTrackPlaybackEngine {
           player
             .load(clip.audioBufferId!)
             .then(() => {
-              // eslint-disable-next-line no-console
               console.log('[MultiTrackPlaybackEngine] clip loaded', {
                 clipId: clip.id,
                 trackId: track.id,
@@ -376,7 +369,6 @@ export class MultiTrackPlaybackEngine {
     // Wait for all audio to load before returning
     await Promise.all(loadPromises)
 
-    // eslint-disable-next-line no-console
     console.log('[MultiTrackPlaybackEngine] clips scheduled', {
       count: scheduledCount,
       transportState: Tone.getTransport().state,
@@ -390,7 +382,6 @@ export class MultiTrackPlaybackEngine {
     Tone.getTransport().start()
     this.isPlaying = true
 
-    // eslint-disable-next-line no-console
     console.log('[MultiTrackPlaybackEngine] playback started', {
       transportState: Tone.getTransport().state,
     })
@@ -403,7 +394,6 @@ export class MultiTrackPlaybackEngine {
     this.disposeMidiPlayback()
     this.isPlaying = false
 
-    // eslint-disable-next-line no-console
     console.log('[MultiTrackPlaybackEngine] playback stopped')
   }
 

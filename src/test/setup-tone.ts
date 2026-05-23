@@ -8,7 +8,7 @@ const mockTransport = {
   start: vi.fn(),
   pause: vi.fn(),
   stop: vi.fn(),
-  // eslint-disable-next-line no-unused-vars
+
   scheduleOnce: vi.fn((callback: (time: number) => void) => {
     callback(0)
     return 1

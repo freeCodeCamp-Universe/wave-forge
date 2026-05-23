@@ -193,7 +193,7 @@ export const useLiveMidiMonitoring = ({
         synthRef.current = null
       }
     }
-  }, [armedMidiTrackSignature, isInitialized, selectedInput, synthFactory])
+  }, [armedMidiTrack, armedMidiTrackSignature, isInitialized, selectedInput, synthFactory])
 
   return { activeMidiNotes }
 }

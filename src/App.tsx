@@ -1761,7 +1761,6 @@ function App() {
 
     setPlaybackMessage(null)
 
-    // eslint-disable-next-line no-console
     console.log('[App] playback start requested', {
       trackCount: timeline.tracks.length,
       totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
@@ -1829,7 +1828,7 @@ function App() {
     (beat: number) => {
       const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
       const seconds = (safeBeat / timeline.bpm) * 60
-      // eslint-disable-next-line no-console
+
       console.log('[App] seeking to beat', { beat: safeBeat, seconds })
       setTimeline((prev) => ({
         ...prev,
@@ -2842,14 +2841,7 @@ function App() {
     }))
     setSelectedTrackId(fallbackTrackId)
     selectClip(null)
-  }, [
-    markProjectDirty,
-    recordUndoSnapshot,
-    selectClip,
-    selectedTrackId,
-    timeline.tracks,
-    timeline.tracks.length,
-  ])
+  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
   const confirmDeleteTrack = useCallback(() => {
     if (!pendingDeleteTrackId || timeline.tracks.length <= 1) {
@@ -2867,13 +2859,7 @@ function App() {
     setSelectedTrackId((current) => (current === pendingDeleteTrackId ? fallbackTrackId : current))
     selectClip(null)
     setPendingDeleteTrackId(null)
-  }, [
-    markProjectDirty,
-    pendingDeleteTrackId,
-    recordUndoSnapshot,
-    selectClip,
-    timeline.tracks.length,
-  ])
+  }, [markProjectDirty, pendingDeleteTrackId, recordUndoSnapshot, selectClip, timeline.tracks])
 
   const cancelDeleteTrack = useCallback(() => {
     setPendingDeleteTrackId(null)
@@ -3084,7 +3070,6 @@ function App() {
 
   const handleEqLowChange = useCallback(
     (trackId: string, value: number) => {
-      // eslint-disable-next-line no-console
       console.log('[App] EQ Low changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()
@@ -3106,7 +3091,6 @@ function App() {
 
   const handleEqMidChange = useCallback(
     (trackId: string, value: number) => {
-      // eslint-disable-next-line no-console
       console.log('[App] EQ Mid changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()
@@ -3128,7 +3112,6 @@ function App() {
 
   const handleEqHighChange = useCallback(
     (trackId: string, value: number) => {
-      // eslint-disable-next-line no-console
       console.log('[App] EQ High changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()

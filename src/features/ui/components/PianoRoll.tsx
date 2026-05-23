@@ -645,7 +645,10 @@ const PianoRoll = ({
   const [paintedVelocityNoteIds, setPaintedVelocityNoteIds] = useState<string[]>([])
   const [marqueeState, setMarqueeState] = useState<MarqueeState | null>(null)
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
-  const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
+  const notes = useMemo(
+    () => (selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []),
+    [selectedClip]
+  )
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
   const marqueeStateRef = useRef<MarqueeState | null>(null)
@@ -755,36 +758,39 @@ const PianoRoll = ({
     setSelectedNoteId(uniqueNoteIds[uniqueNoteIds.length - 1] ?? null)
   }, [])
 
-  const getGridPosition = (e: React.MouseEvent): { pitch: number; beat: number } | null => {
-    const container = containerRef.current
-    if (!container) return null
+  const getGridPosition = useCallback(
+    (e: React.MouseEvent): { pitch: number; beat: number } | null => {
+      const container = containerRef.current
+      if (!container) return null
 
-    const rect = container.getBoundingClientRect()
-    const x = e.clientX - rect.left
-    const y = e.clientY - rect.top + container.scrollTop
+      const rect = container.getBoundingClientRect()
+      const x = e.clientX - rect.left
+      const y = e.clientY - rect.top + container.scrollTop
 
-    if (x < PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH) {
-      return null
-    }
+      if (x < PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH) {
+        return null
+      }
 
-    const beat = quantizeBeat(
-      xToPianoRollBeat({
-        x,
-        gridLeft: PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
-        scrollLeft: container.scrollLeft,
-        beatWidth: BEAT_WIDTH,
-      }),
-      snapIncrement
-    )
-    const pitchIndex = Math.floor(y / PITCH_HEIGHT)
-    const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
+      const beat = quantizeBeat(
+        xToPianoRollBeat({
+          x,
+          gridLeft: PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+          scrollLeft: container.scrollLeft,
+          beatWidth: BEAT_WIDTH,
+        }),
+        snapIncrement
+      )
+      const pitchIndex = Math.floor(y / PITCH_HEIGHT)
+      const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
 
-    if (beat < 0 || beat >= TOTAL_BEATS || pitchIndex < 0 || pitchIndex >= PITCH_COUNT) {
-      return null
-    }
+      if (beat < 0 || beat >= TOTAL_BEATS || pitchIndex < 0 || pitchIndex >= PITCH_COUNT) {
+        return null
+      }
 
-    return { pitch, beat }
-  }
+      return { pitch, beat }
+    },
+    [snapIncrement]
+  )
 
   const getGridPoint = useCallback((event: React.MouseEvent): { x: number; y: number } | null => {
     const container = containerRef.current
@@ -827,15 +833,6 @@ const PianoRoll = ({
         .map((note) => note.id)
     },
     [getNormalizedMarqueeRect]
-  )
-
-  const updateNote = useCallback(
-    (noteId: string, patch: Partial<MidiNote>) => {
-      updateNotes(
-        notesRef.current.map((note) => (note.id === noteId ? { ...note, ...patch } : note))
-      )
-    },
-    [updateNotes]
   )
 
   const updateSelectedNotes = useCallback(
@@ -1137,6 +1134,7 @@ const PianoRoll = ({
     },
     [
       clipDurationBeats,
+      getGridPosition,
       getGridPoint,
       isScaleSnapEnabled,
       onBeginMidiEdit,
@@ -1393,10 +1391,8 @@ const PianoRoll = ({
       clipDurationBeats,
       getGridPoint,
       getVelocityPaintPoint,
-      getNormalizedMarqueeRect,
       onBeginMidiEdit,
       snapIncrement,
-      updateNote,
       updateNotes,
       updateVelocityTooltip,
     ]

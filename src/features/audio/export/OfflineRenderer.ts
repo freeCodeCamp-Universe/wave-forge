@@ -1,6 +1,10 @@
 import type { TimelineState } from '../../timeline/types'
 import { createTimePosition } from '../../timeline/types'
-import { findAutomationLane, interpolateAutomationValue, sortAutomationPoints } from '../../timeline/automation'
+import {
+  findAutomationLane,
+  interpolateAutomationValue,
+  sortAutomationPoints,
+} from '../../timeline/automation'
 import { midiClipToScheduledNotes } from '../scheduler'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
@@ -8,9 +12,7 @@ import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './
 import { audioBufferLoader } from './AudioBufferLoader'
 import { encodeWAV } from './wav-encoder'
 
-/* eslint-disable no-unused-vars */
 type ProgressCallback = (progress: RenderProgress) => void
-/* eslint-enable no-unused-vars */
 
 export class OfflineRenderer {
   private onProgress: ProgressCallback | null = null
@@ -168,7 +170,7 @@ export class OfflineRenderer {
 
     const synth =
       instrument?.kind === 'sampler' && instrument.sampleBufferId
-          ? new SamplerInstrument({
+        ? new SamplerInstrument({
             context,
             output: trackGain,
             sampleBuffer: trackBuffers.get(instrument.sampleBufferId),

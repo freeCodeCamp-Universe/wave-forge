@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
 export interface StartupProjectModalProps {
-  // eslint-disable-next-line no-unused-vars
   onCreateProject: (name: string) => void
   onOpenProjectFile?: () => void
 }
@@ -96,18 +95,11 @@ export function StartupProjectModal({
           </p>
         )}
         <div className="app-startup-modal__actions">
-          <button
-            type="submit"
-            className="app-confirm-modal__btn app-startup-modal__create-btn"
-          >
+          <button type="submit" className="app-confirm-modal__btn app-startup-modal__create-btn">
             Create Project
           </button>
           {onOpenProjectFile && (
-            <button
-              type="button"
-              className="app-confirm-modal__btn"
-              onClick={onOpenProjectFile}
-            >
+            <button type="button" className="app-confirm-modal__btn" onClick={onOpenProjectFile}>
               Open Project File
             </button>
           )}

@@ -49,7 +49,7 @@ export class AudioEngine {
     }).toDestination()
 
     Tone.getTransport().bpm.value = this.bpm
-    // eslint-disable-next-line no-console
+
     console.log('[AudioEngine] initialized', {
       bpm: this.bpm,
       audioContextState: this.getAudioContextState(),
@@ -66,7 +66,6 @@ export class AudioEngine {
 
     await AudioEngine.audioStartPromise
 
-    // eslint-disable-next-line no-console
     console.log('[AudioEngine] audio context started', {
       source,
       audioContextState: this.getAudioContextState(),
@@ -99,13 +98,13 @@ export class AudioEngine {
     if (!this.isInitialized) {
       throw new Error('AudioEngine must be initialized before playback')
     }
-    // eslint-disable-next-line no-console
+
     console.log('[AudioEngine] transport start requested', {
       transportState: Tone.getTransport().state,
       audioContextState: this.getAudioContextState(),
     })
     Tone.getTransport().start()
-    // eslint-disable-next-line no-console
+
     console.log('[AudioEngine] transport started', {
       transportState: Tone.getTransport().state,
       audioContextState: this.getAudioContextState(),
@@ -114,7 +113,7 @@ export class AudioEngine {
 
   pause(): void {
     Tone.getTransport().pause()
-    // eslint-disable-next-line no-console
+
     console.log('[AudioEngine] transport paused', {
       transportState: Tone.getTransport().state,
     })
@@ -124,7 +123,7 @@ export class AudioEngine {
     this.cancelScheduledEvents()
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
-    // eslint-disable-next-line no-console
+
     console.log('[AudioEngine] transport stopped', {
       transportState: Tone.getTransport().state,
       position: Tone.getTransport().position,
@@ -154,7 +153,6 @@ export class AudioEngine {
     } else if (event.type === 'control') {
       const controlPayload = event.payload as ControlEvent
       Tone.Draw.schedule(() => {
-        // eslint-disable-next-line no-console
         console.log(`Control: ${controlPayload.parameter} = ${controlPayload.value}`)
       }, `+${event.time}`)
     }
@@ -173,7 +171,7 @@ export class AudioEngine {
 
     transport.scheduleOnce?.((time: number) => {
       this.synth?.triggerAttackRelease('C4', '8n', time)
-      // eslint-disable-next-line no-console
+
       console.log('[AudioEngine] test tone triggered', { time })
     }, 0)
   }
@@ -198,7 +196,6 @@ export class AudioEngine {
       maybeLoadable.sync().start(clip.startTime, 0, clip.duration)
       this.players.set(clip.id, player)
 
-      // eslint-disable-next-line no-console
       console.log('[AudioEngine] prepared recorded clip', {
         clipId: clip.id,
         startTime: clip.startTime,

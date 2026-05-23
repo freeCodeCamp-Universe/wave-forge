@@ -156,7 +156,8 @@ export const getTrackTop = (
   timeline.tracks
     .slice(0, Math.max(0, trackIndex))
     .reduce(
-      (top, track) => top + getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack),
+      (top, track) =>
+        top + getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack),
       HEADER_HEIGHT
     )
 
@@ -374,7 +375,12 @@ export const hitTestClip = (
   }
 
   const track = timeline.tracks[trackIndex]
-  const trackTop = getTrackTop(timeline, trackIndex, automationVisible, automationLaneTargetsByTrack)
+  const trackTop = getTrackTop(
+    timeline,
+    trackIndex,
+    automationVisible,
+    automationLaneTargetsByTrack
+  )
   const xInTimeline = x - TRACK_HEADER_WIDTH
 
   if (xInTimeline < 0) {
@@ -1402,7 +1408,12 @@ const drawTrackHeaders = (
 
   tracks.forEach((track, index) => {
     const y = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
-    const rowHeight = getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack)
+    const rowHeight = getTrackRowHeight(
+      timeline,
+      track,
+      automationVisible,
+      automationLaneTargetsByTrack
+    )
     const isSelected = track.id === selectedTrackId
 
     if (isSelected) {
@@ -1450,7 +1461,12 @@ const drawTracks = (
 
   tracks.forEach((track, index) => {
     const trackTop = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
-    const rowHeight = getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack)
+    const rowHeight = getTrackRowHeight(
+      timeline,
+      track,
+      automationVisible,
+      automationLaneTargetsByTrack
+    )
     const y = trackTop + rowHeight
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
 
@@ -1828,27 +1844,30 @@ export const TimelineCanvas = ({
     onAutomationChangeRef.current?.(nextTimeline)
   }, [])
 
-  const updateDraggedAutomationPoint = useCallback((x: number, y: number) => {
-    const drag = automationDragRef.current
-    if (!drag) return
+  const updateDraggedAutomationPoint = useCallback(
+    (x: number, y: number) => {
+      const drag = automationDragRef.current
+      if (!drag) return
 
-    const laneRect = getAutomationLaneRects(
-      timelineRef.current,
-      automationVisibleRef.current,
-      automationLaneTargetsByTrackRef.current
-    ).find((rect) => rect.laneId === drag.laneId)
-    if (!laneRect) return
+      const laneRect = getAutomationLaneRects(
+        timelineRef.current,
+        automationVisibleRef.current,
+        automationLaneTargetsByTrackRef.current
+      ).find((rect) => rect.laneId === drag.laneId)
+      if (!laneRect) return
 
-    const beat = onSnapEnabled
-      ? Math.round(Math.max(0, gridXToTime(x, viewportRef.current)) / SNAP_RESOLUTION) *
-        SNAP_RESOLUTION
-      : Math.max(0, gridXToTime(x, viewportRef.current))
-    const value = getAutomationValueFromY(y, laneRect)
+      const beat = onSnapEnabled
+        ? Math.round(Math.max(0, gridXToTime(x, viewportRef.current)) / SNAP_RESOLUTION) *
+          SNAP_RESOLUTION
+        : Math.max(0, gridXToTime(x, viewportRef.current))
+      const value = getAutomationValueFromY(y, laneRect)
 
-    commitAutomationTimeline(
-      updateAutomationPoint(timelineRef.current, drag.target, drag.pointId, beat, value)
-    )
-  }, [commitAutomationTimeline, onSnapEnabled])
+      commitAutomationTimeline(
+        updateAutomationPoint(timelineRef.current, drag.target, drag.pointId, beat, value)
+      )
+    },
+    [commitAutomationTimeline, onSnapEnabled]
+  )
 
   const commitDrag = useCallback(() => {
     const drag = dragRef.current
@@ -2040,8 +2059,9 @@ export const TimelineCanvas = ({
           : setAutomationPoint(timelineRef.current, laneRect.target, {
               id: pointId,
               beat: onSnapEnabled
-                ? Math.round(Math.max(0, gridXToTime(pos.x, viewportRef.current)) / SNAP_RESOLUTION) *
-                  SNAP_RESOLUTION
+                ? Math.round(
+                    Math.max(0, gridXToTime(pos.x, viewportRef.current)) / SNAP_RESOLUTION
+                  ) * SNAP_RESOLUTION
                 : Math.max(0, gridXToTime(pos.x, viewportRef.current)),
               value: getAutomationValueFromY(pos.y, laneRect),
             })
@@ -2174,7 +2194,15 @@ export const TimelineCanvas = ({
         }
       }
     },
-    [commitAutomationTimeline, getAutomationHit, getMousePos, onSeek, onSnapEnabled, selectAutomationPoint, selectClipIds]
+    [
+      commitAutomationTimeline,
+      getAutomationHit,
+      getMousePos,
+      onSeek,
+      onSnapEnabled,
+      selectAutomationPoint,
+      selectClipIds,
+    ]
   )
 
   const handleMouseMove = useCallback(
@@ -2282,7 +2310,7 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getAutomationHit, getMousePos, updateDraggedAutomationPoint]
+    [getAutomationHit, getMousePos, onSeek, updateDraggedAutomationPoint]
   )
 
   const handleMouseUp = useCallback(() => {
@@ -2423,7 +2451,7 @@ export const TimelineCanvas = ({
         cancelAnimationFrame(rafRef.current)
       }
     }
-  }, [])
+  }, [recordingPreviewWaveformsRef])
 
   useEffect(() => {
     const handleGlobalMouseUp = () => handleMouseUp()
