@@ -54,8 +54,10 @@ const getTrackMonitoringSignature = (track: Track | null): string => {
     track.muted,
     track.solo,
     track.volume,
+    track.instrument?.kind ?? 'simple-synth',
     track.instrument?.waveform ?? 'triangle',
     track.instrument?.volume ?? 0.8,
+    track.instrument?.sampleBufferId ?? '',
   ].join(':')
 }
 
@@ -81,6 +83,8 @@ const parseMidiNoteMessage = (data: ArrayLike<number>): MidiNoteMessage | null =
 }
 
 const createSimpleSynthForTrack = (track: Track): LiveMidiSynth | null => {
+  if (track.instrument?.kind === 'sampler') return null
+
   const AudioContextConstructor =
     window.AudioContext ??
     (window as typeof window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext

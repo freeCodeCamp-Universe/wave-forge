@@ -41,6 +41,16 @@ const mockContext = {
       stop: vi.fn(),
       onended: null,
     })),
+    createBufferSource: vi.fn(() => ({
+      buffer: null,
+      playbackRate: { setValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+      start: vi.fn(),
+      stop: vi.fn(),
+      onended: null,
+    })),
+    decodeAudioData: vi.fn().mockResolvedValue({ duration: 1 }),
   },
 }
 

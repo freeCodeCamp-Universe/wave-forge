@@ -58,6 +58,12 @@ const createTimeline = (): TimelineState => {
 describe('MultiTrackPlaybackEngine mixer integration', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        arrayBuffer: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      })
+    )
     const transport = Tone.getTransport() as unknown as {
       seconds: number
       state: string
@@ -165,6 +171,69 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(rawContext.createOscillator.mock.results[0].value.start).toHaveBeenCalledWith(42)
     expect(rawContext.createOscillator.mock.results[0].value.stop).toHaveBeenCalledWith(42.7)
     expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.35)
+
+    engine.dispose()
+  })
+
+  it('schedules MIDI clips through SamplerInstrument when a sample is assigned', async () => {
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'note-1',
+          pitch: 72,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 100,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Track 1', 'midi'),
+          instrument: {
+            kind: 'sampler',
+            waveform: 'triangle',
+            volume: 0.5,
+            rootPitch: 60,
+            sampleBufferId: 'blob:sample-1',
+            sampleAssetId: 'sample-1',
+            sampleName: 'Kick.wav',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(fetch).toHaveBeenCalledWith('blob:sample-1')
+    expect(Tone.getContext().rawContext.decodeAudioData).toHaveBeenCalled()
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+
+    const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+    scheduledCallback(42)
+
+    const rawContext = Tone.getContext().rawContext as unknown as {
+      createBufferSource: ReturnType<typeof vi.fn>
+      createGain: ReturnType<typeof vi.fn>
+    }
+    expect(rawContext.createBufferSource).toHaveBeenCalledTimes(1)
+    expect(
+      rawContext.createBufferSource.mock.results[0].value.playbackRate.setValueAtTime
+    ).toHaveBeenCalledWith(2, 42)
+    expect(rawContext.createBufferSource.mock.results[0].value.start).toHaveBeenCalledWith(42)
+    expect(rawContext.createBufferSource.mock.results[0].value.stop).toHaveBeenCalledWith(42.53)
+    expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.5)
 
     engine.dispose()
   })

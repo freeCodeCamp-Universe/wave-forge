@@ -57,6 +57,28 @@ const createProject = (timeline = createAudioTimeline('asset-1')): Project => ({
   updatedAt: 2,
 })
 
+const createSamplerTimeline = (sampleBufferId = 'blob:sample-1'): TimelineState => ({
+  ...createAudioTimeline(undefined),
+  tracks: [
+    {
+      ...createAudioTimeline(undefined).tracks[0],
+      id: 'track-midi',
+      name: 'Sampler Track',
+      type: 'midi',
+      instrument: {
+        kind: 'sampler',
+        waveform: 'triangle',
+        volume: 0.8,
+        rootPitch: 60,
+        sampleBufferId,
+        sampleAssetId: 'sample-asset-1',
+        sampleName: 'Sample.wav',
+      },
+      clips: [],
+    },
+  ],
+})
+
 const readBlobText = (blob: Blob): Promise<string> =>
   new Promise((resolve, reject) => {
     const reader = new FileReader()
@@ -151,6 +173,37 @@ describe('audio asset persistence helpers', () => {
     expect(clip.audioBufferId).toBeUndefined()
     expect(clip.audioMissing).toBe(true)
   })
+
+  it('restores sampler instrument samples as playable object URLs', async () => {
+    const blob = new Blob(['sample audio'], { type: 'audio/wav' })
+    const createObjectURL = vi.fn(() => 'blob:restored-sample')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+
+    const restored = await restoreProjectAudioAssets(
+      {
+        loadProjectAudioBuffers: vi.fn().mockResolvedValue([
+          {
+            id: 'sample-asset-1',
+            projectId: 'project-1',
+            blob,
+            duration: 0,
+            sampleRate: 0,
+            createdAt: 1,
+          },
+        ]),
+      },
+      createProject(createSamplerTimeline('sample-asset-1'))
+    )
+
+    const instrument = restored.timeline.tracks[0].instrument
+    expect(createObjectURL).toHaveBeenCalledWith(blob)
+    expect(instrument?.sampleBufferId).toBe('blob:restored-sample')
+    expect(instrument?.sampleAssetId).toBe('sample-asset-1')
+    expect(instrument?.sampleMissing).toBe(false)
+  })
 })
 
 describe('useStorage audio assets', () => {
@@ -205,6 +258,58 @@ describe('useStorage audio assets', () => {
                   audioBufferId: 'asset-1',
                 }),
               ],
+            }),
+          ],
+        }),
+      })
+    )
+  })
+
+  it('persists sampler instrument samples with stable sample asset ids', async () => {
+    const blob = new Blob(['sample audio'], { type: 'audio/wav' })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        blob: vi.fn().mockResolvedValue(blob),
+      })
+    )
+    vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    const saveAudioBuffer = vi
+      .spyOn(StorageService.prototype, 'saveAudioBuffer')
+      .mockResolvedValue(undefined)
+    const saveProject = vi
+      .spyOn(StorageService.prototype, 'saveProject')
+      .mockResolvedValue(undefined)
+    const timeline = createSamplerTimeline()
+
+    const { result } = renderHook(() => useStorage())
+
+    await act(async () => {
+      await result.current.saveProject(
+        'project-1',
+        'Sampler Project',
+        timeline,
+        createMixerStateFromTracks(timeline.tracks)
+      )
+    })
+
+    expect(saveAudioBuffer).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: 'sample-asset-1',
+        projectId: 'project-1',
+        blob,
+      })
+    )
+    expect(saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timeline: expect.objectContaining({
+          tracks: [
+            expect.objectContaining({
+              instrument: expect.objectContaining({
+                sampleAssetId: 'sample-asset-1',
+                sampleBufferId: 'sample-asset-1',
+              }),
             }),
           ],
         }),

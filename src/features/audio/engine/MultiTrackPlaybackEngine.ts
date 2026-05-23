@@ -8,7 +8,7 @@ import {
   midiClipToScheduledNotes,
 } from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
-import { SimpleSynth } from '../synth'
+import { SamplerInstrument, SimpleSynth } from '../synth'
 import type {
   MixerAuxBusChannel,
   MixerInsertSlot,
@@ -37,7 +37,7 @@ export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
-  private midiSynths: Map<string, SimpleSynth> = new Map()
+  private midiSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
   private midiEventIds: number[] = []
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
@@ -213,7 +213,7 @@ export class MultiTrackPlaybackEngine {
         }
 
         if (clip.type === 'midi') {
-          const synth = this.getOrCreateMidiSynth(track.id, chain)
+          const synth = await this.getOrCreateMidiInstrument(track.id, chain)
           if (!synth || !clip.notes || clip.notes.length === 0) {
             continue
           }
@@ -546,7 +546,10 @@ export class MultiTrackPlaybackEngine {
     }
   }
 
-  private getOrCreateMidiSynth(trackId: string, chain: TrackSignalChain): SimpleSynth | null {
+  private async getOrCreateMidiInstrument(
+    trackId: string,
+    chain: TrackSignalChain
+  ): Promise<SimpleSynth | SamplerInstrument | null> {
     const existing = this.midiSynths.get(trackId)
     if (existing) return existing
 
@@ -566,13 +569,46 @@ export class MultiTrackPlaybackEngine {
       output.connect(audioContext.destination)
     }
 
-    const synth = new SimpleSynth({
+    if (chain.track.instrument?.kind === 'sampler') {
+      const sampleBuffer = await this.loadSampleBuffer(
+        audioContext,
+        chain.track.instrument.sampleBufferId
+      )
+      if (!sampleBuffer) return null
+
+      const sampler = new SamplerInstrument({
+        context: audioContext,
+        output,
+        sampleBuffer,
+        rootPitch: chain.track.instrument.rootPitch,
+      })
+      this.midiSynths.set(trackId, sampler)
+      return sampler
+    }
+
+    const simpleSynth = new SimpleSynth({
       context: audioContext,
       output,
       waveform: chain.track.instrument?.waveform ?? 'triangle',
     })
-    this.midiSynths.set(trackId, synth)
-    return synth
+    this.midiSynths.set(trackId, simpleSynth)
+    return simpleSynth
+  }
+
+  private async loadSampleBuffer(
+    audioContext: AudioContext,
+    sampleBufferId: string | undefined
+  ): Promise<AudioBuffer | null> {
+    if (!sampleBufferId || typeof audioContext.decodeAudioData !== 'function') return null
+
+    try {
+      const response = await fetch(sampleBufferId)
+      const arrayBuffer = await response.arrayBuffer()
+      return await audioContext.decodeAudioData(arrayBuffer.slice(0))
+    } catch (error) {
+      console.error('[MultiTrackPlaybackEngine] failed to load sampler sample', error)
+      return null
+    }
   }
 
   private releaseMidiVoices(): void {
@@ -591,7 +627,7 @@ export class MultiTrackPlaybackEngine {
   private disposeMidiPlayback(): void {
     this.releaseMidiVoices()
     for (const eventId of this.midiEventIds) {
-      ;(Tone.getTransport() as { clear?: (eventId: number) => void }).clear?.(eventId)
+      ;(Tone.getTransport() as { clear?: (...args: [number]) => void }).clear?.(eventId)
     }
     this.midiEventIds = []
     for (const synth of this.midiSynths.values()) {

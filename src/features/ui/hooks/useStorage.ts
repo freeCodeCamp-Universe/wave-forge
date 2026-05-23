@@ -23,10 +23,29 @@ const getClipAudioAssetId = (
   clip.audioAssetId ??
   (clip.audioBufferId && !isObjectUrl(clip.audioBufferId) ? clip.audioBufferId : null)
 
+const getInstrumentSampleAssetId = (
+  instrument: TimelineState['tracks'][number]['instrument']
+): string | null =>
+  instrument?.sampleAssetId ??
+  (instrument?.sampleBufferId && !isObjectUrl(instrument.sampleBufferId)
+    ? instrument.sampleBufferId
+    : null)
+
 const createPersistentTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
   tracks: timeline.tracks.map((track) => ({
     ...track,
+    instrument:
+      track.instrument?.sampleBufferId && track.instrument.kind === 'sampler'
+        ? {
+            ...track.instrument,
+            sampleAssetId:
+              getInstrumentSampleAssetId(track.instrument) ?? track.instrument.sampleBufferId,
+            sampleBufferId:
+              getInstrumentSampleAssetId(track.instrument) ?? track.instrument.sampleBufferId,
+            sampleMissing: undefined,
+          }
+        : track.instrument,
     clips: track.clips.map((clip) => {
       const audioAssetId = getClipAudioAssetId(clip) ?? clip.id
 
@@ -53,6 +72,27 @@ const persistTimelineAudioAssets = async (
   const savedAssetIds = new Set<string>()
 
   for (const track of timeline.tracks) {
+    if (
+      track.instrument?.kind === 'sampler' &&
+      track.instrument.sampleBufferId &&
+      isObjectUrl(track.instrument.sampleBufferId)
+    ) {
+      const sampleAssetId = getInstrumentSampleAssetId(track.instrument) ?? track.id
+      if (!savedAssetIds.has(sampleAssetId)) {
+        const response = await fetch(track.instrument.sampleBufferId)
+        const blob = await response.blob()
+        await service.saveAudioBuffer({
+          id: sampleAssetId,
+          projectId,
+          blob,
+          duration: 0,
+          sampleRate: 0,
+          createdAt,
+        })
+        savedAssetIds.add(sampleAssetId)
+      }
+    }
+
     for (const clip of track.clips) {
       if ((clip.type ?? 'audio') !== 'audio' || !isObjectUrl(clip.audioBufferId)) continue
 
@@ -87,6 +127,29 @@ export const restoreProjectAudioAssets = async (
       ...project.timeline,
       tracks: project.timeline.tracks.map((track) => ({
         ...track,
+        instrument:
+          track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument)
+            ? (() => {
+                const sampleAssetId = getInstrumentSampleAssetId(track.instrument)!
+                const record = recordsById.get(sampleAssetId)
+
+                if (!record) {
+                  return {
+                    ...track.instrument,
+                    sampleAssetId,
+                    sampleBufferId: undefined,
+                    sampleMissing: true,
+                  }
+                }
+
+                return {
+                  ...track.instrument,
+                  sampleAssetId,
+                  sampleBufferId: URL.createObjectURL(record.blob),
+                  sampleMissing: false,
+                }
+              })()
+            : track.instrument,
         clips: track.clips.map((clip) => {
           if ((clip.type ?? 'audio') !== 'audio') return clip
 
@@ -121,6 +184,15 @@ export const markMissingAudioAssetReferences = (project: Project): Project => ({
     ...project.timeline,
     tracks: project.timeline.tracks.map((track) => ({
       ...track,
+      instrument:
+        track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument)
+          ? {
+              ...track.instrument,
+              sampleAssetId: getInstrumentSampleAssetId(track.instrument) ?? undefined,
+              sampleBufferId: undefined,
+              sampleMissing: true,
+            }
+          : track.instrument,
       clips: track.clips.map((clip) => {
         const audioAssetId = getClipAudioAssetId(clip)
 

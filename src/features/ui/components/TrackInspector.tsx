@@ -24,6 +24,7 @@ type TrackInspectorProps = {
   track: InspectorTrack
   onTrackNameChange?: (name: string) => void
   onInstrumentChange?: (patch: Partial<TrackInstrumentSettings>) => void
+  onImportSample?: () => void
   onEqLowChange?: (value: number) => void
   onEqMidChange?: (value: number) => void
   onEqHighChange?: (value: number) => void
@@ -51,6 +52,7 @@ const TrackInspector = ({
   track,
   onTrackNameChange,
   onInstrumentChange,
+  onImportSample,
   onEqLowChange,
   onEqMidChange,
   onEqHighChange,
@@ -61,7 +63,10 @@ const TrackInspector = ({
 }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
   const [draftName, setDraftName] = useState(track.name)
-  const instrument = track.instrument ?? createDefaultInstrumentSettings()
+  const instrument = {
+    ...createDefaultInstrumentSettings(),
+    ...(track.instrument ?? {}),
+  }
   const activeDevices = track.inserts.filter((insert) => insert.effectType)
   const activeDeviceTypes = new Set(activeDevices.map((insert) => insert.effectType))
   const availableDeviceOptions = DEVICE_OPTIONS.filter(
@@ -120,10 +125,26 @@ const TrackInspector = ({
       <section className="instrument-panel" aria-label="MIDI instrument settings">
         <h3 className="instrument-panel__heading">Instrument</h3>
         <label className="instrument-control">
+          <span className="instrument-control__label">Type</span>
+          <select
+            className="instrument-control__select"
+            value={instrument.kind}
+            onChange={(event) =>
+              onInstrumentChange?.({
+                kind: event.target.value as TrackInstrumentSettings['kind'],
+              })
+            }
+          >
+            <option value="simple-synth">SimpleSynth</option>
+            <option value="sampler">SamplerInstrument</option>
+          </select>
+        </label>
+        <label className="instrument-control">
           <span className="instrument-control__label">Waveform</span>
           <select
             className="instrument-control__select"
             value={instrument.waveform}
+            disabled={instrument.kind === 'sampler'}
             onChange={(event) =>
               onInstrumentChange?.({
                 waveform: event.target.value as TrackInstrumentWaveform,
@@ -154,6 +175,42 @@ const TrackInspector = ({
           />
           <span className="instrument-control__value">{Math.round(instrument.volume * 100)}%</span>
         </label>
+        {instrument.kind === 'sampler' && (
+          <>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Root note</span>
+              <input
+                className="instrument-control__range"
+                type="number"
+                min="0"
+                max="127"
+                value={instrument.rootPitch}
+                onChange={(event) =>
+                  onInstrumentChange?.({
+                    rootPitch: parseInt(event.target.value, 10),
+                  })
+                }
+              />
+            </label>
+            <div className="instrument-control instrument-control--sample">
+              <span className="instrument-control__label">Sample</span>
+              <button
+                className="track-btn instrument-control__button"
+                type="button"
+                onClick={onImportSample}
+              >
+                Import Sample
+              </button>
+              <span className="instrument-control__value instrument-control__sample-status">
+                {instrument.sampleMissing
+                  ? 'Missing'
+                  : instrument.sampleName || instrument.sampleBufferId
+                    ? (instrument.sampleName ?? 'Loaded')
+                    : 'No sample'}
+              </span>
+            </div>
+          </>
+        )}
       </section>
 
       <div className="device-chain">

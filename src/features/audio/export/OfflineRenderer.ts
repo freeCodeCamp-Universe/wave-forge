@@ -1,6 +1,7 @@
 import type { TimelineState } from '../../timeline/types'
 import { createTimePosition } from '../../timeline/types'
 import { midiClipToScheduledNotes } from '../scheduler'
+import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
 import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './types'
 import { audioBufferLoader } from './AudioBufferLoader'
@@ -66,6 +67,10 @@ export class OfflineRenderer {
           usedIds.add(clip.audioBufferId)
         }
       }
+
+      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
+        usedIds.add(track.instrument.sampleBufferId)
+      }
     }
 
     let loadedCount = 0
@@ -105,7 +110,15 @@ export class OfflineRenderer {
         if (clip.hidden || clip.muted) continue
 
         if (clip.type === 'midi') {
-          this.scheduleMidiClip(context, trackGain, clip, timeline, config)
+          this.scheduleMidiClip(
+            context,
+            trackGain,
+            clip,
+            timeline,
+            config,
+            track.instrument,
+            trackBuffers
+          )
           continue
         }
 
@@ -138,7 +151,9 @@ export class OfflineRenderer {
     trackGain: GainNode,
     clip: TimelineState['tracks'][number]['clips'][number],
     timeline: TimelineState,
-    config: RenderConfig
+    config: RenderConfig,
+    instrument: TimelineState['tracks'][number]['instrument'],
+    trackBuffers: Map<string, AudioBuffer>
   ): void {
     const scheduledNotes = midiClipToScheduledNotes(
       clip,
@@ -149,11 +164,19 @@ export class OfflineRenderer {
 
     if (scheduledNotes.length === 0) return
 
-    const synth = new SimpleSynth({
-      context,
-      output: trackGain,
-      waveform: 'triangle',
-    })
+    const synth =
+      instrument?.kind === 'sampler' && instrument.sampleBufferId
+        ? new SamplerInstrument({
+            context,
+            output: trackGain,
+            sampleBuffer: trackBuffers.get(instrument.sampleBufferId),
+            rootPitch: instrument.rootPitch,
+          })
+        : new SimpleSynth({
+            context,
+            output: trackGain,
+            waveform: instrument?.waveform ?? 'triangle',
+          })
 
     for (const scheduledNote of scheduledNotes) {
       const startSeconds = scheduledNote.transportTimeSeconds - config.startTime

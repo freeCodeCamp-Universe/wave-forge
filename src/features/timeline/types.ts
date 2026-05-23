@@ -21,11 +21,36 @@ export interface MidiNote {
   velocity: number
 }
 
+export interface AutomationPoint {
+  id: string
+  beat: number
+  value: number
+}
+
+export type AutomationTarget =
+  | { type: 'track-volume'; trackId: TrackId }
+  | { type: 'track-pan'; trackId: TrackId }
+  | { type: 'master-volume' }
+  | { type: 'effect-param'; trackId?: TrackId; effectId?: string; parameterId?: string }
+
+export interface AutomationLane {
+  id: string
+  target: AutomationTarget
+  points: AutomationPoint[]
+}
+
 export type TrackInstrumentWaveform = 'sine' | 'triangle' | 'square' | 'sawtooth'
+export type TrackInstrumentKind = 'simple-synth' | 'sampler'
 
 export interface TrackInstrumentSettings {
+  kind?: TrackInstrumentKind
   waveform: TrackInstrumentWaveform
   volume: number
+  sampleBufferId?: string
+  sampleAssetId?: string
+  sampleName?: string
+  sampleMissing?: boolean
+  rootPitch?: number
 }
 
 export interface Clip {
@@ -65,6 +90,7 @@ export interface Track {
   eqMid: number
   eqHigh: number
   instrument?: TrackInstrumentSettings
+  automationLanes?: AutomationLane[]
   frozen?: FrozenTrackState
 }
 
@@ -76,6 +102,7 @@ export interface TimelineState {
   loopEnabled: boolean
   loopStart: TimePosition
   loopEnd: TimePosition
+  masterAutomationLanes?: AutomationLane[]
 }
 
 export const createTimePosition = (bars = 1, beats = 0, sixteenths = 0): TimePosition => ({
@@ -120,8 +147,10 @@ export const createMidiClip = (
 })
 
 export const createDefaultInstrumentSettings = (): TrackInstrumentSettings => ({
+  kind: 'simple-synth',
   waveform: 'triangle',
   volume: 0.8,
+  rootPitch: 60,
 })
 
 export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'): Track => ({

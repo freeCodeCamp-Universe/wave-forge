@@ -1498,6 +1498,9 @@ function App() {
     const blobMap = new Map<string, Blob>()
     const audioBufferIds = new Set<string>()
     for (const track of timeline.tracks) {
+      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
+        audioBufferIds.add(track.instrument.sampleBufferId)
+      }
       for (const clip of track.clips) {
         if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
       }
@@ -1519,6 +1522,9 @@ function App() {
     const audioBufferIds = new Set<string>()
 
     for (const track of sourceTimeline.tracks) {
+      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
+        audioBufferIds.add(track.instrument.sampleBufferId)
+      }
       for (const clip of track.clips) {
         if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
       }
@@ -1940,7 +1946,8 @@ function App() {
             ? {
                 ...track,
                 instrument: {
-                  ...(track.instrument ?? createDefaultInstrumentSettings()),
+                  ...createDefaultInstrumentSettings(),
+                  ...(track.instrument ?? {}),
                   ...patch,
                 },
               }
@@ -2135,6 +2142,62 @@ function App() {
     }
     input.click()
   }, [importAudioFile])
+
+  const handleImportSampleForTrack = useCallback(
+    (trackId: string) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track || track.type !== 'midi') {
+        setPlaybackMessage('Select a MIDI track before importing a sampler instrument sample.')
+        return
+      }
+
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = AUDIO_IMPORT_ACCEPT
+      input.onchange = async () => {
+        const file = input.files?.[0]
+        if (!file) return
+
+        try {
+          const { duration } = await decodeAudioPreviewData(file)
+          if (!Number.isFinite(duration) || duration <= 0) {
+            throw new Error('Imported sample has no playable duration.')
+          }
+
+          const sampleAssetId = crypto.randomUUID()
+          const sampleBufferId = URL.createObjectURL(file)
+
+          recordUndoSnapshot()
+          markProjectDirty()
+          setTimeline((current) => ({
+            ...current,
+            tracks: current.tracks.map((item) =>
+              item.id === trackId
+                ? {
+                    ...item,
+                    instrument: {
+                      ...createDefaultInstrumentSettings(),
+                      ...(item.instrument ?? {}),
+                      kind: 'sampler',
+                      sampleAssetId,
+                      sampleBufferId,
+                      sampleName: file.name.trim() || 'Imported Sample',
+                      sampleMissing: false,
+                    },
+                  }
+                : item
+            ),
+          }))
+          setPlaybackMessage(null)
+        } catch (error) {
+          console.error('[App] sample import failed', error)
+          setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
+        }
+      }
+      input.click()
+    },
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+  )
 
   const getSelectedClipboardEntries = useCallback((): ClipboardClipEntry[] => {
     const selectedIds = new Set(activeSelectedClipIds)
@@ -2900,6 +2963,7 @@ function App() {
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
+              onImportSample={() => handleImportSampleForTrack(track.id)}
               onEqLowChange={(value) => handleEqLowChange(track.id, value)}
               onEqMidChange={(value) => handleEqMidChange(track.id, value)}
               onEqHighChange={(value) => handleEqHighChange(track.id, value)}

@@ -21,15 +21,47 @@ describe('TrackInspector', () => {
       <TrackInspector track={createInspectorTrack()} onInstrumentChange={onInstrumentChange} />
     )
 
+    expect(screen.getByDisplayValue('SimpleSynth')).toBeInTheDocument()
     expect(screen.getByLabelText('MIDI instrument settings')).toBeInTheDocument()
     expect(screen.getByDisplayValue('square')).toBeInTheDocument()
     expect(screen.getByText('50%')).toBeInTheDocument()
 
+    fireEvent.change(screen.getByDisplayValue('SimpleSynth'), { target: { value: 'sampler' } })
     fireEvent.change(screen.getByDisplayValue('square'), { target: { value: 'sawtooth' } })
     fireEvent.change(screen.getByRole('slider'), { target: { value: '0.25' } })
 
+    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'sampler' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ waveform: 'sawtooth' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ volume: 0.25 })
+  })
+
+  it('imports samples for sampler instruments', () => {
+    const onImportSample = vi.fn()
+    const onInstrumentChange = vi.fn()
+
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          instrument: {
+            kind: 'sampler',
+            waveform: 'triangle',
+            volume: 0.7,
+            rootPitch: 60,
+            sampleName: 'Snare.wav',
+          },
+        }}
+        onImportSample={onImportSample}
+        onInstrumentChange={onInstrumentChange}
+      />
+    )
+
+    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '64' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Import Sample' }))
+
+    expect(screen.getByText('Snare.wav')).toBeInTheDocument()
+    expect(onInstrumentChange).toHaveBeenCalledWith({ rootPitch: 64 })
+    expect(onImportSample).toHaveBeenCalledTimes(1)
   })
 
   it('edits EQ and insert devices from the device chain', () => {
