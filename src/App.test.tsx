@@ -361,11 +361,12 @@ describe('App undo and redo history', () => {
     vi.restoreAllMocks()
   })
 
-  const createMidiClipWithNote = () => {
+  const createMidiClipWithNote = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    await waitFor(() => expect(document.querySelector('.piano-roll__grid')).toBeInTheDocument())
     fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
       clientX: 64,
       clientY: 10,
@@ -501,7 +502,7 @@ describe('App undo and redo history', () => {
 
   it('edits selected clip metadata from the clip inspector', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
     expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
@@ -540,6 +541,7 @@ describe('App undo and redo history', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    await waitFor(() => expect(document.querySelector('.piano-roll__grid')).toBeInTheDocument())
     fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
       clientX: 64,
       clientY: 10,
@@ -592,7 +594,7 @@ describe('App undo and redo history', () => {
 
   it('undoes and redoes a clip move', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
 
     const canvas = document.querySelector('canvas')!
@@ -626,7 +628,7 @@ describe('App undo and redo history', () => {
 
   it('copies and pastes the selected clip with new clip and MIDI note ids', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     await saveProject()
     const originalClip = getFirstSavedClip()
@@ -646,7 +648,7 @@ describe('App undo and redo history', () => {
 
   it('cuts the selected clip and undo/redo restores and removes it', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     openEditMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Cut ⌘X' }))
@@ -663,7 +665,7 @@ describe('App undo and redo history', () => {
 
   it('selects all clips and pastes them as a group at the playhead', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
 
@@ -679,7 +681,7 @@ describe('App undo and redo history', () => {
 
   it('supports clipboard keyboard shortcuts and ignores them inside editable fields', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
     const projectNameInput = screen.getByLabelText('Project name')
@@ -719,7 +721,7 @@ describe('App undo and redo history', () => {
 
   it('splits a MIDI clip and divides notes crossing the split point', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
     fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '2' } })
     seekToBeat(1)
 
@@ -737,7 +739,7 @@ describe('App undo and redo history', () => {
 
   it('does not split when the playhead is outside the selected clip bounds', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     expect(screen.getByRole('button', { name: 'Split Clip ⌘E' })).toBeDisabled()
@@ -750,7 +752,7 @@ describe('App undo and redo history', () => {
 
   it('undoes a clip split', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
     seekToBeat(1)
 
     fireEvent.keyDown(window, { key: 'e', metaKey: true })
@@ -762,9 +764,9 @@ describe('App undo and redo history', () => {
     expect(getSavedMidiClips()).toHaveLength(1)
   })
 
-  it('undoes MIDI note creation', () => {
+  it('undoes MIDI note creation', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     expect(screen.getByText('1 notes')).toBeInTheDocument()
 
@@ -774,9 +776,9 @@ describe('App undo and redo history', () => {
     expect(screen.getByText('No notes yet. Click in the grid to add one.')).toBeInTheDocument()
   })
 
-  it('undoes a velocity change', () => {
+  it('undoes a velocity change', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '72' } })
     expect(screen.getByTitle('Velocity 72')).toBeInTheDocument()
@@ -788,7 +790,7 @@ describe('App undo and redo history', () => {
 
   it('undoes MIDI note quantize', async () => {
     render(<App />)
-    createMidiClipWithNote()
+    await createMidiClipWithNote()
 
     fireEvent.change(screen.getByLabelText('Start'), { target: { value: '0.3' } })
     fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
@@ -870,8 +872,9 @@ describe('App track menu actions', () => {
     return calls[calls.length - 1][0]
   }
 
-  const addNoteToSelectedMidiClip = () => {
+  const addNoteToSelectedMidiClip = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    await waitFor(() => expect(document.querySelector('.piano-roll__grid')).toBeInTheDocument())
     fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
       clientX: 64,
       clientY: 10,
@@ -886,7 +889,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
     expect(screen.getAllByText('Audio').length).toBeGreaterThan(0)
@@ -918,7 +921,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
 
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
@@ -961,7 +964,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Rename track: MIDI Track 1' }))
 
@@ -1019,7 +1022,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
 
     await saveProject()
     const saved = getLastSavedProject()
@@ -1035,7 +1038,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
     await saveProject()
     const beforeDuplicate = getLastSavedProject()
     const sourceTrack = beforeDuplicate.timeline.tracks.find((track) => track.type === 'midi')!
@@ -1063,7 +1066,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
 
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
@@ -1075,7 +1078,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
-    addNoteToSelectedMidiClip()
+    await addNoteToSelectedMidiClip()
     await saveProject()
     const saved = getLastSavedProject()
 

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+const METER_UPDATE_INTERVAL_MS = 1000 / 30
+
 export interface MasterLevelSource {
   getMasterLevel(): number
 }
@@ -9,6 +11,7 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
   const prevLevel = useRef(0)
   const rafRef = useRef(0)
   const levelRef = useRef(0)
+  const lastUpdateTimeRef = useRef(0)
 
   useEffect(() => {
     if (!isPlaying || !engine) {
@@ -20,6 +23,12 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
 
     const animate = () => {
       if (!engine) return
+      const now = performance.now()
+      if (now - lastUpdateTimeRef.current < METER_UPDATE_INTERVAL_MS) {
+        rafRef.current = requestAnimationFrame(animate)
+        return
+      }
+      lastUpdateTimeRef.current = now
 
       const rawLevel = engine.getMasterLevel()
       // Smoothing: 85% previous + 15% current

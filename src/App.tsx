@@ -1,5 +1,5 @@
 import './App.css'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   Clip,
   MidiNote,
@@ -31,18 +31,12 @@ import {
   getTrackRenderDurationSeconds,
   unfreezeTrack,
 } from './features/timeline/freeze'
-import {
-  TopBar,
-  AppHeader,
-  StartupProjectModal,
-  TimelineContainer,
-  MasterStrip,
-  TrackList,
-  ClipInspector,
-  type TrackListItem,
-} from './features/ui/components'
+import { TopBar } from './features/ui/components/TopBar'
+import { AppHeader } from './features/ui/components/AppHeader'
+import { StartupProjectModal } from './features/ui/components/StartupProjectModal'
+import { TimelineContainer } from './features/ui/components/TimelineContainer'
+import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
-import PianoRoll from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
   addMixerBusChannel,
@@ -64,9 +58,6 @@ import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
-import { OfflineRenderer } from './features/audio/export/OfflineRenderer'
-import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
-import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import {
   createCountInSchedule,
   LightweightMetronome,
@@ -87,6 +78,9 @@ import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
+
+const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
+const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -174,14 +168,6 @@ const linearGainToDb = (gain: number): number => {
   }
 
   return Math.max(-60, Math.min(6, 20 * Math.log10(gain)))
-}
-
-const dbToLinearGain = (volumeDb: number): number => {
-  if (volumeDb <= -60) {
-    return 0
-  }
-
-  return 10 ** (volumeDb / 20)
 }
 
 const createMixerAudioState = (
@@ -432,14 +418,6 @@ function App() {
     metronomeEnabled: isMetronomeEnabled,
   })
 
-  const trackIds = useMemo(() => timeline.tracks.map((t) => t.id), [timeline.tracks])
-  const auxBusIds = useMemo(
-    () => mixerState.auxBusChannels.map((channel) => channel.id),
-    [mixerState.auxBusChannels]
-  )
-  const trackLevels = useTrackLevels(engine ?? null, trackIds, isPlaying)
-  const auxBusLevels = useTrackLevels(engine ?? null, auxBusIds, isPlaying)
-  const masterLevel = useMasterLevel(engine ?? null, isPlaying)
   const [masterVolume, setMasterVolume] = useState(1)
   const historyRef = useRef<{
     past: UndoableProjectSnapshot[]
@@ -545,48 +523,6 @@ function App() {
   useEffect(() => {
     setMixerState((current) => reconcileMixerStateWithTracks(timeline.tracks, current))
   }, [timeline.tracks])
-
-  useEffect(() => {
-    setMixerState((current) => {
-      let changed = false
-
-      const trackChannels = current.trackChannels.map((channel) => {
-        const outputLevel = trackLevels[channel.trackId] ?? 0
-        if (Math.abs(channel.outputLevel - outputLevel) <= 0.001) {
-          return channel
-        }
-
-        changed = true
-        return { ...channel, outputLevel }
-      })
-
-      const auxBusChannels = current.auxBusChannels.map((channel) => {
-        const outputLevel = auxBusLevels[channel.id] ?? 0
-        if (Math.abs(channel.outputLevel - outputLevel) <= 0.001) {
-          return channel
-        }
-
-        changed = true
-        return { ...channel, outputLevel }
-      })
-
-      let masterChannel = current.masterChannel
-      if (Math.abs(masterChannel.outputLevel - masterLevel) > 0.001) {
-        changed = true
-        masterChannel = { ...masterChannel, outputLevel: masterLevel }
-      }
-
-      return changed ? { ...current, trackChannels, auxBusChannels, masterChannel } : current
-    })
-  }, [auxBusLevels, masterLevel, trackLevels])
-
-  const mixerTrackLevels = useMemo(
-    () =>
-      Object.fromEntries(
-        mixerState.trackChannels.map((channel) => [channel.trackId, channel.outputLevel])
-      ),
-    [mixerState.trackChannels]
-  )
 
   const handleMasterVolumeChange = useCallback(
     (volume: number) => {
@@ -1550,6 +1486,7 @@ function App() {
 
       const renderTimeline = createTrackRenderTimeline(timeline, trackId)
       const audioBlobs = await collectTimelineAudioBlobs(renderTimeline)
+      const { OfflineRenderer } = await import('./features/audio/export/OfflineRenderer')
       const renderer = new OfflineRenderer()
       const duration = getTrackRenderDurationSeconds(timeline, track)
       const result = await renderer.render(renderTimeline, audioBlobs, {
@@ -1864,35 +1801,6 @@ function App() {
     },
     [markProjectDirty, recordUndoSnapshot]
   )
-
-  const trackListItems: TrackListItem[] = timeline.tracks.map((track) => {
-    const mixerChannel = mixerState.trackChannels.find((channel) => channel.trackId === track.id)
-    const auxBusNames = new Map(
-      mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])
-    )
-
-    return {
-      id: track.id,
-      name: track.name,
-      type: track.type,
-      volume: track.volume,
-      volumeDb: mixerChannel?.volumeDb ?? 0,
-      pan: track.pan,
-      muted: track.muted,
-      solo: track.solo,
-      isArmed: track.isArmed,
-      frozen: Boolean(track.frozen),
-      eqLow: track.eqLow,
-      eqMid: track.eqMid,
-      eqHigh: track.eqHigh,
-      inserts: mixerChannel?.inserts ?? [],
-      sends:
-        mixerChannel?.sends.map((send) => ({
-          ...send,
-          destinationName: auxBusNames.get(send.destinationChannelId),
-        })) ?? [],
-    }
-  })
 
   const handleToggleMute = useCallback(
     (trackId: string) => {
@@ -3496,22 +3404,28 @@ function App() {
                 playheadFollowResetKey={playheadFollowResetKey}
               />
             ) : activeTab === 'piano' ? (
-              <PianoRoll
-                selectedClip={selectedClip}
-                timeSignature={timeline.timeSignature}
-                activeMidiNotes={activeMidiNotes}
-                playheadSeconds={currentTime}
-                bpm={bpm}
-                isPlaying={isPlaying}
-                onUpdateMidiNotes={handleUpdateMidiNotes}
-                onBeginMidiEdit={handleBeginMidiEdit}
-              />
+              <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>
+                <PianoRoll
+                  selectedClip={selectedClip}
+                  timeSignature={timeline.timeSignature}
+                  activeMidiNotes={activeMidiNotes}
+                  playheadSeconds={currentTime}
+                  bpm={bpm}
+                  isPlaying={isPlaying}
+                  onUpdateMidiNotes={handleUpdateMidiNotes}
+                  onBeginMidiEdit={handleBeginMidiEdit}
+                />
+              </Suspense>
             ) : (
-              <div className="mixer-tab-scroll" aria-label="Mixer channels">
-                <TrackList
-                  tracks={trackListItems}
-                  levels={mixerTrackLevels}
+              <Suspense fallback={<div className="workspace-loading">Loading Mixer…</div>}>
+                <MixerWorkspace
+                  tracks={timeline.tracks}
+                  mixerState={mixerState}
+                  engine={engine}
+                  isPlaying={isPlaying}
+                  isActive={activeTab === 'mixer'}
                   selectedTrackId={selectedTrackId}
+                  masterVolume={masterVolume}
                   onSelectTrack={handleTrackSelect}
                   onToggleMute={handleToggleMute}
                   onToggleSolo={handleToggleSolo}
@@ -3525,42 +3439,17 @@ function App() {
                   onAddInsertEffect={handleAddInsertEffect}
                   onRemoveInsertEffect={handleRemoveInsertEffect}
                   onSendLevelChange={handleSendLevelChange}
+                  onAuxVolumeChange={handleAuxVolumeChange}
+                  onToggleAuxMute={handleToggleAuxMute}
+                  onToggleAuxInsertEnabled={handleToggleAuxInsertEnabled}
+                  onAddAuxInsertEffect={handleAddAuxInsertEffect}
+                  onRemoveAuxInsertEffect={handleRemoveAuxInsertEffect}
+                  onMasterVolumeChange={handleMasterVolumeChange}
+                  onToggleMasterInsertEnabled={handleToggleMasterInsertEnabled}
+                  onAddMasterInsertEffect={handleAddMasterInsertEffect}
+                  onRemoveMasterInsertEffect={handleRemoveMasterInsertEffect}
                 />
-                {mixerState.auxBusChannels.map((auxBus) => (
-                  <MasterStrip
-                    key={auxBus.id}
-                    name={auxBus.name}
-                    level={auxBus.outputLevel}
-                    volume={dbToLinearGain(auxBus.volumeDb)}
-                    volumeDb={auxBus.volumeDb}
-                    muted={auxBus.muted}
-                    inserts={auxBus.inserts}
-                    onVolumeChange={(volume) => handleAuxVolumeChange(auxBus.id, volume)}
-                    onToggleMute={() => handleToggleAuxMute(auxBus.id)}
-                    onToggleInsertEnabled={(insertId) =>
-                      handleToggleAuxInsertEnabled(auxBus.id, insertId)
-                    }
-                    onAddInsertEffect={(insertId, effectType) =>
-                      handleAddAuxInsertEffect(auxBus.id, insertId, effectType)
-                    }
-                    onRemoveInsertEffect={(insertId) =>
-                      handleRemoveAuxInsertEffect(auxBus.id, insertId)
-                    }
-                  />
-                ))}
-                <MasterStrip
-                  name={mixerState.masterChannel.name}
-                  level={mixerState.masterChannel.outputLevel}
-                  volume={masterVolume}
-                  volumeDb={mixerState.masterChannel.volumeDb}
-                  inserts={mixerState.masterChannel.inserts}
-                  variant="master"
-                  onVolumeChange={handleMasterVolumeChange}
-                  onToggleInsertEnabled={handleToggleMasterInsertEnabled}
-                  onAddInsertEffect={handleAddMasterInsertEffect}
-                  onRemoveInsertEffect={handleRemoveMasterInsertEffect}
-                />
-              </div>
+              </Suspense>
             )}
             {workspaceInspector}
           </div>

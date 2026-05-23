@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
-import { OfflineRenderer } from '../../audio/export/OfflineRenderer'
 import type { RenderProgress } from '../../audio/export/types'
+import type { OfflineRenderer } from '../../audio/export/OfflineRenderer'
 import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState } from '../../timeline/types'
 
@@ -65,6 +65,7 @@ export const useExport = (): UseExportReturn => {
 
       try {
         if (!rendererRef.current) {
+          const { OfflineRenderer } = await import('../../audio/export/OfflineRenderer')
           rendererRef.current = new OfflineRenderer()
         }
         const renderer = rendererRef.current

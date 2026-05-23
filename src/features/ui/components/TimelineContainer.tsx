@@ -1,4 +1,4 @@
-import type { RefObject } from 'react'
+import { memo, type RefObject } from 'react'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
 import type { TimelineViewCommand } from '../../timeline/components'
@@ -32,7 +32,7 @@ export interface TimelineContainerProps {
   playheadFollowResetKey?: number
 }
 
-export const TimelineContainer = ({
+export const TimelineContainer = memo(function TimelineContainer({
   timeline,
   onTimelineChange,
   emptyHint = 'Add tracks to begin',
@@ -57,7 +57,7 @@ export const TimelineContainer = ({
   viewCommand,
   isPlayheadFollowActive,
   playheadFollowResetKey,
-}: TimelineContainerProps) => {
+}: TimelineContainerProps) {
   const playheadBeat =
     playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
 
@@ -100,4 +100,4 @@ export const TimelineContainer = ({
       />
     </div>
   )
-}
+})

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { Clip, MidiNote } from '../../timeline/types'
 import {
   durationTimePositionToBeats,
@@ -1810,4 +1810,4 @@ const PianoRoll = ({
   )
 }
 
-export default PianoRoll
+export default memo(PianoRoll)

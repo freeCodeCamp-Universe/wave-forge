@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 
+const METER_UPDATE_INTERVAL_MS = 1000 / 30
+
 export interface TrackLevelSource {
   getTrackLevel(trackId: string): number
 }
@@ -12,6 +14,7 @@ export function useTrackLevels(
   const [levels, setLevels] = useState<Record<string, number>>({})
   const prevLevels = useRef<Record<string, number>>({})
   const rafRef = useRef<number>(0)
+  const lastUpdateTimeRef = useRef(0)
 
   // Use a ref to track the current trackIds to avoid dependency changes
   const trackIdsRef = useRef<string[]>([])
@@ -26,6 +29,12 @@ export function useTrackLevels(
 
     const animate = () => {
       if (!engine) return
+      const now = performance.now()
+      if (now - lastUpdateTimeRef.current < METER_UPDATE_INTERVAL_MS) {
+        rafRef.current = requestAnimationFrame(animate)
+        return
+      }
+      lastUpdateTimeRef.current = now
 
       const ids = trackIdsRef.current
       const newLevels: Record<string, number> = {}

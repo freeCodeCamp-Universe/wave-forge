@@ -1,0 +1,186 @@
+import { memo, useMemo } from 'react'
+import { useMasterLevel } from '../../audio/hooks/useMasterLevel'
+import { useTrackLevels, type TrackLevelSource } from '../../audio/hooks/useTrackLevels'
+import type { MasterLevelSource } from '../../audio/hooks/useMasterLevel'
+import type { EffectType } from '../../audio/effects/types'
+import type { MixerState } from '../../mixer/types'
+import type { Track } from '../../timeline/types'
+import { TrackList } from './TrackList'
+import { MasterStrip } from './MasterStrip'
+
+type MixerEngine = (TrackLevelSource & MasterLevelSource) | null
+
+export interface MixerWorkspaceProps {
+  tracks: Track[]
+  mixerState: MixerState
+  engine: MixerEngine
+  isPlaying: boolean
+  isActive: boolean
+  selectedTrackId: string | null
+  masterVolume: number
+  onSelectTrack: (trackId: string) => void
+  onToggleMute: (trackId: string) => void
+  onToggleSolo: (trackId: string) => void
+  onToggleArm: (trackId: string) => void
+  onVolumeChange: (trackId: string, volume: number) => void
+  onPanChange: (trackId: string, pan: number) => void
+  onEqLowChange: (trackId: string, value: number) => void
+  onEqMidChange: (trackId: string, value: number) => void
+  onEqHighChange: (trackId: string, value: number) => void
+  onToggleInsertEnabled: (trackId: string, insertId: string) => void
+  onAddInsertEffect: (trackId: string, insertId: string, effectType: EffectType) => void
+  onRemoveInsertEffect: (trackId: string, insertId: string) => void
+  onSendLevelChange: (trackId: string, sendId: string, level: number) => void
+  onAuxVolumeChange: (auxBusId: string, volume: number) => void
+  onToggleAuxMute: (auxBusId: string) => void
+  onToggleAuxInsertEnabled: (auxBusId: string, insertId: string) => void
+  onAddAuxInsertEffect: (auxBusId: string, insertId: string, effectType: EffectType) => void
+  onRemoveAuxInsertEffect: (auxBusId: string, insertId: string) => void
+  onMasterVolumeChange: (volume: number) => void
+  onToggleMasterInsertEnabled: (insertId: string) => void
+  onAddMasterInsertEffect: (insertId: string, effectType: EffectType) => void
+  onRemoveMasterInsertEffect: (insertId: string) => void
+}
+
+const dbToLinearGain = (volumeDb: number): number => {
+  if (volumeDb <= -60) {
+    return 0
+  }
+
+  return 10 ** (volumeDb / 20)
+}
+
+const MixerWorkspace = memo(
+  ({
+    tracks,
+    mixerState,
+    engine,
+    isPlaying,
+    isActive,
+    selectedTrackId,
+    masterVolume,
+    onSelectTrack,
+    onToggleMute,
+    onToggleSolo,
+    onToggleArm,
+    onVolumeChange,
+    onPanChange,
+    onEqLowChange,
+    onEqMidChange,
+    onEqHighChange,
+    onToggleInsertEnabled,
+    onAddInsertEffect,
+    onRemoveInsertEffect,
+    onSendLevelChange,
+    onAuxVolumeChange,
+    onToggleAuxMute,
+    onToggleAuxInsertEnabled,
+    onAddAuxInsertEffect,
+    onRemoveAuxInsertEffect,
+    onMasterVolumeChange,
+    onToggleMasterInsertEnabled,
+    onAddMasterInsertEffect,
+    onRemoveMasterInsertEffect,
+  }: MixerWorkspaceProps) => {
+    const trackIds = useMemo(() => tracks.map((track) => track.id), [tracks])
+    const auxBusIds = useMemo(
+      () => mixerState.auxBusChannels.map((channel) => channel.id),
+      [mixerState.auxBusChannels]
+    )
+    const shouldPollMeters = isPlaying && isActive
+    const trackLevels = useTrackLevels(engine, trackIds, shouldPollMeters)
+    const auxBusLevels = useTrackLevels(engine, auxBusIds, shouldPollMeters)
+    const masterLevel = useMasterLevel(engine, shouldPollMeters)
+
+    const auxBusNames = useMemo(
+      () => new Map(mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])),
+      [mixerState.auxBusChannels]
+    )
+    const trackListItems = useMemo(
+      () =>
+        tracks.map((track) => {
+          const mixerChannel = mixerState.trackChannels.find(
+            (channel) => channel.trackId === track.id
+          )
+
+          return {
+            id: track.id,
+            name: track.name,
+            type: track.type,
+            volume: track.volume,
+            volumeDb: mixerChannel?.volumeDb ?? 0,
+            pan: track.pan,
+            muted: track.muted,
+            solo: track.solo,
+            isArmed: track.isArmed,
+            frozen: Boolean(track.frozen),
+            eqLow: track.eqLow,
+            eqMid: track.eqMid,
+            eqHigh: track.eqHigh,
+            inserts: mixerChannel?.inserts ?? [],
+            sends:
+              mixerChannel?.sends.map((send) => ({
+                ...send,
+                destinationName: auxBusNames.get(send.destinationChannelId),
+              })) ?? [],
+          }
+        }),
+      [auxBusNames, mixerState.trackChannels, tracks]
+    )
+
+    return (
+      <div className="mixer-tab-scroll" aria-label="Mixer channels">
+        <TrackList
+          tracks={trackListItems}
+          levels={trackLevels}
+          selectedTrackId={selectedTrackId}
+          onSelectTrack={onSelectTrack}
+          onToggleMute={onToggleMute}
+          onToggleSolo={onToggleSolo}
+          onToggleArm={onToggleArm}
+          onVolumeChange={onVolumeChange}
+          onPanChange={onPanChange}
+          onEqLowChange={onEqLowChange}
+          onEqMidChange={onEqMidChange}
+          onEqHighChange={onEqHighChange}
+          onToggleInsertEnabled={onToggleInsertEnabled}
+          onAddInsertEffect={onAddInsertEffect}
+          onRemoveInsertEffect={onRemoveInsertEffect}
+          onSendLevelChange={onSendLevelChange}
+        />
+        {mixerState.auxBusChannels.map((auxBus) => (
+          <MasterStrip
+            key={auxBus.id}
+            name={auxBus.name}
+            level={auxBusLevels[auxBus.id] ?? 0}
+            volume={dbToLinearGain(auxBus.volumeDb)}
+            volumeDb={auxBus.volumeDb}
+            muted={auxBus.muted}
+            inserts={auxBus.inserts}
+            onVolumeChange={(volume) => onAuxVolumeChange(auxBus.id, volume)}
+            onToggleMute={() => onToggleAuxMute(auxBus.id)}
+            onToggleInsertEnabled={(insertId) => onToggleAuxInsertEnabled(auxBus.id, insertId)}
+            onAddInsertEffect={(insertId, effectType) =>
+              onAddAuxInsertEffect(auxBus.id, insertId, effectType)
+            }
+            onRemoveInsertEffect={(insertId) => onRemoveAuxInsertEffect(auxBus.id, insertId)}
+          />
+        ))}
+        <MasterStrip
+          name={mixerState.masterChannel.name}
+          level={masterLevel}
+          volume={masterVolume}
+          volumeDb={mixerState.masterChannel.volumeDb}
+          inserts={mixerState.masterChannel.inserts}
+          variant="master"
+          onVolumeChange={onMasterVolumeChange}
+          onToggleInsertEnabled={onToggleMasterInsertEnabled}
+          onAddInsertEffect={onAddMasterInsertEffect}
+          onRemoveInsertEffect={onRemoveMasterInsertEffect}
+        />
+      </div>
+    )
+  }
+)
+
+export default MixerWorkspace

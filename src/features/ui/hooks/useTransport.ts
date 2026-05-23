@@ -12,6 +12,8 @@ import { timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
 
+const PLAYHEAD_UI_UPDATE_INTERVAL_SECONDS = 1 / 30
+
 /* eslint-disable no-unused-vars */
 interface UseTransportReturn {
   isPlaying: boolean
@@ -54,6 +56,8 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const [bpm, setBpmState] = useState(initialBpm)
   const [isInitialized, setIsInitialized] = useState(false)
   const isLoopWrappingRef = useRef(false)
+  const currentTimeRef = useRef(0)
+  const lastPlayheadUiUpdateRef = useRef(0)
   const projectEndSeconds = useMemo(() => getTimelineEndSeconds(timeline), [timeline])
   const loopRegion = useMemo(() => getLoopRegion(timeline), [timeline])
   const playbackLoopRegion = useMemo(() => {
@@ -107,11 +111,23 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     [initialize]
   )
 
+  const setPlayheadTime = useCallback((time: number, options: { force?: boolean } = {}) => {
+    currentTimeRef.current = time
+
+    if (
+      options.force ||
+      Math.abs(time - lastPlayheadUiUpdateRef.current) >= PLAYHEAD_UI_UPDATE_INTERVAL_SECONDS
+    ) {
+      lastPlayheadUiUpdateRef.current = time
+      setCurrentTime(time)
+    }
+  }, [])
+
   const syncPlayhead = useCallback(() => {
     const transportSeconds = Tone.getTransport().seconds
     const newTime = Number.isFinite(transportSeconds) ? Math.max(0, transportSeconds) : 0
-    setCurrentTime(newTime)
-  }, [])
+    setPlayheadTime(newTime, { force: true })
+  }, [setPlayheadTime])
 
   useEffect(() => {
     if (!isPlaying) return
@@ -126,7 +142,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         if (!isLoopWrappingRef.current) {
           isLoopWrappingRef.current = true
           Tone.getTransport().seconds = playbackLoopRegion.startSeconds
-          setCurrentTime(playbackLoopRegion.startSeconds)
+          setPlayheadTime(playbackLoopRegion.startSeconds, { force: true })
           void engineRef.current?.scheduleClips(timeline, mixerState).finally(() => {
             isLoopWrappingRef.current = false
             animationId = requestAnimationFrame(updatePlayhead)
@@ -139,12 +155,12 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         engineRef.current?.stop()
         metronomeRef.current?.clearTransportClicks()
         Tone.getTransport().seconds = projectEndSeconds
-        setCurrentTime(projectEndSeconds)
+        setPlayheadTime(projectEndSeconds, { force: true })
         setIsPlaying(false)
         return
       }
 
-      setCurrentTime(nextTime)
+      setPlayheadTime(nextTime)
       animationId = requestAnimationFrame(updatePlayhead)
     }
 
@@ -155,12 +171,12 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         cancelAnimationFrame(animationId)
       }
     }
-  }, [isPlaying, mixerState, playbackLoopRegion, projectEndSeconds, timeline])
+  }, [isPlaying, mixerState, playbackLoopRegion, projectEndSeconds, setPlayheadTime, timeline])
 
   const play = useCallback(async () => {
     if (projectEndSeconds <= 0) {
       setIsPlaying(false)
-      setCurrentTime(0)
+      setPlayheadTime(0, { force: true })
       Tone.getTransport().seconds = 0
       Tone.getTransport().position = 0
       return
@@ -171,12 +187,14 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks, mixerState)
     const baseStartSeconds =
-      Number.isFinite(currentTime) && currentTime < projectEndSeconds ? Math.max(0, currentTime) : 0
+      Number.isFinite(currentTimeRef.current) && currentTimeRef.current < projectEndSeconds
+        ? Math.max(0, currentTimeRef.current)
+        : 0
     const startSeconds = playbackLoopRegion
       ? wrapTransportSecondsForLoop(baseStartSeconds, timeline)
       : baseStartSeconds
     Tone.getTransport().seconds = startSeconds
-    setCurrentTime(startSeconds)
+    setPlayheadTime(startSeconds, { force: true })
 
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {
@@ -214,10 +232,10 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     ensureAudioReady,
     timeline,
     mixerState,
-    currentTime,
     projectEndSeconds,
     playbackLoopRegion,
     metronomeEnabled,
+    setPlayheadTime,
   ])
 
   const pause = useCallback(() => {
@@ -234,8 +252,8 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     Tone.getTransport().seconds = 0
     Tone.getTransport().position = 0
     setIsPlaying(false)
-    setCurrentTime(0)
-  }, [])
+    setPlayheadTime(0, { force: true })
+  }, [setPlayheadTime])
 
   const rewind = useCallback(() => {
     engineRef.current?.stop()
@@ -243,8 +261,8 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     Tone.getTransport().seconds = 0
     Tone.getTransport().position = 0
     setIsPlaying(false)
-    setCurrentTime(0)
-  }, [])
+    setPlayheadTime(0, { force: true })
+  }, [setPlayheadTime])
 
   const setBpm = useCallback((newBpm: number) => {
     const safeBpm = Math.max(20, Math.min(300, newBpm))
@@ -270,16 +288,19 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       const seconds = Math.max(0, (totalBeats / timeline.bpm) * 60)
 
       Tone.getTransport().seconds = seconds
-      setCurrentTime(seconds)
+      setPlayheadTime(seconds, { force: true })
     },
-    [timeline]
+    [setPlayheadTime, timeline]
   )
 
-  const seekToSeconds = useCallback((seconds: number) => {
-    const nextSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
-    Tone.getTransport().seconds = nextSeconds
-    setCurrentTime(nextSeconds)
-  }, [])
+  const seekToSeconds = useCallback(
+    (seconds: number) => {
+      const nextSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+      Tone.getTransport().seconds = nextSeconds
+      setPlayheadTime(nextSeconds, { force: true })
+    },
+    [setPlayheadTime]
+  )
 
   const updateTrackVolume = useCallback((trackId: string, volume: number) => {
     if (!engineRef.current) return

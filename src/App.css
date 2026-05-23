@@ -2701,6 +2701,16 @@ button.mixer-slot {
   border-bottom-color: var(--accent-blue, #99c9ff);
 }
 
+.workspace-loading {
+  display: grid;
+  min-height: 240px;
+  place-items: center;
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
 /* Piano Roll */
 .piano-roll {
   display: flex;

@@ -26,32 +26,25 @@ vi.mock('./features/ui/hooks/useExport', () => ({
   }),
 }))
 
-vi.mock('./features/ui/components', async () => {
-  const actual = await vi.importActual<typeof import('./features/ui/components')>(
-    './features/ui/components'
-  )
-
-  return {
-    ...actual,
-    TimelineContainer: ({
-      onTimelineChange,
-    }: {
-      onTimelineChange: (timeline: TimelineState) => void
-    }) => (
-      <div>
-        <button type="button" onClick={() => onTimelineChange(createExportTimeline('audio'))}>
-          Use Audio Timeline
-        </button>
-        <button type="button" onClick={() => onTimelineChange(createExportTimeline('mixed'))}>
-          Use Mixed Timeline
-        </button>
-        <button type="button" onClick={() => onTimelineChange(createExportTimeline('midi'))}>
-          Use MIDI Timeline
-        </button>
-      </div>
-    ),
-  }
-})
+vi.mock('./features/ui/components/TimelineContainer', () => ({
+  TimelineContainer: ({
+    onTimelineChange,
+  }: {
+    onTimelineChange: (timeline: TimelineState) => void
+  }) => (
+    <div>
+      <button type="button" onClick={() => onTimelineChange(createExportTimeline('audio'))}>
+        Use Audio Timeline
+      </button>
+      <button type="button" onClick={() => onTimelineChange(createExportTimeline('mixed'))}>
+        Use Mixed Timeline
+      </button>
+      <button type="button" onClick={() => onTimelineChange(createExportTimeline('midi'))}>
+        Use MIDI Timeline
+      </button>
+    </div>
+  ),
+}))
 
 import App from './App'
 
