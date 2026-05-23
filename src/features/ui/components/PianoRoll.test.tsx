@@ -594,6 +594,7 @@ describe('PianoRoll', () => {
         clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
         clientY: 10,
       })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
 
       expect(onUpdateMidiNotes).toHaveBeenCalledWith([
         ...midiClip.notes!,
@@ -698,6 +699,7 @@ describe('PianoRoll', () => {
         clientX: PIANO_ROLL_GUTTER_WIDTH,
         clientY: 10,
       })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
 
       expect(onUpdateMidiNotes).toHaveBeenCalledWith([
         ...editableMidiClip.notes!,
@@ -736,6 +738,7 @@ describe('PianoRoll', () => {
         clientX: PIANO_ROLL_GUTTER_WIDTH + 16,
         clientY: 10,
       })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
 
       expect(onUpdateMidiNotes).toHaveBeenCalledWith([
         ...editableMidiClip.notes!,
@@ -1240,6 +1243,102 @@ describe('PianoRoll', () => {
         pitch: 62,
         durationBeats: 1,
       }),
+    ])
+  })
+
+  it('selects multiple notes with a marquee drag', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 82, startBeat: 1, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 81, startBeat: 2, durationBeats: 1, velocity: 60 },
+            { id: 'note-3', pitch: 60, startBeat: 8, durationBeats: 1, velocity: 70 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const grid = document.querySelector('.piano-roll__grid')!
+    fireEvent.mouseDown(grid, {
+      clientX: PIANO_ROLL_GUTTER_WIDTH + 40,
+      clientY: 4,
+    })
+    fireEvent.mouseMove(grid, {
+      clientX: PIANO_ROLL_GUTTER_WIDTH + 190,
+      clientY: 44,
+    })
+    fireEvent.mouseUp(grid)
+
+    expect(document.querySelectorAll('.piano-roll__note--group-selected')).toHaveLength(2)
+  })
+
+  it('moves selected notes together as a group', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 82, startBeat: 1, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 81, startBeat: 2, durationBeats: 1, velocity: 60 },
+            { id: 'note-3', pitch: 60, startBeat: 8, durationBeats: 1, velocity: 70 },
+          ],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const grid = document.querySelector('.piano-roll__grid')!
+    fireEvent.mouseDown(grid, {
+      clientX: PIANO_ROLL_GUTTER_WIDTH + 40,
+      clientY: 4,
+    })
+    fireEvent.mouseMove(grid, {
+      clientX: PIANO_ROLL_GUTTER_WIDTH + 190,
+      clientY: 44,
+    })
+    fireEvent.mouseUp(grid)
+
+    const firstNote = document.querySelectorAll('.piano-roll__note')[0]
+    fireEvent.mouseDown(firstNote, { clientX: 100, clientY: 40 })
+    fireEvent.mouseMove(grid, { clientX: 160, clientY: 20 })
+    fireEvent.mouseUp(grid)
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', startBeat: 2, pitch: 83 }),
+      expect.objectContaining({ id: 'note-2', startBeat: 3, pitch: 82 }),
+      expect.objectContaining({ id: 'note-3', startBeat: 8, pitch: 60 }),
+    ])
+  })
+
+  it('quantizes selected notes together as a group', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0.3, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 64, startBeat: 1.4, durationBeats: 1, velocity: 60 },
+            { id: 'note-3', pitch: 67, startBeat: 2.4, durationBeats: 1, velocity: 70 },
+          ],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const notes = document.querySelectorAll('.piano-roll__note')
+    fireEvent.mouseDown(notes[0])
+    fireEvent.mouseDown(notes[1], { shiftKey: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', startBeat: 0 }),
+      expect.objectContaining({ id: 'note-2', startBeat: 1 }),
+      expect.objectContaining({ id: 'note-3', startBeat: 2.4 }),
     ])
   })
 

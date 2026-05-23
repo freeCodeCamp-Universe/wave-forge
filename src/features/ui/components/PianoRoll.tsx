@@ -271,10 +271,36 @@ interface NoteEditState {
   originalDurationBeats: number
   originalPitch: number
   originalVelocity: number
+  editedNoteIds: string[]
+  originalNotes: Array<{
+    id: string
+    startBeat: number
+    durationBeats: number
+    pitch: number
+    velocity: number
+  }>
 }
 
 interface VelocityPaintState {
   points: VelocityPaintPoint[]
+}
+
+interface MarqueeState {
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  baseSelectedNoteIds: string[]
+  additive: boolean
+  didDrag: boolean
+}
+
+interface PendingGridNoteState {
+  startClientX: number
+  startClientY: number
+  pitch: number
+  startBeat: number
+  createdNoteId: string | null
 }
 
 export const getMidiVelocityValue = (velocity?: number): number => {
@@ -463,12 +489,16 @@ const PianoRoll = ({
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
+  const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([])
   const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
   const [paintedVelocityNoteIds, setPaintedVelocityNoteIds] = useState<string[]>([])
+  const [marqueeState, setMarqueeState] = useState<MarqueeState | null>(null)
   const [isClearConfirmOpen, setIsClearConfirmOpen] = useState(false)
   const notes = selectedClip?.type === 'midi' ? (selectedClip.notes ?? []) : []
   const notesRef = useRef(notes)
   const editStateRef = useRef<NoteEditState | null>(null)
+  const marqueeStateRef = useRef<MarqueeState | null>(null)
+  const pendingGridNoteRef = useRef<PendingGridNoteState | null>(null)
   const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
   const hasRecordedEditHistoryRef = useRef(false)
   notesRef.current = notes
@@ -488,11 +518,15 @@ const PianoRoll = ({
           clipDurationBeats,
         })
       : null
-  const playheadX =
-    playbackBeat !== null ? getPianoRollPlayheadX(playbackBeat, BEAT_WIDTH) : null
+  const playheadX = playbackBeat !== null ? getPianoRollPlayheadX(playbackBeat, BEAT_WIDTH) : null
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
+  const activeSelectedNoteIds = selectedNoteIds.filter((noteId) =>
+    notes.some((note) => note.id === noteId)
+  )
+  const targetSelectedNoteIds =
+    activeSelectedNoteIds.length > 0 ? activeSelectedNoteIds : selectedNote ? [selectedNote.id] : []
   const velocityLaneNotes = notes
     .map((note, index) => ({
       note,
@@ -504,8 +538,8 @@ const PianoRoll = ({
     .sort((a, b) => {
       const aIsHovered = a.note.id === hoveredVelocityNoteId
       const bIsHovered = b.note.id === hoveredVelocityNoteId
-      const aIsSelected = a.note.id === selectedNoteId
-      const bIsSelected = b.note.id === selectedNoteId
+      const aIsSelected = targetSelectedNoteIds.includes(a.note.id)
+      const bIsSelected = targetSelectedNoteIds.includes(b.note.id)
 
       if (aIsSelected !== bIsSelected) return aIsSelected ? 1 : -1
       if (aIsHovered !== bIsHovered) return aIsHovered ? 1 : -1
@@ -519,6 +553,12 @@ const PianoRoll = ({
     },
     [onUpdateMidiNotes]
   )
+
+  const selectNoteIds = useCallback((noteIds: string[]) => {
+    const uniqueNoteIds = Array.from(new Set(noteIds))
+    setSelectedNoteIds(uniqueNoteIds)
+    setSelectedNoteId(uniqueNoteIds[uniqueNoteIds.length - 1] ?? null)
+  }, [])
 
   const getGridPosition = (e: React.MouseEvent): { pitch: number; beat: number } | null => {
     const container = containerRef.current
@@ -544,6 +584,49 @@ const PianoRoll = ({
     return { pitch, beat }
   }
 
+  const getGridPoint = useCallback((event: React.MouseEvent): { x: number; y: number } | null => {
+    const container = containerRef.current
+    if (!container) return null
+
+    const rect = container.getBoundingClientRect()
+    return {
+      x: event.clientX - rect.left + container.scrollLeft,
+      y: event.clientY - rect.top + container.scrollTop,
+    }
+  }, [])
+
+  const getNormalizedMarqueeRect = useCallback((state: MarqueeState) => {
+    return {
+      left: Math.min(state.startX, state.currentX),
+      top: Math.min(state.startY, state.currentY),
+      right: Math.max(state.startX, state.currentX),
+      bottom: Math.max(state.startY, state.currentY),
+    }
+  }, [])
+
+  const getNoteIdsInMarquee = useCallback(
+    (state: MarqueeState): string[] => {
+      const rect = getNormalizedMarqueeRect(state)
+
+      return notesRef.current
+        .filter((note) => {
+          const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
+          if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return false
+
+          const left = PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH
+          const right = left + note.durationBeats * BEAT_WIDTH
+          const top = pitchIndex * PITCH_HEIGHT
+          const bottom = top + PITCH_HEIGHT
+
+          return (
+            right >= rect.left && left <= rect.right && bottom >= rect.top && top <= rect.bottom
+          )
+        })
+        .map((note) => note.id)
+    },
+    [getNormalizedMarqueeRect]
+  )
+
   const updateNote = useCallback(
     (noteId: string, patch: Partial<MidiNote>) => {
       updateNotes(
@@ -552,6 +635,29 @@ const PianoRoll = ({
     },
     [updateNotes]
   )
+
+  const updateSelectedNotes = useCallback(
+    (noteIds: string[], patch: Partial<MidiNote>) => {
+      const noteIdSet = new Set(noteIds)
+      updateNotes(
+        notesRef.current.map((note) => (noteIdSet.has(note.id) ? { ...note, ...patch } : note))
+      )
+    },
+    [updateNotes]
+  )
+
+  const getOriginalNotesForEdit = useCallback((noteIds: string[]) => {
+    const noteIdSet = new Set(noteIds)
+    return notesRef.current
+      .filter((note) => noteIdSet.has(note.id))
+      .map((note) => ({
+        id: note.id,
+        startBeat: note.startBeat,
+        durationBeats: note.durationBeats,
+        pitch: note.pitch,
+        velocity: getMidiVelocityValue(note.velocity),
+      }))
+  }, [])
 
   const getVelocityPaintPoint = useCallback(
     (event: React.MouseEvent): VelocityPaintPoint | null => {
@@ -680,11 +786,17 @@ const PianoRoll = ({
 
   const updateSelectedNote = useCallback(
     (patch: Partial<MidiNote>) => {
-      if (!selectedNoteId) return
+      const noteIds =
+        targetSelectedNoteIds.length > 0
+          ? targetSelectedNoteIds
+          : selectedNoteId
+            ? [selectedNoteId]
+            : []
+      if (noteIds.length === 0) return
       onBeginMidiEdit?.()
-      updateNote(selectedNoteId, patch)
+      updateSelectedNotes(noteIds, patch)
     },
-    [onBeginMidiEdit, selectedNoteId, updateNote]
+    [onBeginMidiEdit, selectedNoteId, targetSelectedNoteIds, updateSelectedNotes]
   )
 
   const handleInspectorPitchChange = useCallback(
@@ -742,10 +854,10 @@ const PianoRoll = ({
       humanizeMidiNoteVelocities(
         notesRef.current,
         humanizeVelocityAmount,
-        selectedNote ? [selectedNote.id] : null
+        targetSelectedNoteIds.length > 0 ? targetSelectedNoteIds : null
       )
     )
-  }, [humanizeVelocityAmount, onBeginMidiEdit, selectedNote, updateNotes])
+  }, [humanizeVelocityAmount, onBeginMidiEdit, targetSelectedNoteIds, updateNotes])
 
   const handleQuantize = useCallback(() => {
     if (notesRef.current.length === 0) return
@@ -756,7 +868,7 @@ const PianoRoll = ({
       snapIncrement,
       quantizeStrength,
       shouldQuantizeDuration,
-      selectedNote ? [selectedNote.id] : null
+      targetSelectedNoteIds.length > 0 ? targetSelectedNoteIds : null
     )
 
     if (!haveMidiNotesChanged(currentNotes, nextNotes)) return
@@ -766,9 +878,9 @@ const PianoRoll = ({
   }, [
     onBeginMidiEdit,
     quantizeStrength,
-    selectedNote,
     shouldQuantizeDuration,
     snapIncrement,
+    targetSelectedNoteIds,
     updateNotes,
   ])
 
@@ -781,36 +893,56 @@ const PianoRoll = ({
         ? snapPitchToScale(pos.pitch, scaleRoot, scaleType)
         : pos.pitch
 
-      onBeginMidiEdit?.()
-      const newNote: MidiNote = {
-        id: crypto.randomUUID(),
-        pitch,
-        startBeat,
-        durationBeats: snapIncrement,
-        velocity: DEFAULT_MIDI_VELOCITY,
-      }
+      const point = getGridPoint(e)
+      if (!point) return
 
-      updateNotes([...notesRef.current, newNote])
-      setSelectedNoteId(newNote.id)
+      if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
+        selectNoteIds([])
+      }
       rootRef.current?.focus()
-      editStateRef.current = {
-        mode: 'draw',
-        noteId: newNote.id,
+      let createdNoteId: string | null = null
+      if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
+        onBeginMidiEdit?.()
+        const newNote: MidiNote = {
+          id: crypto.randomUUID(),
+          pitch,
+          startBeat,
+          durationBeats: snapIncrement,
+          velocity: DEFAULT_MIDI_VELOCITY,
+        }
+        createdNoteId = newNote.id
+        updateNotes([...notesRef.current, newNote])
+        selectNoteIds([newNote.id])
+      }
+      pendingGridNoteRef.current = {
         startClientX: e.clientX,
         startClientY: e.clientY,
-        originalStartBeat: newNote.startBeat,
-        originalDurationBeats: newNote.durationBeats,
-        originalPitch: newNote.pitch,
-        originalVelocity: getMidiVelocityValue(newNote.velocity),
+        pitch,
+        startBeat,
+        createdNoteId,
       }
+      const nextMarqueeState = {
+        startX: point.x,
+        startY: point.y,
+        currentX: point.x,
+        currentY: point.y,
+        baseSelectedNoteIds: e.shiftKey || e.metaKey || e.ctrlKey ? targetSelectedNoteIds : [],
+        additive: e.shiftKey || e.metaKey || e.ctrlKey,
+        didDrag: false,
+      }
+      marqueeStateRef.current = nextMarqueeState
+      setMarqueeState(nextMarqueeState)
     },
     [
       clipDurationBeats,
+      getGridPoint,
       isScaleSnapEnabled,
       onBeginMidiEdit,
       scaleRoot,
       scaleType,
+      selectNoteIds,
       snapIncrement,
+      targetSelectedNoteIds,
       updateNotes,
     ]
   )
@@ -819,8 +951,38 @@ const PianoRoll = ({
     (note: MidiNote, mode: 'move' | 'resize') => (e: React.MouseEvent) => {
       e.stopPropagation()
       hasRecordedEditHistoryRef.current = false
-      setSelectedNoteId(note.id)
+      const existingSelection =
+        targetSelectedNoteIds.length > 0
+          ? targetSelectedNoteIds
+          : selectedNoteId
+            ? [selectedNoteId]
+            : []
+      const isToggleSelection = e.metaKey || e.ctrlKey
+      const isAdditiveSelection = e.shiftKey
+      let nextSelection: string[]
+
+      if (isToggleSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection.filter((noteId) => noteId !== note.id)
+          : [...existingSelection, note.id]
+      } else if (isAdditiveSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection
+          : [...existingSelection, note.id]
+      } else if (existingSelection.length > 1 && existingSelection.includes(note.id)) {
+        nextSelection = existingSelection
+      } else {
+        nextSelection = [note.id]
+      }
+
+      selectNoteIds(nextSelection)
+      if (isToggleSelection && !nextSelection.includes(note.id)) {
+        editStateRef.current = null
+        return
+      }
+
       rootRef.current?.focus()
+      const editedNoteIds = mode === 'move' || mode === 'resize' ? nextSelection : [note.id]
       editStateRef.current = {
         mode,
         noteId: note.id,
@@ -830,9 +992,11 @@ const PianoRoll = ({
         originalDurationBeats: note.durationBeats,
         originalPitch: note.pitch,
         originalVelocity: getMidiVelocityValue(note.velocity),
+        editedNoteIds,
+        originalNotes: getOriginalNotesForEdit(editedNoteIds),
       }
     },
-    []
+    [getOriginalNotesForEdit, selectNoteIds, selectedNoteId, targetSelectedNoteIds]
   )
 
   const handleVelocityMouseDown = useCallback(
@@ -845,8 +1009,38 @@ const PianoRoll = ({
 
       const velocity = getMidiVelocityValue(note.velocity)
       hasRecordedEditHistoryRef.current = false
-      setSelectedNoteId(note.id)
+      const existingSelection =
+        targetSelectedNoteIds.length > 0
+          ? targetSelectedNoteIds
+          : selectedNoteId
+            ? [selectedNoteId]
+            : []
+      const isToggleSelection = e.metaKey || e.ctrlKey
+      const isAdditiveSelection = e.shiftKey
+      let nextSelection: string[]
+
+      if (isToggleSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection.filter((noteId) => noteId !== note.id)
+          : [...existingSelection, note.id]
+      } else if (isAdditiveSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection
+          : [...existingSelection, note.id]
+      } else if (existingSelection.length > 1 && existingSelection.includes(note.id)) {
+        nextSelection = existingSelection
+      } else {
+        nextSelection = [note.id]
+      }
+
+      selectNoteIds(nextSelection)
+      if (isToggleSelection && !nextSelection.includes(note.id)) {
+        editStateRef.current = null
+        return
+      }
+
       rootRef.current?.focus()
+      const editedNoteIds = nextSelection.includes(note.id) ? nextSelection : [note.id]
       editStateRef.current = {
         mode: 'velocity',
         noteId: note.id,
@@ -856,10 +1050,19 @@ const PianoRoll = ({
         originalDurationBeats: note.durationBeats,
         originalPitch: note.pitch,
         originalVelocity: velocity,
+        editedNoteIds,
+        originalNotes: getOriginalNotesForEdit(editedNoteIds),
       }
       updateVelocityTooltip(e, velocity, true)
     },
-    [startVelocityPaint, updateVelocityTooltip]
+    [
+      getOriginalNotesForEdit,
+      selectNoteIds,
+      selectedNoteId,
+      startVelocityPaint,
+      targetSelectedNoteIds,
+      updateVelocityTooltip,
+    ]
   )
 
   const handleMouseMove = useCallback(
@@ -873,6 +1076,25 @@ const PianoRoll = ({
         velocityPaintStateRef.current = { points: nextPoints }
         updateVelocityTooltip(e, point.velocity, true)
         applyVelocityPaint(nextPoints)
+        return
+      }
+
+      const marquee = marqueeStateRef.current
+      if (marquee) {
+        const point = getGridPoint(e)
+        if (!point) return
+
+        const nextMarqueeState = {
+          ...marquee,
+          currentX: Math.max(PIANO_ROLL_GUTTER_WIDTH, point.x),
+          currentY: clamp(point.y, 0, PITCH_COUNT * PITCH_HEIGHT),
+          didDrag:
+            marquee.didDrag ||
+            Math.abs(e.clientX - (pendingGridNoteRef.current?.startClientX ?? e.clientX)) > 4 ||
+            Math.abs(e.clientY - (pendingGridNoteRef.current?.startClientY ?? e.clientY)) > 4,
+        }
+        marqueeStateRef.current = nextMarqueeState
+        setMarqueeState(nextMarqueeState)
         return
       }
 
@@ -895,54 +1117,141 @@ const PianoRoll = ({
         const deltaVelocity = Math.round(
           ((editState.startClientY - e.clientY) / VELOCITY_LANE_HEIGHT) * MAX_MIDI_VELOCITY
         )
-        const velocity = clamp(
-          editState.originalVelocity + deltaVelocity,
-          MIN_MIDI_VELOCITY,
-          MAX_MIDI_VELOCITY
+        const editedNoteIdSet = new Set(editState.editedNoteIds)
+        let tooltipVelocity = editState.originalVelocity
+        updateNotes(
+          currentNotes.map((note) => {
+            if (!editedNoteIdSet.has(note.id)) return note
+
+            const originalNote = editState.originalNotes.find(
+              (candidate) => candidate.id === note.id
+            )
+            const velocity = clamp(
+              (originalNote?.velocity ?? editState.originalVelocity) + deltaVelocity,
+              MIN_MIDI_VELOCITY,
+              MAX_MIDI_VELOCITY
+            )
+            if (note.id === editState.noteId) {
+              tooltipVelocity = velocity
+            }
+            return { ...note, velocity }
+          })
         )
-        updateVelocityTooltip(e, velocity, true)
-        updateNote(editState.noteId, {
-          velocity,
-        })
+        updateVelocityTooltip(e, tooltipVelocity, true)
         return
       }
 
       if (editState.mode === 'move') {
-        const maxStartBeat = Math.max(0, clipDurationBeats - editState.originalDurationBeats)
-        updateNote(editState.noteId, {
-          startBeat: clamp(
-            quantizeBeat(editState.originalStartBeat + deltaBeats, snapIncrement),
-            0,
-            maxStartBeat
-          ),
-          pitch: clamp(
-            editState.originalPitch + deltaPitches,
-            MIN_PITCH,
-            MIN_PITCH + PITCH_COUNT - 1
-          ),
-        })
+        const editedNoteIdSet = new Set(editState.editedNoteIds)
+        updateNotes(
+          currentNotes.map((note) => {
+            if (!editedNoteIdSet.has(note.id)) return note
+            const originalNote = editState.originalNotes.find(
+              (candidate) => candidate.id === note.id
+            )
+            if (!originalNote) return note
+
+            const maxStartBeat = Math.max(0, clipDurationBeats - originalNote.durationBeats)
+            return {
+              ...note,
+              startBeat: clamp(
+                quantizeBeat(originalNote.startBeat + deltaBeats, snapIncrement),
+                0,
+                maxStartBeat
+              ),
+              pitch: clamp(
+                originalNote.pitch + deltaPitches,
+                MIN_PITCH,
+                MIN_PITCH + PITCH_COUNT - 1
+              ),
+            }
+          })
+        )
         return
       }
 
-      const newDuration = clamp(
-        quantizeBeat(editState.originalDurationBeats + deltaBeats, snapIncrement),
-        snapIncrement,
-        Math.max(snapIncrement, clipDurationBeats - editState.originalStartBeat)
+      const editedNoteIdSet = new Set(editState.editedNoteIds)
+      updateNotes(
+        currentNotes.map((note) => {
+          if (!editedNoteIdSet.has(note.id)) return note
+          const originalNote = editState.originalNotes.find((candidate) => candidate.id === note.id)
+          if (!originalNote) return note
+
+          const newDuration = clamp(
+            quantizeBeat(originalNote.durationBeats + deltaBeats, snapIncrement),
+            snapIncrement,
+            Math.max(snapIncrement, clipDurationBeats - originalNote.startBeat)
+          )
+          return { ...note, durationBeats: newDuration }
+        })
       )
-      updateNote(editState.noteId, { durationBeats: newDuration })
     },
     [
       applyVelocityPaint,
       clipDurationBeats,
+      getGridPoint,
       getVelocityPaintPoint,
+      getNormalizedMarqueeRect,
       onBeginMidiEdit,
       snapIncrement,
       updateNote,
+      updateNotes,
       updateVelocityTooltip,
     ]
   )
 
   const handleMouseUp = useCallback(() => {
+    if (marqueeStateRef.current) {
+      const marquee = marqueeStateRef.current
+      const pendingGridNote = pendingGridNoteRef.current
+
+      marqueeStateRef.current = null
+      pendingGridNoteRef.current = null
+      setMarqueeState(null)
+
+      if (marquee.didDrag) {
+        if (pendingGridNote?.createdNoteId) {
+          updateNotes(notesRef.current.filter((note) => note.id !== pendingGridNote.createdNoteId))
+        }
+        const marqueeNoteIds = getNoteIdsInMarquee(marquee)
+        selectNoteIds(
+          marquee.additive ? [...marquee.baseSelectedNoteIds, ...marqueeNoteIds] : marqueeNoteIds
+        )
+      } else if (pendingGridNote && !pendingGridNote.createdNoteId) {
+        onBeginMidiEdit?.()
+        const newNote: MidiNote = {
+          id: crypto.randomUUID(),
+          pitch: pendingGridNote.pitch,
+          startBeat: pendingGridNote.startBeat,
+          durationBeats: snapIncrement,
+          velocity: DEFAULT_MIDI_VELOCITY,
+        }
+
+        updateNotes([...notesRef.current, newNote])
+        selectNoteIds([newNote.id])
+        editStateRef.current = {
+          mode: 'draw',
+          noteId: newNote.id,
+          startClientX: pendingGridNote.startClientX,
+          startClientY: pendingGridNote.startClientY,
+          originalStartBeat: newNote.startBeat,
+          originalDurationBeats: newNote.durationBeats,
+          originalPitch: newNote.pitch,
+          originalVelocity: getMidiVelocityValue(newNote.velocity),
+          editedNoteIds: [newNote.id],
+          originalNotes: [
+            {
+              id: newNote.id,
+              startBeat: newNote.startBeat,
+              durationBeats: newNote.durationBeats,
+              pitch: newNote.pitch,
+              velocity: getMidiVelocityValue(newNote.velocity),
+            },
+          ],
+        }
+      }
+    }
+
     if (editStateRef.current?.mode === 'velocity') {
       hideVelocityTooltip()
     }
@@ -953,7 +1262,14 @@ const PianoRoll = ({
     velocityPaintStateRef.current = null
     hasRecordedEditHistoryRef.current = false
     setPaintedVelocityNoteIds([])
-  }, [hideVelocityTooltip])
+  }, [
+    getNoteIdsInMarquee,
+    hideVelocityTooltip,
+    onBeginMidiEdit,
+    selectNoteIds,
+    snapIncrement,
+    updateNotes,
+  ])
 
   const handleVelocityLaneMouseDown = useCallback(
     (event: React.MouseEvent) => {
@@ -965,12 +1281,17 @@ const PianoRoll = ({
 
   const handleDeleteNote = useCallback(
     (noteId: string) => {
+      const noteIdsToDelete = targetSelectedNoteIds.includes(noteId)
+        ? targetSelectedNoteIds
+        : [noteId]
+      const noteIdSet = new Set(noteIdsToDelete)
       onBeginMidiEdit?.()
-      updateNotes(notesRef.current.filter((note) => note.id !== noteId))
-      setSelectedNoteId((current) => (current === noteId ? null : current))
-      setHoveredVelocityNoteId((current) => (current === noteId ? null : current))
+      updateNotes(notesRef.current.filter((note) => !noteIdSet.has(note.id)))
+      setSelectedNoteIds((current) => current.filter((selectedId) => !noteIdSet.has(selectedId)))
+      setSelectedNoteId((current) => (current && noteIdSet.has(current) ? null : current))
+      setHoveredVelocityNoteId((current) => (current && noteIdSet.has(current) ? null : current))
     },
-    [onBeginMidiEdit, updateNotes]
+    [onBeginMidiEdit, targetSelectedNoteIds, updateNotes]
   )
 
   const handleClearNotes = useCallback(() => {
@@ -982,6 +1303,7 @@ const PianoRoll = ({
     onBeginMidiEdit?.()
     updateNotes([])
     setSelectedNoteId(null)
+    setSelectedNoteIds([])
     setIsClearConfirmOpen(false)
     hideVelocityTooltip()
     rootRef.current?.focus()
@@ -1001,17 +1323,27 @@ const PianoRoll = ({
         tagName === 'TEXTAREA' ||
         tagName === 'SELECT' ||
         target?.isContentEditable
-      if (isTextEntry || !selectedNoteId) return
+      if (isTextEntry || targetSelectedNoteIds.length === 0) return
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
 
       event.preventDefault()
       event.stopPropagation()
-      handleDeleteNote(selectedNoteId)
+      handleDeleteNote(targetSelectedNoteIds[targetSelectedNoteIds.length - 1])
     },
-    [handleDeleteNote, selectedNoteId]
+    [handleDeleteNote, targetSelectedNoteIds]
   )
 
   useEffect(() => {
+    setSelectedNoteIds((current) => {
+      const next = current.filter((noteId) => notes.some((note) => note.id === noteId))
+      if (
+        next.length === current.length &&
+        next.every((noteId, index) => noteId === current[index])
+      ) {
+        return current
+      }
+      return next
+    })
     if (!selectedNoteId) return
     if (!notes.some((note) => note.id === selectedNoteId)) {
       setSelectedNoteId(null)
@@ -1319,13 +1651,32 @@ const PianoRoll = ({
               />
             )}
 
+            {marqueeState?.didDrag && (
+              <div
+                className="piano-roll__marquee"
+                style={{
+                  left: getNormalizedMarqueeRect(marqueeState).left,
+                  top: getNormalizedMarqueeRect(marqueeState).top,
+                  width:
+                    getNormalizedMarqueeRect(marqueeState).right -
+                    getNormalizedMarqueeRect(marqueeState).left,
+                  height:
+                    getNormalizedMarqueeRect(marqueeState).bottom -
+                    getNormalizedMarqueeRect(marqueeState).top,
+                }}
+                aria-hidden="true"
+              />
+            )}
+
             {notes.map((note) => {
               const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
               if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
+              const isSelected = targetSelectedNoteIds.includes(note.id)
+              const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${selectedNoteId === note.id ? ' piano-roll__note--selected' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
                   style={{
                     left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
                     top: pitchIndex * PITCH_HEIGHT,
@@ -1374,13 +1725,14 @@ const PianoRoll = ({
             {velocityLaneNotes.map(({ note, stackIndex }) => {
               const velocity = getMidiVelocityValue(note.velocity)
               const height = (velocity / MAX_MIDI_VELOCITY) * (VELOCITY_LANE_HEIGHT - 18)
-              const isSelected = selectedNoteId === note.id
+              const isSelected = targetSelectedNoteIds.includes(note.id)
+              const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               const isHovered = hoveredVelocityNoteId === note.id
               const isPainted = paintedVelocityNoteIds.includes(note.id)
               return (
                 <div
                   key={`velocity-${note.id}`}
-                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}${isPainted ? ' piano-roll__velocity-bar--painted' : ''}`}
+                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isGroupSelected ? ' piano-roll__velocity-bar--group-selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}${isPainted ? ' piano-roll__velocity-bar--painted' : ''}`}
                   style={{
                     left:
                       PIANO_ROLL_GUTTER_WIDTH +
@@ -1392,11 +1744,11 @@ const PianoRoll = ({
                   onMouseDown={handleVelocityMouseDown(note)}
                   onMouseEnter={(event) => {
                     setHoveredVelocityNoteId(note.id)
-                    updateVelocityTooltip(event, velocity, selectedNoteId === note.id)
+                    updateVelocityTooltip(event, velocity, isSelected)
                   }}
                   onMouseMove={(event) => {
                     if (editStateRef.current?.mode === 'velocity') return
-                    updateVelocityTooltip(event, velocity, selectedNoteId === note.id)
+                    updateVelocityTooltip(event, velocity, isSelected)
                   }}
                   onMouseLeave={() => {
                     setHoveredVelocityNoteId((current) => (current === note.id ? null : current))
