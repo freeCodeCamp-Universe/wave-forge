@@ -22,6 +22,7 @@ export interface TopBarProps {
   midiMessage?: string | null
   timeSignature: [number, number]
   metronomeEnabled: boolean
+  loopEnabled: boolean
   countInMode: CountInMode
   onPlay: () => void
   onPause: () => void
@@ -31,6 +32,7 @@ export interface TopBarProps {
   onBpmChange: (bpm: number) => void
   onTimeSignatureChange: (timeSignature: [number, number]) => void
   onMetronomeToggle: () => void
+  onLoopToggle: () => void
   onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
@@ -49,6 +51,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     midiMessage,
     timeSignature,
     metronomeEnabled,
+    loopEnabled,
     countInMode,
     onPlay,
     onPause,
@@ -58,6 +61,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     onBpmChange,
     onTimeSignatureChange,
     onMetronomeToggle,
+    onLoopToggle,
     onCountInModeChange,
     onMidiInputSelect,
     bpm,
@@ -77,6 +81,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         midiMessage={midiMessage}
         timeSignature={timeSignature}
         metronomeEnabled={metronomeEnabled}
+        loopEnabled={loopEnabled}
         countInMode={countInMode}
         onPlay={onPlay}
         onPause={onPause}
@@ -86,6 +91,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onBpmChange={onBpmChange}
         onTimeSignatureChange={onTimeSignatureChange}
         onMetronomeToggle={onMetronomeToggle}
+        onLoopToggle={onLoopToggle}
         onCountInModeChange={onCountInModeChange}
         onMidiInputSelect={onMidiInputSelect}
       />

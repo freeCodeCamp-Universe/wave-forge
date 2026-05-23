@@ -1,7 +1,12 @@
 import * as Tone from 'tone'
 import type { TimelineState, Track } from '../../timeline/types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
-import { beatsToSeconds, getPlayheadPosition, midiClipToScheduledNotes } from '../scheduler'
+import {
+  beatsToSeconds,
+  getLoopRegion,
+  getPlayheadPosition,
+  midiClipToScheduledNotes,
+} from '../scheduler'
 import { EffectsChain } from '../effects/EffectsChain'
 import { SimpleSynth } from '../synth'
 import type {
@@ -162,6 +167,7 @@ export class MultiTrackPlaybackEngine {
     }
 
     const hasSolo = this.hasSoloedTrack(timeline)
+    const loopRegion = getLoopRegion(timeline)
     let scheduledCount = 0
     const loadPromises: Promise<void>[] = []
 
@@ -218,7 +224,13 @@ export class MultiTrackPlaybackEngine {
             clip,
             playheadPosition,
             timeline.bpm,
-            timeline.timeSignature
+            timeline.timeSignature,
+            loopRegion
+              ? {
+                  loopStartBeat: loopRegion.startBeat,
+                  loopEndBeat: loopRegion.endBeat,
+                }
+              : undefined
           )
 
           for (const note of scheduledNotes) {

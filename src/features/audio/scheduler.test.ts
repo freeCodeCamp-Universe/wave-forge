@@ -8,6 +8,8 @@ import {
   getPlayheadPosition,
   beatsToTimePosition,
   getTimelineEndSeconds,
+  getLoopRegion,
+  wrapTransportSecondsForLoop,
 } from './scheduler'
 import type { TimelineState } from '../timeline/types'
 import {
@@ -390,6 +392,60 @@ describe('Audio Scheduler', () => {
       expect(result[0].absoluteBeat).toBe(4)
       expect(result[0].transportTimeSeconds).toBeCloseTo(8 / 3)
       expect(result[0].durationSeconds).toBe(2)
+    })
+
+    it('filters MIDI notes to the active loop region', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(3, 0, 0),
+        '#dbb8ff',
+        [
+          { id: 'before-loop', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 0.8 },
+          { id: 'in-loop', pitch: 62, startBeat: 4, durationBeats: 1, velocity: 0.8 },
+          { id: 'after-loop', pitch: 64, startBeat: 8, durationBeats: 1, velocity: 0.8 },
+        ]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4], {
+        loopStartBeat: 4,
+        loopEndBeat: 8,
+      })
+
+      expect(result.map((scheduledNote) => scheduledNote.note.id)).toEqual(['in-loop'])
+      expect(result[0].transportTimeSeconds).toBe(2)
+    })
+  })
+
+  describe('loop helpers', () => {
+    it('returns the active loop region in beats and seconds', () => {
+      const timeline = {
+        ...createTimelineState(120, [4, 4]),
+        loopEnabled: true,
+        loopStart: createTimePosition(2, 0, 0),
+        loopEnd: createTimePosition(3, 0, 0),
+      }
+
+      expect(getLoopRegion(timeline)).toEqual({
+        startBeat: 4,
+        endBeat: 8,
+        startSeconds: 2,
+        endSeconds: 4,
+      })
+    })
+
+    it('wraps transport seconds back to the loop start', () => {
+      const timeline = {
+        ...createTimelineState(120, [4, 4]),
+        loopEnabled: true,
+        loopStart: createTimePosition(2, 0, 0),
+        loopEnd: createTimePosition(3, 0, 0),
+      }
+
+      expect(wrapTransportSecondsForLoop(4, timeline)).toBe(2)
+      expect(wrapTransportSecondsForLoop(1, timeline)).toBe(2)
+      expect(wrapTransportSecondsForLoop(3, timeline)).toBe(3)
     })
   })
 

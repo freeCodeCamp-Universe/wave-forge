@@ -200,6 +200,35 @@ describe('Timeline track controls', () => {
     expect(onSeek).toHaveBeenCalledWith(2)
   })
 
+  it('updates the loop region by dragging a ruler handle', () => {
+    const onLoopRegionChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onLoopRegionChange={onLoopRegionChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
+      clientX: 980,
+      clientY: 12,
+    })
+    fireEvent.mouseMove(canvas, {
+      clientX: 780,
+      clientY: 12,
+    })
+    fireEvent.mouseUp(canvas)
+
+    expect(onLoopRegionChange).toHaveBeenCalledWith(
+      { bars: 1, beats: 0, sixteenths: 0 },
+      { bars: 4, beats: 0, sixteenths: 0 }
+    )
+  })
+
   it('keeps recording preview clips from intercepting playhead moves', () => {
     const onSeek = vi.fn()
     const onSelectedClipChange = vi.fn()

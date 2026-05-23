@@ -308,16 +308,20 @@ describe('App MIDI recording countdown', () => {
     fireEvent.click(
       screen.getAllByRole('button', { name: 'Arm track for recording: MIDI Track 1' })[0]
     )
+    fireEvent.change(screen.getByLabelText('Count-in'), {
+      target: { value: '1-bar' },
+    })
     fireEvent.click(screen.getByTitle('Record'))
 
-    expect(screen.getByRole('dialog', { name: 'Recording starts in' })).toBeInTheDocument()
-    expect(screen.getByText('3')).toBeInTheDocument()
-    expect(screen.getByText('Target: MIDI Track 1')).toBeInTheDocument()
+    const countdownDialog = screen.getByRole('dialog', { name: 'Recording starts in' })
+    expect(countdownDialog).toBeInTheDocument()
+    expect(countdownDialog).toHaveTextContent('4')
+    expect(countdownDialog).toHaveTextContent('Target: MIDI Track 1')
 
     act(() => {
       vi.advanceTimersByTime(1000)
     })
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(countdownDialog).toHaveTextContent('2')
 
     act(() => {
       vi.advanceTimersByTime(2000)

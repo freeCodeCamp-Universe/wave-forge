@@ -29,6 +29,18 @@ export interface ScheduledMidiNote {
   durationSeconds: number
 }
 
+export interface LoopRegion {
+  startBeat: number
+  endBeat: number
+  startSeconds: number
+  endSeconds: number
+}
+
+export interface MidiScheduleOptions {
+  loopStartBeat?: number
+  loopEndBeat?: number
+}
+
 export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip[] => {
   const clips: ScheduledClip[] = []
 
@@ -68,16 +80,55 @@ export const getTimelineEndSeconds = (timeline: TimelineState): number => {
   return beatsToSeconds(endBeat, timeline.bpm)
 }
 
+export const getLoopRegion = (timeline: TimelineState): LoopRegion | null => {
+  if (!timeline.loopEnabled) return null
+
+  const startBeat = timePositionToBeats(timeline.loopStart, timeline.timeSignature)
+  const endBeat = timePositionToBeats(timeline.loopEnd, timeline.timeSignature)
+
+  if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat <= startBeat) {
+    return null
+  }
+
+  return {
+    startBeat,
+    endBeat,
+    startSeconds: beatsToSeconds(startBeat, timeline.bpm),
+    endSeconds: beatsToSeconds(endBeat, timeline.bpm),
+  }
+}
+
+export const wrapTransportSecondsForLoop = (
+  transportSeconds: number,
+  timeline: TimelineState
+): number => {
+  const loopRegion = getLoopRegion(timeline)
+  if (!loopRegion) return Math.max(0, transportSeconds)
+
+  if (transportSeconds >= loopRegion.endSeconds) {
+    return loopRegion.startSeconds
+  }
+
+  if (transportSeconds < loopRegion.startSeconds) {
+    return loopRegion.startSeconds
+  }
+
+  return Math.max(0, transportSeconds)
+}
+
 export const midiClipToScheduledNotes = (
   clip: Clip,
   playheadPosition: TimePosition,
   bpm: number,
-  timeSignature: [number, number]
+  timeSignature: [number, number],
+  options: MidiScheduleOptions = {}
 ): ScheduledMidiNote[] => {
   if (clip.type !== 'midi') return []
 
   const clipStartBeat = timePositionToBeats(clip.startTime, timeSignature)
   const playheadBeat = timePositionToBeats(playheadPosition, timeSignature)
+  const effectiveStartBeat = Math.max(playheadBeat, options.loopStartBeat ?? playheadBeat)
+  const effectiveEndBeat = options.loopEndBeat ?? Number.POSITIVE_INFINITY
 
   return (clip.notes ?? [])
     .map((note) => {
@@ -92,7 +143,11 @@ export const midiClipToScheduledNotes = (
         durationSeconds: beatsToSeconds(note.durationBeats, bpm),
       }
     })
-    .filter((scheduledNote) => scheduledNote.absoluteBeat >= playheadBeat)
+    .filter(
+      (scheduledNote) =>
+        scheduledNote.absoluteBeat >= effectiveStartBeat &&
+        scheduledNote.absoluteBeat < effectiveEndBeat
+    )
     .sort((a, b) => a.absoluteBeat - b.absoluteBeat)
 }
 

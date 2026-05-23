@@ -1,4 +1,4 @@
-import { Circle, Pause, Play, Rewind, Square, Volume2 } from 'lucide-react'
+import { Circle, Pause, Play, Repeat, Rewind, Square, Volume2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import type { CountInMode } from '../../audio/metronome'
 import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
@@ -22,6 +22,7 @@ export interface TransportBarProps {
   midiMessage?: string | null
   timeSignature: [number, number]
   metronomeEnabled: boolean
+  loopEnabled: boolean
   countInMode: CountInMode
   onPause: () => void
   onRewind?: () => void
@@ -31,6 +32,7 @@ export interface TransportBarProps {
   onBpmChange: (bpm: number) => void
   onTimeSignatureChange: (timeSignature: [number, number]) => void
   onMetronomeToggle: () => void
+  onLoopToggle: () => void
   onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
 }
@@ -48,6 +50,7 @@ export const TransportBar = ({
   midiMessage = null,
   timeSignature,
   metronomeEnabled,
+  loopEnabled,
   countInMode,
   onPause,
   onRewind,
@@ -57,6 +60,7 @@ export const TransportBar = ({
   onBpmChange,
   onTimeSignatureChange,
   onMetronomeToggle,
+  onLoopToggle,
   onCountInModeChange,
   onMidiInputSelect,
 }: TransportBarProps) => {
@@ -192,6 +196,15 @@ export const TransportBar = ({
         onClick={onMetronomeToggle}
       >
         <Volume2 size={14} strokeWidth={2.25} aria-hidden="true" />
+      </button>
+      <button
+        className={`btn btn-icon transport-btn${loopEnabled ? ' active' : ''}`}
+        title={loopEnabled ? 'Loop On' : 'Loop Off'}
+        aria-label="Loop"
+        aria-pressed={loopEnabled}
+        onClick={onLoopToggle}
+      >
+        <Repeat size={14} strokeWidth={2.25} aria-hidden="true" />
       </button>
       <span className="transport-time">{currentTimeLabel}</span>
       <label className="transport-bpm-label" htmlFor="transport-bpm">

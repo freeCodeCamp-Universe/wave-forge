@@ -1588,6 +1588,15 @@ function App() {
       return
     }
 
+    if (timeline.loopEnabled) {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        loopEnabled: false,
+      }))
+    }
+
     const targetTracks = timeline.tracks.filter((track) => targetTrackIds.includes(track.id))
     const hasAudioTargets = targetTracks.some((track) => track.type !== 'midi')
     const midiTargetTrack = targetTracks.find((track) => track.type === 'midi') ?? null
@@ -1622,10 +1631,13 @@ function App() {
     midiCountdownValue,
     recordingState,
     resolveRecordingTargetTrackIds,
+    markProjectDirty,
+    recordUndoSnapshot,
     scheduleCountInMetronome,
     startMidiCountdown,
     startRecording,
     timeline.tracks,
+    timeline.loopEnabled,
   ])
 
   const handlePlay = useCallback(async () => {
@@ -1734,6 +1746,28 @@ function App() {
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((prev) => setTimeSignature(prev, nextTimeSignature))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleLoopToggle = useCallback(() => {
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      loopEnabled: !current.loopEnabled,
+    }))
+  }, [markProjectDirty, recordUndoSnapshot])
+
+  const handleLoopRegionChange = useCallback(
+    (loopStart: TimelineState['loopStart'], loopEnd: TimelineState['loopEnd']) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        loopStart,
+        loopEnd,
+      }))
     },
     [markProjectDirty, recordUndoSnapshot]
   )
@@ -3032,6 +3066,7 @@ function App() {
             bpm={bpm}
             timeSignature={timeline.timeSignature}
             metronomeEnabled={isMetronomeEnabled}
+            loopEnabled={timeline.loopEnabled}
             countInMode={countInMode}
             availableMidiInputs={availableMidiInputs}
             selectedMidiInputId={selectedMidiInputId}
@@ -3049,6 +3084,7 @@ function App() {
             onBpmChange={handleBpmChange}
             onTimeSignatureChange={handleTimeSignatureChange}
             onMetronomeToggle={() => setIsMetronomeEnabled((enabled) => !enabled)}
+            onLoopToggle={handleLoopToggle}
             onCountInModeChange={setCountInMode}
             onMidiInputSelect={selectMidiInput}
           />
@@ -3192,6 +3228,7 @@ function App() {
                 onSelectedClipChange={selectClip}
                 onCreateMidiClip={handleCreateMidiClip}
                 onSeek={handleSeek}
+                onLoopRegionChange={handleLoopRegionChange}
                 onVolumeChange={handleVolumeChange}
                 selectedTrackId={selectedTrackId}
                 onSelectTrack={handleTrackSelect}

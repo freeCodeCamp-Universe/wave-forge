@@ -15,7 +15,9 @@ const HEADER_HEIGHT = 30
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 10
 const RESIZE_HANDLE_WIDTH = 8
+const LOOP_HANDLE_HIT_WIDTH = 10
 const SNAP_RESOLUTION = 0.25
+const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
 const CLIP_OVERLAP_LANE_OFFSET = 7
 const MAX_CLIP_OVERLAP_LANES = 3
 
@@ -329,7 +331,15 @@ interface RenderData {
   playheadBeat: number
   dragState: DragState | null
   scrubBeats: number | null
+  loopDragState: LoopDragState | null
   recordingPreviewWaveforms: Map<string, Float32Array> | null
+}
+
+interface LoopDragState {
+  edge: 'start' | 'end'
+  startBeat: number
+  endBeat: number
+  currentBeat: number
 }
 
 export interface TimelineRulerTick {
@@ -411,6 +421,100 @@ const drawRuler = (
       ctx.lineTo(tick.x, HEADER_HEIGHT)
       ctx.stroke()
     })
+}
+
+const getLoopRangeBeats = (
+  timeline: TimelineState,
+  override: LoopDragState | null = null
+): { startBeat: number; endBeat: number } | null => {
+  if (override) {
+    return {
+      startBeat: override.edge === 'start' ? override.currentBeat : override.startBeat,
+      endBeat: override.edge === 'end' ? override.currentBeat : override.endBeat,
+    }
+  }
+
+  const startBeat = timePositionToBeats(timeline.loopStart, timeline.timeSignature)
+  const endBeat = timePositionToBeats(timeline.loopEnd, timeline.timeSignature)
+  if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat) || endBeat <= startBeat) {
+    return null
+  }
+
+  return { startBeat, endBeat }
+}
+
+const getLoopHandleHit = (
+  x: number,
+  y: number,
+  timeline: TimelineState,
+  viewport: TimelineViewport
+): 'start' | 'end' | null => {
+  if (y > HEADER_HEIGHT || x <= TRACK_HEADER_WIDTH) return null
+
+  const loopRange = getLoopRangeBeats(timeline)
+  if (!loopRange) return null
+
+  const startX = timeToGridX(loopRange.startBeat, viewport)
+  const endX = timeToGridX(loopRange.endBeat, viewport)
+
+  if (Math.abs(x - startX) <= LOOP_HANDLE_HIT_WIDTH) return 'start'
+  if (Math.abs(x - endX) <= LOOP_HANDLE_HIT_WIDTH) return 'end'
+
+  return null
+}
+
+const drawLoopRegion = (
+  ctx: CanvasRenderingContext2D,
+  timeline: TimelineState,
+  viewport: TimelineViewport,
+  width: number,
+  height: number,
+  override: LoopDragState | null
+): void => {
+  const loopRange = getLoopRangeBeats(timeline, override)
+  if (!loopRange) return
+
+  const startBeat = Math.min(loopRange.startBeat, loopRange.endBeat)
+  const endBeat = Math.max(loopRange.startBeat, loopRange.endBeat)
+  const startX = Math.max(TRACK_HEADER_WIDTH, timeToGridX(startBeat, viewport))
+  const endX = Math.min(width, timeToGridX(endBeat, viewport))
+
+  if (endX <= TRACK_HEADER_WIDTH || startX >= width || endX <= startX) return
+
+  const isEnabled = timeline.loopEnabled
+  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.12)' : 'rgba(133, 133, 145, 0.1)'
+  ctx.fillRect(startX, HEADER_HEIGHT, endX - startX, Math.max(0, height - HEADER_HEIGHT))
+
+  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.26)' : 'rgba(133, 133, 145, 0.18)'
+  ctx.fillRect(startX, 0, endX - startX, HEADER_HEIGHT)
+
+  const drawHandle = (x: number, edge: 'start' | 'end') => {
+    if (x < TRACK_HEADER_WIDTH || x > width) return
+
+    ctx.strokeStyle = isEnabled ? '#acd157' : '#858591'
+    ctx.fillStyle = isEnabled ? '#acd157' : '#858591'
+    ctx.lineWidth = 2
+    ctx.beginPath()
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, height)
+    ctx.stroke()
+
+    ctx.beginPath()
+    if (edge === 'start') {
+      ctx.moveTo(x, 2)
+      ctx.lineTo(x + 8, 8)
+      ctx.lineTo(x, 14)
+    } else {
+      ctx.moveTo(x, 2)
+      ctx.lineTo(x - 8, 8)
+      ctx.lineTo(x, 14)
+    }
+    ctx.closePath()
+    ctx.fill()
+  }
+
+  drawHandle(timeToGridX(startBeat, viewport), 'start')
+  drawHandle(timeToGridX(endBeat, viewport), 'end')
 }
 
 const drawTimelineGridLines = (
@@ -1035,7 +1139,7 @@ const drawPlayhead = (
 }
 
 const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void => {
-  const { timeline, viewport, dragState, playheadBeat, scrubBeats } = data
+  const { timeline, viewport, dragState, playheadBeat, scrubBeats, loopDragState } = data
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
   const canvasWidth = ctx.canvas.getBoundingClientRect().width || ctx.canvas.width
@@ -1055,6 +1159,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     dragState,
     data.recordingPreviewWaveforms
   )
+  drawLoopRegion(ctx, timeline, viewport, canvasWidth, canvasHeight, loopDragState)
 
   const currentBeat =
     scrubBeats !== null
@@ -1121,6 +1226,7 @@ interface TimelineCanvasProps {
   onClipMove: (clipId: string, newStartTime: TimePosition, trackIndex: number) => void
   onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
   onSeek?: (beat: number) => void
+  onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
@@ -1138,6 +1244,7 @@ export const TimelineCanvas = ({
   onClipMove,
   onClipResize,
   onSeek,
+  onLoopRegionChange,
   onSnapEnabled = true,
   recordingPreviewWaveformsRef,
 }: TimelineCanvasProps) => {
@@ -1146,6 +1253,7 @@ export const TimelineCanvas = ({
   const dprRef = useRef(1)
 
   const dragRef = useRef<DragState | null>(null)
+  const loopDragRef = useRef<LoopDragState | null>(null)
   const scrubBeatsRef = useRef<number | null>(null)
   const isScrubbingRef = useRef(false)
 
@@ -1233,6 +1341,42 @@ export const TimelineCanvas = ({
     dragRef.current = null
   }, [onClipMove, onClipResize, onSnapEnabled])
 
+  const commitLoopDrag = useCallback(() => {
+    const loopDrag = loopDragRef.current
+    if (!loopDrag || !onLoopRegionChange) {
+      loopDragRef.current = null
+      return
+    }
+
+    const rawStartBeat =
+      loopDrag.edge === 'start' ? loopDrag.currentBeat : loopDrag.startBeat
+    const rawEndBeat = loopDrag.edge === 'end' ? loopDrag.currentBeat : loopDrag.endBeat
+    const startBeat = Math.min(rawStartBeat, rawEndBeat - MIN_LOOP_REGION_BEATS)
+    const endBeat = Math.max(rawEndBeat, startBeat + MIN_LOOP_REGION_BEATS)
+    const snappedStart = onSnapEnabled
+      ? snapToGrid(
+          beatsToTimePosition(startBeat, viewportRef.current.timeSignature),
+          viewportRef.current.timeSignature
+        )
+      : beatsToTimePosition(startBeat, viewportRef.current.timeSignature)
+    const snappedStartBeat = timePositionToBeats(snappedStart, viewportRef.current.timeSignature)
+    const snappedEnd = onSnapEnabled
+      ? snapToGrid(
+          beatsToTimePosition(
+            Math.max(endBeat, snappedStartBeat + MIN_LOOP_REGION_BEATS),
+            viewportRef.current.timeSignature
+          ),
+          viewportRef.current.timeSignature
+        )
+      : beatsToTimePosition(
+          Math.max(endBeat, snappedStartBeat + MIN_LOOP_REGION_BEATS),
+          viewportRef.current.timeSignature
+        )
+
+    onLoopRegionChange(snappedStart, snappedEnd)
+    loopDragRef.current = null
+  }, [onLoopRegionChange, onSnapEnabled])
+
   const getMousePos = useCallback((e: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current
     if (!canvas) return null
@@ -1251,6 +1395,26 @@ export const TimelineCanvas = ({
         scrubBeatsRef.current = Math.max(0, beats)
         canvasRef.current!.style.cursor = 'ew-resize'
         if (onSeek) onSeek(Math.max(0, beats))
+      }
+
+      const loopHandle = getLoopHandleHit(
+        pos.x,
+        pos.y,
+        timelineRef.current,
+        viewportRef.current
+      )
+      if (loopHandle) {
+        const loopRange = getLoopRangeBeats(timelineRef.current)
+        if (!loopRange) return
+
+        loopDragRef.current = {
+          edge: loopHandle,
+          startBeat: loopRange.startBeat,
+          endBeat: loopRange.endBeat,
+          currentBeat: loopHandle === 'start' ? loopRange.startBeat : loopRange.endBeat,
+        }
+        canvasRef.current!.style.cursor = 'ew-resize'
+        return
       }
 
       if (pos.y <= HEADER_HEIGHT && pos.x > TRACK_HEADER_WIDTH) {
@@ -1305,7 +1469,35 @@ export const TimelineCanvas = ({
         return
       }
 
+      if (loopDragRef.current) {
+        const beat = Math.max(0, gridXToTime(pos.x, viewportRef.current))
+        if (loopDragRef.current.edge === 'start') {
+          loopDragRef.current.currentBeat = Math.min(
+            beat,
+            loopDragRef.current.endBeat - MIN_LOOP_REGION_BEATS
+          )
+        } else {
+          loopDragRef.current.currentBeat = Math.max(
+            beat,
+            loopDragRef.current.startBeat + MIN_LOOP_REGION_BEATS
+          )
+        }
+        canvasRef.current!.style.cursor = 'ew-resize'
+        return
+      }
+
       if (!dragRef.current) {
+        const loopHandle = getLoopHandleHit(
+          pos.x,
+          pos.y,
+          timelineRef.current,
+          viewportRef.current
+        )
+        if (loopHandle) {
+          canvasRef.current!.style.cursor = 'ew-resize'
+          return
+        }
+
         const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
         if (hit?.edge) {
           canvasRef.current!.style.cursor = hit.edge === 'body' ? 'move' : 'ew-resize'
@@ -1335,7 +1527,7 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getMousePos, handleMouseDown]
+    [getMousePos]
   )
 
   const handleMouseUp = useCallback(() => {
@@ -1355,7 +1547,12 @@ export const TimelineCanvas = ({
     if (dragRef.current) {
       commitDrag()
     }
-  }, [commitDrag, onSeek])
+
+    if (loopDragRef.current) {
+      commitLoopDrag()
+      canvasRef.current!.style.cursor = 'default'
+    }
+  }, [commitDrag, commitLoopDrag, onSeek])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1392,6 +1589,7 @@ export const TimelineCanvas = ({
         playheadBeat: playheadBeatRef.current ?? 0,
         dragState: dragRef.current,
         scrubBeats: scrubBeatsRef.current,
+        loopDragState: loopDragRef.current,
         recordingPreviewWaveforms: recordingPreviewWaveformsRef?.current ?? null,
       })
 

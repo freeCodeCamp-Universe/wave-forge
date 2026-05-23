@@ -8,6 +8,7 @@ const renderTransportBar = (props: Partial<TransportBarProps> = {}) => {
     bpm: 120,
     timeSignature: [4, 4],
     metronomeEnabled: false,
+    loopEnabled: false,
     countInMode: 'off',
     currentTimeLabel: '001:01:00',
     onPause: vi.fn(),
@@ -16,6 +17,7 @@ const renderTransportBar = (props: Partial<TransportBarProps> = {}) => {
     onBpmChange: vi.fn(),
     onTimeSignatureChange: vi.fn(),
     onMetronomeToggle: vi.fn(),
+    onLoopToggle: vi.fn(),
     onCountInModeChange: vi.fn(),
   }
 
@@ -139,5 +141,16 @@ describe('TransportBar metronome controls', () => {
     })
 
     expect(onCountInModeChange).toHaveBeenCalledWith('2-bars')
+  })
+})
+
+describe('TransportBar loop controls', () => {
+  it('toggles looping', () => {
+    const onLoopToggle = vi.fn()
+    renderTransportBar({ onLoopToggle })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Loop' }))
+
+    expect(onLoopToggle).toHaveBeenCalledTimes(1)
   })
 })

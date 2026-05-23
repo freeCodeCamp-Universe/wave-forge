@@ -7,6 +7,7 @@ import {
   createTimelineState,
   createTrack,
 } from '../../timeline/types'
+import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import { useTransport } from './useTransport'
 
 const createPlayableTimeline = () => {
@@ -64,6 +65,7 @@ describe('useTransport', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
     vi.clearAllMocks()
   })
 
@@ -115,6 +117,75 @@ describe('useTransport', () => {
     expect(result.current.isPlaying).toBe(false)
     expect(result.current.currentTime).toBe(2)
     expect(Tone.getTransport().state).toBe('stopped')
+  })
+
+  it('wraps playback to the loop start at the loop end', async () => {
+    const timeline = {
+      ...createPlayableTimeline(),
+      loopEnabled: true,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(2, 0, 0),
+    }
+    const { result } = renderHook(() => useTransport({ timeline }))
+
+    await act(async () => {
+      await result.current.play()
+    })
+
+    await act(async () => {
+      Tone.getTransport().seconds = 2
+      rafCallback?.(0)
+    })
+
+    expect(result.current.isPlaying).toBe(true)
+    expect(result.current.currentTime).toBe(0)
+    expect(Tone.getTransport().seconds).toBe(0)
+  })
+
+  it('wraps at the project end when the loop region extends past recorded audio', async () => {
+    const timeline = {
+      ...createAudioTimeline(),
+      loopEnabled: true,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(5, 0, 0),
+    }
+    const { result } = renderHook(() => useTransport({ timeline }))
+
+    await act(async () => {
+      await result.current.play()
+    })
+
+    await act(async () => {
+      Tone.getTransport().seconds = 2
+      rafCallback?.(0)
+    })
+
+    expect(result.current.isPlaying).toBe(true)
+    expect(result.current.currentTime).toBe(0)
+    expect(Tone.getTransport().seconds).toBe(0)
+  })
+
+  it('reschedules clips when loop playback wraps', async () => {
+    const scheduleSpy = vi.spyOn(MultiTrackPlaybackEngine.prototype, 'scheduleClips')
+    const timeline = {
+      ...createPlayableTimeline(),
+      loopEnabled: true,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(2, 0, 0),
+    }
+    const { result } = renderHook(() => useTransport({ timeline }))
+
+    await act(async () => {
+      await result.current.play()
+    })
+    expect(scheduleSpy).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      Tone.getTransport().seconds = 2
+      rafCallback?.(0)
+    })
+
+    expect(scheduleSpy).toHaveBeenCalledTimes(2)
   })
 
   it('schedules metronome clicks during playback when enabled', async () => {

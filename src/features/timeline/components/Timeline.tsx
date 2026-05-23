@@ -35,6 +35,7 @@ interface TimelineProps {
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
+  onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSelectTrack?: (trackId: string) => void
   onRenameTrack?: (trackId: string, name: string) => void
@@ -59,6 +60,7 @@ export const Timeline = ({
   onTimelineChange,
   onCreateMidiClip,
   onSeek,
+  onLoopRegionChange,
   onVolumeChange,
   onSelectTrack,
   onRenameTrack,
@@ -338,6 +340,7 @@ export const Timeline = ({
           onClipMove={handleClipMove}
           onClipResize={handleClipResize}
           onSeek={handleSeek}
+          onLoopRegionChange={onLoopRegionChange}
           onVolumeChange={onVolumeChange}
           onSnapEnabled={true}
           recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}

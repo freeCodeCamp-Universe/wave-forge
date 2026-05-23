@@ -1,5 +1,5 @@
 import type { RefObject } from 'react'
-import type { TimelineState } from '../../timeline/types'
+import type { TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
 import type { TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
@@ -15,6 +15,7 @@ export interface TimelineContainerProps {
   onSelectedClipChange: (clipId: string | null) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
+  onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
@@ -40,6 +41,7 @@ export const TimelineContainer = ({
   onSelectedClipChange,
   onCreateMidiClip,
   onSeek,
+  onLoopRegionChange,
   onVolumeChange,
   selectedTrackId,
   onSelectTrack,
@@ -78,6 +80,7 @@ export const TimelineContainer = ({
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}
+        onLoopRegionChange={onLoopRegionChange}
         onVolumeChange={onVolumeChange}
         selectedTrackId={selectedTrackId}
         onSelectTrack={onSelectTrack}

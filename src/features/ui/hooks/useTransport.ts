@@ -3,7 +3,11 @@ import * as Tone from 'tone'
 import { MultiTrackPlaybackEngine } from '../../audio/engine/MultiTrackPlaybackEngine'
 import type { TrackSignalChain } from '../../audio/engine/MultiTrackPlaybackEngine'
 import { createMetronomeSchedule, LightweightMetronome } from '../../audio/metronome'
-import { getTimelineEndSeconds } from '../../audio/scheduler'
+import {
+  getLoopRegion,
+  getTimelineEndSeconds,
+  wrapTransportSecondsForLoop,
+} from '../../audio/scheduler'
 import { timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
@@ -48,9 +52,21 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
   const [isPlaying, setIsPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [bpm, setBpmState] = useState(initialBpm)
-  const [loopEnabled, setLoopEnabled] = useState(false)
   const [isInitialized, setIsInitialized] = useState(false)
+  const isLoopWrappingRef = useRef(false)
   const projectEndSeconds = useMemo(() => getTimelineEndSeconds(timeline), [timeline])
+  const loopRegion = useMemo(() => getLoopRegion(timeline), [timeline])
+  const playbackLoopRegion = useMemo(() => {
+    if (!loopRegion) return null
+    if (projectEndSeconds <= loopRegion.startSeconds) return loopRegion
+    if (projectEndSeconds >= loopRegion.endSeconds) return loopRegion
+
+    return {
+      ...loopRegion,
+      endSeconds: projectEndSeconds,
+      endBeat: (projectEndSeconds * timeline.bpm) / 60,
+    }
+  }, [loopRegion, projectEndSeconds, timeline.bpm])
 
   const initialize = useCallback(async () => {
     if (engineRef.current || isInitialized) return
@@ -106,7 +122,20 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       const transportSeconds = Tone.getTransport().seconds
       const nextTime = Number.isFinite(transportSeconds) ? Math.max(0, transportSeconds) : 0
 
-      if (projectEndSeconds > 0 && nextTime >= projectEndSeconds) {
+      if (playbackLoopRegion && nextTime >= playbackLoopRegion.endSeconds) {
+        if (!isLoopWrappingRef.current) {
+          isLoopWrappingRef.current = true
+          Tone.getTransport().seconds = playbackLoopRegion.startSeconds
+          setCurrentTime(playbackLoopRegion.startSeconds)
+          void engineRef.current?.scheduleClips(timeline, mixerState).finally(() => {
+            isLoopWrappingRef.current = false
+            animationId = requestAnimationFrame(updatePlayhead)
+          })
+          return
+        }
+      }
+
+      if (!playbackLoopRegion && projectEndSeconds > 0 && nextTime >= projectEndSeconds) {
         engineRef.current?.stop()
         metronomeRef.current?.clearTransportClicks()
         Tone.getTransport().seconds = projectEndSeconds
@@ -126,7 +155,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         cancelAnimationFrame(animationId)
       }
     }
-  }, [isPlaying, projectEndSeconds])
+  }, [isPlaying, mixerState, playbackLoopRegion, projectEndSeconds, timeline])
 
   const play = useCallback(async () => {
     if (projectEndSeconds <= 0) {
@@ -141,8 +170,11 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
 
     const engine = engineRef.current!
     engine.initializeTracks(timeline.tracks, mixerState)
-    const startSeconds =
+    const baseStartSeconds =
       Number.isFinite(currentTime) && currentTime < projectEndSeconds ? Math.max(0, currentTime) : 0
+    const startSeconds = playbackLoopRegion
+      ? wrapTransportSecondsForLoop(baseStartSeconds, timeline)
+      : baseStartSeconds
     Tone.getTransport().seconds = startSeconds
     setCurrentTime(startSeconds)
 
@@ -159,7 +191,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
         metronomeRef.current = new LightweightMetronome()
       }
       const startBeat = (startSeconds * timeline.bpm) / 60
-      const endBeat = (projectEndSeconds * timeline.bpm) / 60
+      const endBeat = ((playbackLoopRegion?.endSeconds ?? projectEndSeconds) * timeline.bpm) / 60
       metronomeRef.current.scheduleTransportClicks(
         createMetronomeSchedule({
           bpm: timeline.bpm,
@@ -178,7 +210,15 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
     })
-  }, [ensureAudioReady, timeline, mixerState, currentTime, projectEndSeconds, metronomeEnabled])
+  }, [
+    ensureAudioReady,
+    timeline,
+    mixerState,
+    currentTime,
+    projectEndSeconds,
+    playbackLoopRegion,
+    metronomeEnabled,
+  ])
 
   const pause = useCallback(() => {
     if (!engineRef.current) return
@@ -220,9 +260,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     }
   }, [])
 
-  const toggleLoop = useCallback(() => {
-    setLoopEnabled((prev) => !prev)
-  }, [])
+  const toggleLoop = useCallback(() => undefined, [])
 
   const seekTo = useCallback(
     (time: TimePosition) => {
@@ -266,7 +304,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     isPlaying,
     currentTime,
     bpm,
-    loopEnabled,
+    loopEnabled: timeline.loopEnabled,
     isInitialized,
     engine: engineRef.current,
     initialize,
