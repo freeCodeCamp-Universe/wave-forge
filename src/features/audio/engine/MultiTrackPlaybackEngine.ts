@@ -40,7 +40,31 @@ export interface AuxBusSignalChain {
 
 export interface ScheduleClipsOptions {
   playheadSeconds?: number
+  loopEndSeconds?: number
 }
+
+export interface PlaybackScheduleStats {
+  audioClipCount: number
+  midiNoteCount: number
+  automationEventCount: number
+  skippedClipCount: number
+  loadPromiseCount: number
+  scheduleDurationMs: number
+}
+
+const createEmptyScheduleStats = (): PlaybackScheduleStats => ({
+  audioClipCount: 0,
+  midiNoteCount: 0,
+  automationEventCount: 0,
+  skippedClipCount: 0,
+  loadPromiseCount: 0,
+  scheduleDurationMs: 0,
+})
+
+const getPerformanceNow = (): number =>
+  typeof performance !== 'undefined' && typeof performance.now === 'function'
+    ? performance.now()
+    : Date.now()
 
 export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
@@ -48,12 +72,14 @@ export class MultiTrackPlaybackEngine {
   private players: Map<string, Tone.Player> = new Map()
   private midiSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
   private midiEventIds: number[] = []
+  private automationEventIds: number[] = []
   private isPlaying = false
   private masterGain: Tone.Gain | null = null
   private masterAnalyser: Tone.Analyser | null = null
   private masterEffectsChain: EffectsChain | null = null
   private mixerState: MixerState | null = null
   private insertSignatures: Map<string, string> = new Map()
+  private lastScheduleStats: PlaybackScheduleStats = createEmptyScheduleStats()
 
   initializeTracks(tracks: Track[], mixerState?: MixerState): void {
     this.disposeTrackChains()
@@ -218,12 +244,117 @@ export class MultiTrackPlaybackEngine {
     }
   }
 
+  scheduleAutomation(timeline: TimelineState, options: ScheduleClipsOptions = {}): number {
+    this.disposeScheduledAutomation()
+    const transport = Tone.getTransport()
+    const playheadSeconds = Math.max(0, options.playheadSeconds ?? transport.seconds ?? 0)
+    const playheadBeat = (playheadSeconds * timeline.bpm) / 60
+    const loopRegion = getLoopRegion(timeline)
+    const endBeat =
+      options.loopEndSeconds !== undefined
+        ? (options.loopEndSeconds * timeline.bpm) / 60
+        : loopRegion?.endBeat
+    let scheduledCount = 0
+
+    for (const track of timeline.tracks) {
+      const chain = this.trackChains.get(track.id)
+      if (!chain) continue
+
+      const mixerChannel = this.getMixerChannelForTrack(track.id)
+      const volumeLane = findAutomationLane(timeline, { type: 'track-volume', trackId: track.id })
+      const panLane = findAutomationLane(timeline, { type: 'track-pan', trackId: track.id })
+
+      scheduledCount += this.scheduleAutomationLane(
+        volumeLane?.points ?? [],
+        playheadBeat,
+        endBeat,
+        timeline.bpm,
+        (value, audioTime, rampDuration) => {
+          const baseGain = this.getTrackGainValue(track, mixerChannel)
+          this.rampParamAtTime(
+            chain.gain.gain,
+            baseGain * Math.max(0, Math.min(1, value)),
+            audioTime,
+            rampDuration
+          )
+        }
+      )
+
+      scheduledCount += this.scheduleAutomationLane(
+        panLane?.points ?? [],
+        playheadBeat,
+        endBeat,
+        timeline.bpm,
+        (value, audioTime, rampDuration) => {
+          this.rampParamAtTime(
+            chain.panner.pan,
+            Math.max(-1, Math.min(1, value)),
+            audioTime,
+            rampDuration
+          )
+        }
+      )
+
+      for (const send of mixerChannel?.sends ?? []) {
+        const sendGain = chain.sendGains.get(send.id)
+        if (!sendGain) continue
+
+        const sendLane = findAutomationLane(timeline, {
+          type: 'send-level',
+          trackId: track.id,
+          sendId: send.id,
+        })
+        scheduledCount += this.scheduleAutomationLane(
+          sendLane?.points ?? [],
+          playheadBeat,
+          endBeat,
+          timeline.bpm,
+          (value, audioTime, rampDuration) => {
+            this.rampParamAtTime(
+              sendGain.gain,
+              send.muted ? 0 : Math.max(0, Math.min(1, value)),
+              audioTime,
+              rampDuration
+            )
+          }
+        )
+      }
+    }
+
+    this.lastScheduleStats = {
+      ...this.lastScheduleStats,
+      automationEventCount: scheduledCount,
+    }
+    return scheduledCount
+  }
+
   getTrackChain(trackId: string): TrackSignalChain | undefined {
     return this.trackChains.get(trackId)
   }
 
   getMasterEffectsChain(): EffectsChain | null {
     return this.masterEffectsChain
+  }
+
+  getLastScheduleStats(): PlaybackScheduleStats {
+    return { ...this.lastScheduleStats }
+  }
+
+  configureTransportLoop(loopRegion: { startSeconds: number; endSeconds: number } | null): void {
+    const transport = Tone.getTransport() as unknown as {
+      loop?: boolean
+      loopStart?: number
+      loopEnd?: number
+    }
+
+    if (!loopRegion) {
+      transport.loop = false
+      return
+    }
+
+    transport.loopStart = loopRegion.startSeconds
+    transport.loopEnd = loopRegion.endSeconds
+    transport.loop = true
   }
 
   getAuxBusChain(auxBusId: string): AuxBusSignalChain | undefined {
@@ -235,6 +366,8 @@ export class MultiTrackPlaybackEngine {
     mixerState?: MixerState,
     options: ScheduleClipsOptions = {}
   ): Promise<void> {
+    const scheduleStart = getPerformanceNow()
+    const stats = createEmptyScheduleStats()
     this.disposePlayers()
     this.disposeMidiPlayback()
     if (mixerState) {
@@ -243,55 +376,39 @@ export class MultiTrackPlaybackEngine {
 
     const hasSolo = this.hasSoloedTrack(timeline)
     const loopRegion = getLoopRegion(timeline)
-    let scheduledCount = 0
     const loadPromises: Promise<void>[] = []
-
-    console.log('[MultiTrackPlaybackEngine] scheduleClips called', {
-      trackCount: timeline.tracks.length,
-      hasSolo,
-      soloTracks: timeline.tracks.filter((t) => t.solo).map((t) => t.name),
-      nonMutedTracks: timeline.tracks.filter((t) => !t.muted).map((t) => t.name),
-    })
+    const playheadSeconds = Math.max(0, options.playheadSeconds ?? Tone.getTransport().seconds ?? 0)
+    const scheduleEndSeconds = options.loopEndSeconds ?? loopRegion?.endSeconds
 
     // First pass: create players and start loading audio
     for (const track of timeline.tracks) {
       const chain = this.trackChains.get(track.id)
       if (!chain) {
-        console.log('[MultiTrackPlaybackEngine] no chain for track', track.id)
+        stats.skippedClipCount += track.clips.length
         continue
       }
 
       const shouldPlay = this.shouldPlayTrack(track, hasSolo)
       if (!shouldPlay) {
-        console.log('[MultiTrackPlaybackEngine] skipping track', {
-          trackId: track.id,
-          name: track.name,
-          solo: track.solo,
-          muted: track.muted,
-        })
+        stats.skippedClipCount += track.clips.length
         continue
       }
 
-      console.log('[MultiTrackPlaybackEngine] processing track', {
-        trackId: track.id,
-        name: track.name,
-        clipCount: track.clips.length,
-      })
-
       for (const clip of track.clips) {
         if (clip.hidden || clip.muted) {
+          stats.skippedClipCount++
           continue
         }
 
         if (clip.type === 'midi') {
           const synth = await this.getOrCreateMidiInstrument(track.id, chain)
           if (!synth || !clip.notes || clip.notes.length === 0) {
+            stats.skippedClipCount++
             continue
           }
 
-          const transportSeconds = options.playheadSeconds ?? Tone.getTransport().seconds
           const playheadPosition = getPlayheadPosition(
-            transportSeconds,
+            playheadSeconds,
             timeline.bpm,
             timeline.timeSignature
           )
@@ -313,14 +430,14 @@ export class MultiTrackPlaybackEngine {
               synth.triggerNote(note.pitch, audioTime, note.durationSeconds, note.velocity)
             }, note.transportTimeSeconds)
             this.midiEventIds.push(Number(eventId))
-            scheduledCount++
+            stats.midiNoteCount++
           }
 
           continue
         }
 
         if (!clip.audioBufferId) {
-          console.log('[MultiTrackPlaybackEngine] clip has no audioBufferId', clip.id)
+          stats.skippedClipCount++
           continue
         }
 
@@ -328,25 +445,22 @@ export class MultiTrackPlaybackEngine {
         const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
         const startTime = beatsToSeconds(startBeat, timeline.bpm)
         const duration = beatsToSeconds(durationBeats, timeline.bpm)
-
-        console.log('[MultiTrackPlaybackEngine] creating player for clip', {
-          clipId: clip.id,
-          startTime,
-          duration,
-          audioBufferId: clip.audioBufferId,
-        })
+        const endTime = startTime + duration
+        const clippedEndTime =
+          scheduleEndSeconds === undefined ? endTime : Math.min(endTime, scheduleEndSeconds)
+        const scheduledStartTime = Math.max(startTime, playheadSeconds)
+        const offset = Math.max(0, scheduledStartTime - startTime)
+        const scheduledDuration = Math.max(0, clippedEndTime - scheduledStartTime)
+        if (scheduledDuration <= 0 || endTime <= playheadSeconds) {
+          stats.skippedClipCount++
+          continue
+        }
 
         const player = new Tone.Player()
         const loadPromise = new Promise<void>((resolve) => {
           player
             .load(clip.audioBufferId!)
-            .then(() => {
-              console.log('[MultiTrackPlaybackEngine] clip loaded', {
-                clipId: clip.id,
-                trackId: track.id,
-              })
-              resolve()
-            })
+            .then(() => resolve())
             .catch((err) => {
               console.error('[MultiTrackPlaybackEngine] failed to load clip', {
                 clipId: clip.id,
@@ -359,42 +473,37 @@ export class MultiTrackPlaybackEngine {
         loadPromises.push(loadPromise)
 
         player.connect(chain.gain)
-        player.sync().start(startTime, 0, duration)
+        player.sync().start(scheduledStartTime, offset, scheduledDuration)
 
         this.players.set(clip.id, player)
-        scheduledCount++
+        stats.audioClipCount++
       }
     }
 
     // Wait for all audio to load before returning
     await Promise.all(loadPromises)
-
-    console.log('[MultiTrackPlaybackEngine] clips scheduled', {
-      count: scheduledCount,
-      transportState: Tone.getTransport().state,
-      activeTracks: this.getActiveTrackNames(timeline),
-    })
+    stats.loadPromiseCount = loadPromises.length
+    stats.scheduleDurationMs = getPerformanceNow() - scheduleStart
+    this.lastScheduleStats = {
+      ...stats,
+      automationEventCount: this.lastScheduleStats.automationEventCount,
+    }
   }
 
   play(): void {
     if (this.isPlaying) return
-
-    Tone.getTransport().start()
+    Tone.getTransport().start('+0.02')
     this.isPlaying = true
-
-    console.log('[MultiTrackPlaybackEngine] playback started', {
-      transportState: Tone.getTransport().state,
-    })
   }
 
   stop(): void {
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
+    this.configureTransportLoop(null)
     this.disposePlayers()
     this.disposeMidiPlayback()
+    this.disposeScheduledAutomation()
     this.isPlaying = false
-
-    console.log('[MultiTrackPlaybackEngine] playback stopped')
   }
 
   pause(): void {
@@ -741,6 +850,60 @@ export class MultiTrackPlaybackEngine {
     this.midiSynths.clear()
   }
 
+  private disposeScheduledAutomation(): void {
+    for (const eventId of this.automationEventIds) {
+      ;(Tone.getTransport() as { clear?: (...args: [number]) => void }).clear?.(eventId)
+    }
+    this.automationEventIds = []
+  }
+
+  private scheduleAutomationLane(
+    points: Array<{ beat: number; value: number }>,
+    playheadBeat: number,
+    endBeat: number | undefined,
+    bpm: number,
+    applyValue: (value: number, audioTime: number, rampDuration: number) => void
+  ): number {
+    let scheduledCount = 0
+    const sortedPoints = [...points].sort((a, b) => a.beat - b.beat)
+
+    for (const [index, point] of sortedPoints.entries()) {
+      if (point.beat < playheadBeat) continue
+      if (endBeat !== undefined && point.beat >= endBeat) continue
+      const nextPoint = sortedPoints[index + 1]
+      const rampEndBeat =
+        nextPoint && (endBeat === undefined || nextPoint.beat <= endBeat)
+          ? nextPoint.beat
+          : point.beat
+      const rampDuration = Math.max(0.01, beatsToSeconds(rampEndBeat - point.beat, bpm))
+
+      const eventId = Tone.getTransport().scheduleOnce(
+        (audioTime: number) => {
+          applyValue(point.value, audioTime, rampDuration)
+        },
+        beatsToSeconds(point.beat, bpm)
+      )
+      this.automationEventIds.push(Number(eventId))
+      scheduledCount++
+    }
+
+    return scheduledCount
+  }
+
+  private rampParamAtTime(
+    param: { rampTo?: (...args: [number, number, number?]) => void; value?: number },
+    value: number,
+    audioTime: number,
+    rampDuration = 0.01
+  ): void {
+    if (param.rampTo) {
+      param.rampTo(value, rampDuration, audioTime)
+      return
+    }
+
+    param.value = value
+  }
+
   private syncInsertSlots(
     signatureKey: string,
     effectsChain: EffectsChain,
@@ -786,6 +949,7 @@ export class MultiTrackPlaybackEngine {
 
   private disposeTrackChains(): void {
     this.disposeMidiPlayback()
+    this.disposeScheduledAutomation()
     for (const chain of this.trackChains.values()) {
       for (const sendGain of chain.sendGains.values()) {
         sendGain.disconnect()

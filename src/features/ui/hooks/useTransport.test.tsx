@@ -165,7 +165,7 @@ describe('useTransport', () => {
     expect(Tone.getTransport().seconds).toBe(0)
   })
 
-  it('reschedules clips when loop playback wraps', async () => {
+  it('keeps looping on the Tone transport without rescheduling clips at each wrap', async () => {
     const scheduleSpy = vi.spyOn(MultiTrackPlaybackEngine.prototype, 'scheduleClips')
     const timeline = {
       ...createPlayableTimeline(),
@@ -179,18 +179,17 @@ describe('useTransport', () => {
       await result.current.play()
     })
     expect(scheduleSpy).toHaveBeenCalledTimes(1)
+    expect(Tone.getTransport().loop).toBe(true)
+    expect(Tone.getTransport().loopStart).toBe(0)
+    expect(Tone.getTransport().loopEnd).toBe(2)
 
     await act(async () => {
       Tone.getTransport().seconds = 2
       rafCallback?.(0)
     })
 
-    expect(scheduleSpy).toHaveBeenCalledTimes(2)
-    expect(scheduleSpy).toHaveBeenLastCalledWith(
-      timeline,
-      undefined,
-      expect.objectContaining({ playheadSeconds: 0 })
-    )
+    expect(scheduleSpy).toHaveBeenCalledTimes(1)
+    expect(result.current.currentTime).toBe(0)
   })
 
   it('schedules metronome clicks during playback when enabled', async () => {

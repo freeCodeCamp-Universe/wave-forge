@@ -400,6 +400,42 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
+  it('starts overlapping audio clips at the correct offset for a non-zero playhead', async () => {
+    const timeline = createTimeline()
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline, undefined, { playheadSeconds: 0.25 })
+
+    const player = vi.mocked(Tone.Player).mock.results[0].value
+    expect(player.start).toHaveBeenCalledWith(0.25, 0.25, 0.25)
+    expect(engine.getLastScheduleStats()).toMatchObject({
+      audioClipCount: 2,
+      midiNoteCount: 0,
+      skippedClipCount: 0,
+    })
+
+    engine.dispose()
+  })
+
+  it('clips scheduled audio duration to the active loop end', async () => {
+    const timeline = {
+      ...createTimeline(),
+      loopEnabled: true,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(1, 2, 0),
+    }
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline, undefined, { playheadSeconds: 0, loopEndSeconds: 1 })
+
+    const player = vi.mocked(Tone.Player).mock.results[0].value
+    expect(player.start).toHaveBeenCalledWith(0, 0, 0.5)
+
+    engine.dispose()
+  })
+
   it('does nothing for MIDI clips without notes', async () => {
     const midiClip = createMidiClip(
       'midi-clip',
@@ -508,6 +544,131 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.stop()
 
     expect(Tone.getTransport().clear).toHaveBeenCalledWith(1)
+
+    engine.dispose()
+  })
+
+  it('schedules automation points on the Tone transport and clears them on stop', () => {
+    let timeline = createTimeline()
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-a',
+        beat: 1,
+        value: 0.25,
+      }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-b',
+        beat: 2,
+        value: 0.75,
+      }
+    )
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    const scheduledCount = engine.scheduleAutomation(timeline, { playheadSeconds: 0 })
+
+    expect(scheduledCount).toBe(2)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(1, expect.any(Function), 0.5)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(2, expect.any(Function), 1)
+
+    engine.stop()
+
+    expect(Tone.getTransport().clear).toHaveBeenCalledWith(1)
+    expect(engine.getLastScheduleStats().automationEventCount).toBe(2)
+
+    engine.dispose()
+  })
+
+  it('stress schedules many MIDI clips without creating audio players', async () => {
+    const midiTracks = Array.from({ length: 20 }, (_, trackIndex) => ({
+      ...createTrack(`midi-track-${trackIndex}`, `MIDI Track ${trackIndex}`, 'midi'),
+      clips: Array.from({ length: 10 }, (_, clipIndex) =>
+        createMidiClip(
+          `midi-${trackIndex}-${clipIndex}`,
+          `MIDI ${trackIndex}-${clipIndex}`,
+          createTimePosition(1, clipIndex % 4, 0),
+          createTimePosition(1, 0, 0),
+          '#dbb8ff',
+          Array.from({ length: 8 }, (_, noteIndex) => ({
+            id: `note-${trackIndex}-${clipIndex}-${noteIndex}`,
+            pitch: 48 + (noteIndex % 24),
+            startBeat: noteIndex * 0.25,
+            durationBeats: 0.25,
+            velocity: 0.7,
+          }))
+        )
+      ),
+    }))
+    const timeline: TimelineState = { ...createTimelineState(), tracks: midiTracks }
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(1600)
+    expect(vi.mocked(Tone.Player)).not.toHaveBeenCalled()
+    expect(engine.getLastScheduleStats().midiNoteCount).toBe(1600)
+
+    engine.dispose()
+  })
+
+  it('stress schedules many audio clips with bounded load accounting', async () => {
+    const audioTracks = Array.from({ length: 10 }, (_, trackIndex) => ({
+      ...createTrack(`audio-track-${trackIndex}`, `Audio Track ${trackIndex}`, 'audio'),
+      clips: Array.from({ length: 20 }, (_, clipIndex) =>
+        createClip(
+          `audio-${trackIndex}-${clipIndex}`,
+          `Audio ${trackIndex}-${clipIndex}`,
+          createTimePosition(1, clipIndex % 4, 0),
+          createTimePosition(1, 1, 0),
+          '#99c9ff',
+          `audio-buffer-${trackIndex}-${clipIndex}`
+        )
+      ),
+    }))
+    const timeline: TimelineState = { ...createTimelineState(), tracks: audioTracks }
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(vi.mocked(Tone.Player)).toHaveBeenCalledTimes(200)
+    expect(engine.getLastScheduleStats()).toMatchObject({
+      audioClipCount: 200,
+      loadPromiseCount: 200,
+    })
+
+    engine.dispose()
+  })
+
+  it('stress schedules many automation points within the active playback window', () => {
+    let timeline = createTimeline()
+    for (let index = 0; index < 500; index++) {
+      timeline = setAutomationPoint(
+        timeline,
+        { type: 'track-volume', trackId: 'track-1' },
+        {
+          id: `volume-${index}`,
+          beat: index * 0.25,
+          value: (index % 100) / 100,
+        }
+      )
+    }
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    const scheduledCount = engine.scheduleAutomation(timeline, { playheadSeconds: 0 })
+
+    expect(scheduledCount).toBe(500)
+    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(500)
+    expect(engine.getLastScheduleStats().automationEventCount).toBe(500)
 
     engine.dispose()
   })
