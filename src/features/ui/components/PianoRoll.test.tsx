@@ -2,10 +2,14 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
+  beatToPianoRollPixels,
+  clampPianoRollScrollLeft,
   createSeededRandom,
+  getPianoRollLayout,
   getPianoRollFollowScrollLeft,
   getPianoRollGridLines,
   getPianoRollPlaybackBeat,
+  getPianoRollPlayheadContentX,
   getPianoRollPlayheadX,
   getVelocityPaintHits,
   humanizeMidiNoteVelocities,
@@ -14,9 +18,11 @@ import PianoRoll, {
   getMidiVelocityValue,
   normalizeRootNote,
   PIANO_ROLL_GUTTER_WIDTH,
+  PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
   quantizeBeat,
   quantizeMidiNotes,
   snapBeat,
+  xToPianoRollBeat,
 } from './PianoRoll'
 import type { Clip, MidiNote } from '../../timeline/types'
 
@@ -129,6 +135,30 @@ describe('PianoRoll', () => {
 
   it('maps playback beats to grid x coordinates', () => {
     expect(getPianoRollPlayheadX(2)).toBe(PIANO_ROLL_GUTTER_WIDTH + 120)
+    expect(getPianoRollPlayheadX(0, 60, PIANO_ROLL_GUTTER_WIDTH, 600)).toBe(
+      PIANO_ROLL_GUTTER_WIDTH
+    )
+    expect(getPianoRollPlayheadContentX(0, 600)).toBe(600 + PIANO_ROLL_GUTTER_WIDTH)
+    expect(beatToPianoRollPixels(2)).toBe(120)
+  })
+
+  it('builds gutter-aware Piano Roll layout and x-to-beat coordinates', () => {
+    expect(
+      getPianoRollLayout({
+        containerWidth: 500,
+        scrollLeft: -30,
+        maxScrollLeft: 1400,
+      })
+    ).toEqual({
+      pitchLabelGutterWidth: PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+      gridLeft: PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+      scrollLeft: 0,
+      visibleGridWidth: 500 - PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+    })
+    expect(clampPianoRollScrollLeft(-20, 100)).toBe(0)
+    expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH - 20 })).toBe(0)
+    expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH + 60 })).toBe(1)
+    expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH, scrollLeft: 120 })).toBe(2)
   })
 
   it('calculates horizontal auto-scroll for playback follow', () => {
@@ -158,6 +188,15 @@ describe('PianoRoll', () => {
         maxScrollLeft: 1400,
       })
     ).toBe(20)
+
+    expect(
+      getPianoRollFollowScrollLeft({
+        playheadX: PIANO_ROLL_GUTTER_WIDTH,
+        viewportWidth: 500,
+        scrollLeft: 600,
+        maxScrollLeft: 1400,
+      })
+    ).toBe(0)
   })
 
   it('defaults missing velocity to 100', () => {
@@ -672,6 +711,42 @@ describe('PianoRoll', () => {
     } finally {
       HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
     }
+  })
+
+  it('keeps horizontal swipe left clamped at the scroll start', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const container = document.querySelector('.piano-roll__container') as HTMLDivElement
+    Object.defineProperty(container, 'scrollWidth', { configurable: true, value: 2000 })
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 500 })
+    container.scrollLeft = 0
+
+    fireEvent.wheel(container, { deltaX: -120 })
+
+    expect(container.scrollLeft).toBe(0)
+  })
+
+  it('renders beat-zero playhead and notes after the pitch-label gutter while scrolled', () => {
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        playheadSeconds={0}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const container = document.querySelector('.piano-roll__container') as HTMLDivElement
+    Object.defineProperty(container, 'scrollWidth', { configurable: true, value: 2000 })
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 500 })
+    container.scrollLeft = 600
+    fireEvent.scroll(container)
+
+    expect(document.querySelector('.piano-roll__playhead')).toHaveStyle({
+      left: `${600 + PIANO_ROLL_GUTTER_WIDTH}px`,
+    })
+    expect(document.querySelector('.piano-roll__note')).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH}px`,
+    })
   })
 
   it('creates a note at beat 0 when clicking the first grid cell after the gutter', () => {

@@ -45,7 +45,8 @@ const DEFAULT_MIDI_VELOCITY = 100
 const MIN_MIDI_PITCH = 0
 const MAX_MIDI_PITCH = 127
 const MIN_NOTE_DURATION_BEATS = 0.01
-export const PIANO_ROLL_GUTTER_WIDTH = 64
+export const PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH = 64
+export const PIANO_ROLL_GUTTER_WIDTH = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH
 export const PIANO_ROLL_BEAT_WIDTH = BEAT_WIDTH
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
@@ -80,6 +81,58 @@ const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value))
+
+export interface PianoRollLayout {
+  pitchLabelGutterWidth: number
+  gridLeft: number
+  scrollLeft: number
+  visibleGridWidth: number
+}
+
+export const clampPianoRollScrollLeft = (scrollLeft: number, maxScrollLeft = Number.POSITIVE_INFINITY): number => {
+  if (!Number.isFinite(scrollLeft)) return 0
+  return clamp(scrollLeft, 0, Math.max(0, maxScrollLeft))
+}
+
+export const getPianoRollLayout = ({
+  containerWidth,
+  scrollLeft,
+  maxScrollLeft = Number.POSITIVE_INFINITY,
+  pitchLabelGutterWidth = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+}: {
+  containerWidth: number
+  scrollLeft: number
+  maxScrollLeft?: number
+  pitchLabelGutterWidth?: number
+}): PianoRollLayout => {
+  const safeGutterWidth = Math.max(0, pitchLabelGutterWidth)
+  const safeContainerWidth = Number.isFinite(containerWidth) ? Math.max(0, containerWidth) : 0
+
+  return {
+    pitchLabelGutterWidth: safeGutterWidth,
+    gridLeft: safeGutterWidth,
+    scrollLeft: clampPianoRollScrollLeft(scrollLeft, maxScrollLeft),
+    visibleGridWidth: Math.max(0, safeContainerWidth - safeGutterWidth),
+  }
+}
+
+export const beatToPianoRollPixels = (beat: number, beatWidth = BEAT_WIDTH): number =>
+  Math.max(0, Number.isFinite(beat) ? beat : 0) * beatWidth
+
+export const xToPianoRollBeat = ({
+  x,
+  gridLeft = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+  scrollLeft = 0,
+  beatWidth = BEAT_WIDTH,
+}: {
+  x: number
+  gridLeft?: number
+  scrollLeft?: number
+  beatWidth?: number
+}): number => {
+  if (!Number.isFinite(x) || !Number.isFinite(beatWidth) || beatWidth <= 0) return 0
+  return Math.max(0, (x - gridLeft + clampPianoRollScrollLeft(scrollLeft)) / beatWidth)
+}
 
 export const snapBeat = (value: number, snapIncrement: number): number => {
   if (!Number.isFinite(value) || !Number.isFinite(snapIncrement) || snapIncrement <= 0) {
@@ -121,8 +174,17 @@ export const getPianoRollPlaybackBeat = ({
 export const getPianoRollPlayheadX = (
   playbackBeat: number,
   beatWidth = BEAT_WIDTH,
-  gutterWidth = PIANO_ROLL_GUTTER_WIDTH
-): number => gutterWidth + Math.max(0, playbackBeat) * beatWidth
+  gridLeft = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+  scrollLeft = 0
+): number =>
+  Math.max(gridLeft, gridLeft + beatToPianoRollPixels(playbackBeat, beatWidth) - clampPianoRollScrollLeft(scrollLeft))
+
+export const getPianoRollPlayheadContentX = (
+  playbackBeat: number,
+  scrollLeft: number,
+  beatWidth = BEAT_WIDTH,
+  gridLeft = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH
+): number => clampPianoRollScrollLeft(scrollLeft) + getPianoRollPlayheadX(playbackBeat, beatWidth, gridLeft, scrollLeft)
 
 export const getPianoRollFollowScrollLeft = ({
   playheadX,
@@ -488,6 +550,7 @@ const PianoRoll = ({
   const [scaleRoot, setScaleRoot] = useState('C')
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
+  const [scrollLeft, setScrollLeft] = useState(0)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([])
   const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
@@ -518,7 +581,10 @@ const PianoRoll = ({
           clipDurationBeats,
         })
       : null
-  const playheadX = playbackBeat !== null ? getPianoRollPlayheadX(playbackBeat, BEAT_WIDTH) : null
+  const playheadX =
+    playbackBeat !== null
+      ? getPianoRollPlayheadContentX(playbackBeat, scrollLeft, BEAT_WIDTH)
+      : null
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
@@ -565,15 +631,22 @@ const PianoRoll = ({
     if (!container) return null
 
     const rect = container.getBoundingClientRect()
-    const x = e.clientX - rect.left + container.scrollLeft
+    const x = e.clientX - rect.left
     const y = e.clientY - rect.top + container.scrollTop
-    const gridX = x - PIANO_ROLL_GUTTER_WIDTH
 
-    if (gridX < 0) {
+    if (x < PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH) {
       return null
     }
 
-    const beat = quantizeBeat(gridX / BEAT_WIDTH, snapIncrement)
+    const beat = quantizeBeat(
+      xToPianoRollBeat({
+        x,
+        gridLeft: PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
+        scrollLeft: container.scrollLeft,
+        beatWidth: BEAT_WIDTH,
+      }),
+      snapIncrement
+    )
     const pitchIndex = Math.floor(y / PITCH_HEIGHT)
     const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
 
@@ -1333,6 +1406,33 @@ const PianoRoll = ({
     [handleDeleteNote, targetSelectedNoteIds]
   )
 
+  const handleContainerScroll = useCallback((event: React.UIEvent<HTMLDivElement>) => {
+    const container = event.currentTarget
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+    const nextScrollLeft = clampPianoRollScrollLeft(container.scrollLeft, maxScrollLeft)
+
+    if (container.scrollLeft !== nextScrollLeft) {
+      container.scrollLeft = nextScrollLeft
+    }
+
+    setScrollLeft(nextScrollLeft)
+  }, [])
+
+  const handleContainerWheel = useCallback((event: React.WheelEvent<HTMLDivElement>) => {
+    const container = event.currentTarget
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+    const nextScrollLeft = clampPianoRollScrollLeft(
+      container.scrollLeft + event.deltaX,
+      maxScrollLeft
+    )
+
+    if (nextScrollLeft === 0 && event.deltaX < 0) {
+      event.preventDefault()
+      container.scrollLeft = 0
+      setScrollLeft(0)
+    }
+  }, [])
+
   useEffect(() => {
     setSelectedNoteIds((current) => {
       const next = current.filter((noteId) => notes.some((note) => note.id === noteId))
@@ -1358,24 +1458,28 @@ const PianoRoll = ({
   }, [hoveredVelocityNoteId, notes])
 
   useEffect(() => {
-    if (!isPlaying || playheadX === null) return
+    if (playbackBeat === null) return
     if (editStateRef.current || velocityPaintStateRef.current) return
 
     const container = containerRef.current
     if (!container) return
 
     const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+    const safeScrollLeft = clampPianoRollScrollLeft(container.scrollLeft, maxScrollLeft)
+    const playheadContentX =
+      PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH + beatToPianoRollPixels(playbackBeat, BEAT_WIDTH)
     const nextScrollLeft = getPianoRollFollowScrollLeft({
-      playheadX,
+      playheadX: playheadContentX,
       viewportWidth: container.clientWidth,
-      scrollLeft: container.scrollLeft,
+      scrollLeft: safeScrollLeft,
       maxScrollLeft,
     })
 
-    if (Math.abs(nextScrollLeft - container.scrollLeft) > 0.5) {
+    if (Math.abs(nextScrollLeft - safeScrollLeft) > 0.5) {
       container.scrollLeft = nextScrollLeft
     }
-  }, [isPlaying, playheadX])
+    setScrollLeft(nextScrollLeft)
+  }, [playbackBeat, playheadSeconds])
 
   if (!selectedClip) {
     return (
@@ -1593,7 +1697,12 @@ const PianoRoll = ({
         <div className="piano-roll__empty-hint">No notes yet. Click in the grid to add one.</div>
       )}
 
-      <div className="piano-roll__container" ref={containerRef}>
+      <div
+        className="piano-roll__container"
+        ref={containerRef}
+        onScroll={handleContainerScroll}
+        onWheel={handleContainerWheel}
+      >
         <div
           className="piano-roll__content"
           style={{ width: PIANO_ROLL_GUTTER_WIDTH + TOTAL_BEATS * BEAT_WIDTH }}
