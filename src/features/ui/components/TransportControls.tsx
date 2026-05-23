@@ -1,3 +1,4 @@
+import { Pause, Play, Repeat, Square } from 'lucide-react'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { formatTransportControlTime } from './timeFormat'
 
@@ -59,14 +60,18 @@ export const TransportControls = ({
     <div style={styles.container}>
       <div style={styles.transportGroup}>
         <button onClick={onStop} style={{ ...styles.button, ...styles.stopButton }} title="Stop">
-          ■
+          <Square size={16} strokeWidth={2.25} aria-hidden="true" />
         </button>
         <button
           onClick={isPlaying ? onPause : onPlay}
           style={{ ...styles.button, ...styles.playButton }}
           title={isPlaying ? 'Pause' : 'Play'}
         >
-          {isPlaying ? '❚❚' : '▶'}
+          {isPlaying ? (
+            <Pause size={16} strokeWidth={2.25} aria-hidden="true" />
+          ) : (
+            <Play size={16} strokeWidth={2.25} aria-hidden="true" />
+          )}
         </button>
       </div>
 
@@ -97,7 +102,7 @@ export const TransportControls = ({
           }}
           title="Loop"
         >
-          ⟳
+          <Repeat size={16} strokeWidth={2.25} aria-hidden="true" />
         </button>
       </div>
     </div>

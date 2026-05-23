@@ -431,13 +431,12 @@
 }
 
 .daw-toolbar {
-  height: 48px;
+  min-height: 72px;
   background: var(--secondary-background);
   border-bottom: 1px solid var(--border-color);
   display: flex;
-  align-items: center;
-  padding: 0 1rem;
-  gap: 0.75rem;
+  align-items: stretch;
+  padding: 0.4rem 1rem;
 }
 
 .daw-workspace {
@@ -1682,9 +1681,27 @@ button.mixer-slot {
 
 .transport {
   display: flex;
-  align-items: center;
-  gap: 0.5rem;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.75rem;
+  min-width: 0;
   font-family: var(--font-mono);
+}
+
+.transport__row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.transport__row--primary {
+  gap: clamp(0.55rem, 1.2vw, 1.15rem);
+}
+
+.transport__row--secondary {
+  gap: clamp(1rem, 2vw, 1.75rem);
+  min-height: 26px;
 }
 
 .transport-time {
@@ -1708,8 +1725,9 @@ button.mixer-slot {
 }
 
 .recording-destination {
-  min-width: 0;
-  max-width: min(520px, 42vw);
+  flex: 1 1 auto;
+  min-width: 180px;
+  max-width: min(560px, 48vw);
   padding: 0.28rem 0.55rem;
   border: 1px solid rgba(255, 173, 173, 0.42);
   border-radius: 4px;
@@ -1989,10 +2007,8 @@ button.mixer-slot {
   display: flex;
   align-items: center;
   gap: 0.35rem;
+  flex: 0 1 auto;
   min-width: 0;
-  margin-left: 0.25rem;
-  padding-left: 0.55rem;
-  border-left: 1px solid var(--border-color);
 }
 
 .transport-midi__label {

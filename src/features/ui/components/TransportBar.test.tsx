@@ -25,6 +25,20 @@ const renderTransportBar = (props: Partial<TransportBarProps> = {}) => {
 }
 
 describe('TransportBar MIDI selector', () => {
+  it('splits playback controls and MIDI messaging into separate rows', () => {
+    renderTransportBar({ recordingDestinationLabel: 'Recording to MIDI Track 1' })
+
+    expect(screen.getByLabelText('Playback controls')).toContainElement(
+      screen.getByRole('button', { name: 'Metronome' })
+    )
+    expect(screen.getByLabelText('MIDI input and track message')).toContainElement(
+      screen.getByLabelText('MIDI')
+    )
+    expect(screen.getByLabelText('MIDI input and track message')).toHaveTextContent(
+      'Recording to MIDI Track 1'
+    )
+  })
+
   it('shows a no-devices message while waiting for MIDI input', () => {
     renderTransportBar({
       availableMidiInputs: [],

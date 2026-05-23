@@ -73,6 +73,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         isRecording={isRecording}
         recordingState={recordingState}
         countdownValue={countdownValue}
+        recordingDestinationLabel={recordingDestinationLabel}
         bpm={bpm}
         currentTimeLabel={formatTransportTime(currentTime)}
         availableMidiInputs={availableMidiInputs}
@@ -95,15 +96,6 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onCountInModeChange={onCountInModeChange}
         onMidiInputSelect={onMidiInputSelect}
       />
-      {recordingDestinationLabel && (
-        <div
-          className={`recording-destination${recordingDestinationLabel.startsWith('No track armed') ? ' recording-destination--empty' : ''}`}
-          role="status"
-          aria-live="polite"
-        >
-          {recordingDestinationLabel}
-        </div>
-      )}
     </div>
   )
 }
