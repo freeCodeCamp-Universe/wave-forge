@@ -7,6 +7,7 @@ import {
   getPlayheadPosition,
   midiClipToScheduledNotes,
 } from '../scheduler'
+import { findAutomationLane, interpolateAutomationValue } from '../../timeline/automation'
 import { EffectsChain } from '../effects/EffectsChain'
 import { SamplerInstrument, SimpleSynth } from '../synth'
 import type {
@@ -144,6 +145,57 @@ export class MultiTrackPlaybackEngine {
       chain.panner.pan.rampTo(mixerChannel?.pan ?? chain.track.pan, 0.05)
       this.syncTrackInserts(trackId, chain.effectsChain)
       this.syncTrackSends(chain, mixerChannel?.sends ?? [])
+    }
+  }
+
+  applyAutomation(timeline: TimelineState, beat: number): void {
+    const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
+
+    for (const track of timeline.tracks) {
+      const chain = this.trackChains.get(track.id)
+      if (!chain) continue
+
+      const mixerChannel = this.getMixerChannelForTrack(track.id)
+      const volumeLane = findAutomationLane(timeline, { type: 'track-volume', trackId: track.id })
+      const panLane = findAutomationLane(timeline, { type: 'track-pan', trackId: track.id })
+
+      if (volumeLane?.points.length) {
+        const automationValue = Math.max(
+          0,
+          Math.min(1, interpolateAutomationValue(volumeLane.points, safeBeat, track.volume))
+        )
+        const baseGain = this.getTrackGainValue(track, mixerChannel)
+        chain.gain.gain.rampTo(baseGain * automationValue, 0.03)
+      }
+
+      if (panLane?.points.length) {
+        const pan = Math.max(
+          -1,
+          Math.min(
+            1,
+            interpolateAutomationValue(panLane.points, safeBeat, mixerChannel?.pan ?? track.pan)
+          )
+        )
+        chain.panner.pan.rampTo(pan, 0.03)
+      }
+
+      for (const send of mixerChannel?.sends ?? []) {
+        const sendLane = findAutomationLane(timeline, {
+          type: 'send-level',
+          trackId: track.id,
+          sendId: send.id,
+        })
+        if (!sendLane?.points.length) continue
+
+        const sendGain = chain.sendGains.get(send.id)
+        if (!sendGain) continue
+
+        const level = Math.max(
+          0,
+          Math.min(1, interpolateAutomationValue(sendLane.points, safeBeat, send.level))
+        )
+        sendGain.gain.rampTo(send.muted ? 0 : level, 0.03)
+      }
     }
   }
 

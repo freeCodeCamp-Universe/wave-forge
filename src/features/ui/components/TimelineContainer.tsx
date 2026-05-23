@@ -1,5 +1,5 @@
 import { memo, type RefObject } from 'react'
-import type { TimelineState, TimePosition } from '../../timeline/types'
+import type { AutomationTarget, TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
 import type { TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
@@ -30,6 +30,13 @@ export interface TimelineContainerProps {
   viewCommand?: TimelineViewCommand | null
   isPlayheadFollowActive?: boolean
   playheadFollowResetKey?: number
+  automationVisible?: boolean
+  automationLaneTargetsByTrack?: Record<string, AutomationTarget[]>
+  onAutomationToggle?: () => void
+  onAutomationChange?: (timeline: TimelineState) => void
+  onAutomationEditStart?: () => void
+  onAutomationEditEnd?: () => void
+  onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
 }
 
 export const TimelineContainer = memo(function TimelineContainer({
@@ -57,6 +64,13 @@ export const TimelineContainer = memo(function TimelineContainer({
   viewCommand,
   isPlayheadFollowActive,
   playheadFollowResetKey,
+  automationVisible,
+  automationLaneTargetsByTrack,
+  onAutomationToggle,
+  onAutomationChange,
+  onAutomationEditStart,
+  onAutomationEditEnd,
+  onAutomationLaneCollapseToggle,
 }: TimelineContainerProps) {
   const playheadBeat =
     playheadSeconds !== undefined ? playheadSeconds * (timeline.bpm / 60) : undefined
@@ -97,6 +111,13 @@ export const TimelineContainer = memo(function TimelineContainer({
         viewCommand={viewCommand}
         isPlayheadFollowActive={isPlayheadFollowActive}
         playheadFollowResetKey={playheadFollowResetKey}
+        automationVisible={automationVisible}
+        automationLaneTargetsByTrack={automationLaneTargetsByTrack}
+        onAutomationToggle={onAutomationToggle}
+        onAutomationChange={onAutomationChange}
+        onAutomationEditStart={onAutomationEditStart}
+        onAutomationEditEnd={onAutomationEditEnd}
+        onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
       />
     </div>
   )

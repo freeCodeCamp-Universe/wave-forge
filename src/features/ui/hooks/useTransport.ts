@@ -161,6 +161,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       }
 
       setPlayheadTime(nextTime)
+      engineRef.current?.applyAutomation(timeline, (nextTime * timeline.bpm) / 60)
       animationId = requestAnimationFrame(updatePlayhead)
     }
 
@@ -195,6 +196,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       : baseStartSeconds
     Tone.getTransport().seconds = startSeconds
     setPlayheadTime(startSeconds, { force: true })
+    engine.applyAutomation(timeline, (startSeconds * timeline.bpm) / 60)
 
     // eslint-disable-next-line no-console
     console.log('[useTransport] scheduling clips...', {

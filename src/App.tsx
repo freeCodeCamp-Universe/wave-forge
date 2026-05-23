@@ -1,6 +1,7 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  AutomationTarget,
   Clip,
   MidiNote,
   TimelineState,
@@ -78,6 +79,7 @@ import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
+import { findAutomationLane, setAutomationLaneCollapsed } from './features/timeline/automation'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
@@ -357,6 +359,7 @@ function App() {
   const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
+  const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
   const {
@@ -372,6 +375,20 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mixerAudioSignature]
   )
+  const automationLaneTargetsByTrack = useMemo<Record<string, AutomationTarget[]>>(() => {
+    const targets: Record<string, AutomationTarget[]> = {}
+
+    for (const channel of mixerState.trackChannels) {
+      targets[channel.trackId] = channel.sends.map((send, index) => ({
+        type: 'send-level',
+        trackId: channel.trackId,
+        sendId: send.id,
+        sendName: `Send ${index + 1}`,
+      }))
+    }
+
+    return targets
+  }, [mixerState.trackChannels])
 
   const issueTimelineViewCommand = useCallback((action: TimelineViewCommandAction) => {
     setActiveTab('arrangement')
@@ -424,6 +441,7 @@ function App() {
     future: UndoableProjectSnapshot[]
   }>({ past: [], future: [] })
   const [, setHistoryVersion] = useState(0)
+  const automationEditInProgressRef = useRef(false)
 
   const createUndoSnapshot = useCallback(
     (): UndoableProjectSnapshot =>
@@ -1418,6 +1436,24 @@ function App() {
     }
   }, [handleTimelineFitToWindow, handleTimelineZoomIn, handleTimelineZoomOut])
 
+  useEffect(() => {
+    const handleAutomationShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+      if (event.key.toLowerCase() !== 'a') return
+
+      event.preventDefault()
+      setActiveTab('arrangement')
+      setIsAutomationVisible((current) => !current)
+    }
+
+    window.addEventListener('keydown', handleAutomationShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleAutomationShortcut)
+    }
+  }, [])
+
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
   }, [])
@@ -1798,6 +1834,40 @@ function App() {
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline(nextTimeline)
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleAutomationEditStart = useCallback(() => {
+    if (automationEditInProgressRef.current) return
+
+    automationEditInProgressRef.current = true
+    recordUndoSnapshot()
+    markProjectDirty()
+  }, [markProjectDirty, recordUndoSnapshot])
+
+  const handleAutomationChange = useCallback(
+    (nextTimeline: TimelineState) => {
+      if (!automationEditInProgressRef.current) {
+        recordUndoSnapshot()
+        markProjectDirty()
+      }
+      setTimeline(nextTimeline)
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleAutomationEditEnd = useCallback(() => {
+    automationEditInProgressRef.current = false
+  }, [])
+
+  const handleAutomationLaneCollapseToggle = useCallback(
+    (target: AutomationTarget) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        setAutomationLaneCollapsed(current, target, !findAutomationLane(current, target)?.collapsed)
+      )
     },
     [markProjectDirty, recordUndoSnapshot]
   )
@@ -3402,6 +3472,13 @@ function App() {
                 viewCommand={timelineViewCommand}
                 isPlayheadFollowActive={isPlaying || effectiveRecordingState === 'recording'}
                 playheadFollowResetKey={playheadFollowResetKey}
+                automationVisible={isAutomationVisible}
+                automationLaneTargetsByTrack={automationLaneTargetsByTrack}
+                onAutomationToggle={() => setIsAutomationVisible((current) => !current)}
+                onAutomationChange={handleAutomationChange}
+                onAutomationEditStart={handleAutomationEditStart}
+                onAutomationEditEnd={handleAutomationEditEnd}
+                onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
               />
             ) : activeTab === 'piano' ? (
               <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>

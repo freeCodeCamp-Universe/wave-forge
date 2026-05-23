@@ -2,6 +2,10 @@ import { act, renderHook } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import {
   TRACK_HEADER_WIDTH,
+  getAutomationLaneRects,
+  getAutomationTargetsForTrack,
+  getAutomationValueFromY,
+  getAutomationYFromValue,
   clampTimelineScrollLeft,
   getClampedPlayheadX,
   getDefaultViewport,
@@ -188,6 +192,60 @@ describe('timeline grid coordinates', () => {
         .map((tick) => tick.beat)
         .slice(0, 3)
     ).toEqual([0, 3, 6])
+  })
+})
+
+describe('automation lane geometry', () => {
+  it('renders volume and pan lane rects beneath the track row', () => {
+    const timeline = createTimelineState()
+    timeline.tracks = [createTrack('track-1', 'Track 1')]
+
+    const rects = getAutomationLaneRects(timeline, true)
+
+    expect(rects).toHaveLength(2)
+    expect(rects[0]).toEqual(
+      expect.objectContaining({
+        trackId: 'track-1',
+        top: 110,
+        height: 42,
+      })
+    )
+    expect(rects[1].top).toBe(rects[0].bottom)
+  })
+
+  it('maps automation values vertically with pan centered at zero', () => {
+    const rect = {
+      laneId: 'track-pan:track-1',
+      trackId: 'track-1',
+      target: { type: 'track-pan' as const, trackId: 'track-1' },
+      top: 110,
+      bottom: 152,
+      height: 42,
+      collapsed: false,
+    }
+
+    const centerY = getAutomationYFromValue(0, rect)
+
+    expect(centerY).toBeCloseTo(131)
+    expect(getAutomationValueFromY(centerY, rect)).toBeCloseTo(0)
+  })
+
+  it('includes send-level targets after the default track lanes', () => {
+    const track = createTrack('track-1', 'Track 1')
+    const targets = getAutomationTargetsForTrack(track, [
+      {
+        type: 'send-level',
+        trackId: 'track-1',
+        sendId: 'send-a',
+        sendName: 'Send 1',
+      },
+    ])
+
+    expect(targets.map((target) => target.type)).toEqual([
+      'track-volume',
+      'track-pan',
+      'send-level',
+    ])
   })
 })
 

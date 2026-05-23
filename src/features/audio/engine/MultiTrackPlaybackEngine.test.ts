@@ -20,6 +20,7 @@ import {
   toggleChannelMute,
   toggleChannelSolo,
 } from '../../mixer/operations'
+import { setAutomationPoint } from '../../timeline/automation'
 
 const createTimeline = (): TimelineState => {
   const track1 = {
@@ -97,6 +98,40 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
 
     expect(track1?.gain.gain.value).toBe(0)
     expect(track2?.gain.gain.value).toBe(0)
+
+    engine.dispose()
+  })
+
+  it('applies interpolated volume and pan automation to track playback', () => {
+    let timeline = createTimeline()
+    timeline = setAutomationPoint(timeline, { type: 'track-volume', trackId: 'track-1' }, {
+      id: 'volume-a',
+      beat: 0,
+      value: 0.25,
+    })
+    timeline = setAutomationPoint(timeline, { type: 'track-volume', trackId: 'track-1' }, {
+      id: 'volume-b',
+      beat: 4,
+      value: 0.75,
+    })
+    timeline = setAutomationPoint(timeline, { type: 'track-pan', trackId: 'track-1' }, {
+      id: 'pan-a',
+      beat: 0,
+      value: -1,
+    })
+    timeline = setAutomationPoint(timeline, { type: 'track-pan', trackId: 'track-1' }, {
+      id: 'pan-b',
+      beat: 4,
+      value: 1,
+    })
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+    engine.applyAutomation(timeline, 2)
+
+    const track1 = engine.getTrackChain('track-1')
+    expect(track1?.gain.gain.value).toBeCloseTo(0.5)
+    expect(track1?.panner.pan.value).toBeCloseTo(0)
 
     engine.dispose()
   })

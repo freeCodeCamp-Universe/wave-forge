@@ -143,6 +143,97 @@ describe('Timeline track controls', () => {
     expect(onCreateMidiClip).toHaveBeenCalledTimes(1)
   })
 
+  it('toggles automation mode from the timeline toolbar', () => {
+    const onAutomationToggle = vi.fn()
+
+    const { rerender } = render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={false}
+        onAutomationToggle={onAutomationToggle}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
+
+    expect(onAutomationToggle).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationToggle={onAutomationToggle}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Hide Automation' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
+  it('renders compact automation lane labels and delegates collapse toggles', () => {
+    const onAutomationLaneCollapseToggle = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
+      />
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: /Volume/ })[0])
+
+    expect(screen.getAllByRole('button', { name: /Pan/ }).length).toBeGreaterThan(0)
+    expect(onAutomationLaneCollapseToggle).toHaveBeenCalledWith({
+      type: 'track-volume',
+      trackId: 'track-1',
+    })
+  })
+
+  it('creates, moves, and deletes automation points from the lane canvas', () => {
+    const onAutomationChange = vi.fn()
+    const onAutomationEditStart = vi.fn()
+    const onAutomationEditEnd = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationChange={onAutomationChange}
+        onAutomationEditStart={onAutomationEditStart}
+        onAutomationEditEnd={onAutomationEditEnd}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 130 })
+    fireEvent.mouseMove(canvas, { clientX: 330, clientY: 122 })
+    fireEvent.mouseUp(canvas)
+    fireEvent.keyDown(canvas, { key: 'Delete' })
+
+    const createdTimeline = onAutomationChange.mock.calls[0]?.[0] as TimelineState
+    const movedTimeline = onAutomationChange.mock.calls[1]?.[0] as TimelineState
+    const deletedTimeline = onAutomationChange.mock.calls[2]?.[0] as TimelineState
+
+    expect(createdTimeline.tracks[0].automationLanes?.[0].points).toHaveLength(1)
+    expect(movedTimeline.tracks[0].automationLanes?.[0].points[0].beat).toBeGreaterThan(
+      createdTimeline.tracks[0].automationLanes![0].points[0].beat
+    )
+    expect(deletedTimeline.tracks[0].automationLanes?.[0].points).toEqual([])
+    expect(onAutomationEditStart).toHaveBeenCalled()
+    expect(onAutomationEditEnd).toHaveBeenCalled()
+  })
+
   it('does not expose a playhead follow toggle', () => {
     render(
       <Timeline timeline={createTimeline()} selectedClipId={null} onSelectedClipChange={vi.fn()} />

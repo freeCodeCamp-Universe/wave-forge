@@ -1,15 +1,18 @@
 import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
 import {
-  HEADER_HEIGHT,
   TimelineCanvas,
   TRACK_HEIGHT,
+  getAutomationLaneHeight,
+  getAutomationLaneLabel,
+  getAutomationTargetsForTrack,
   useTimelineScroll,
   getDefaultViewport,
   getFitTimelineViewport,
   getFollowPlayheadScrollX,
+  getTrackTop,
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
-import type { TimelineState, TimePosition } from '../types'
+import type { AutomationTarget, TimelineState, TimePosition } from '../types'
 import {
   getMeasureBeatLength,
   moveClipInTrack,
@@ -50,6 +53,13 @@ interface TimelineProps {
   viewCommand?: TimelineViewCommand | null
   isPlayheadFollowActive?: boolean
   playheadFollowResetKey?: number
+  automationVisible?: boolean
+  automationLaneTargetsByTrack?: Record<string, AutomationTarget[]>
+  onAutomationToggle?: () => void
+  onAutomationChange?: (timeline: TimelineState) => void
+  onAutomationEditStart?: () => void
+  onAutomationEditEnd?: () => void
+  onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
 }
 
 export const Timeline = ({
@@ -76,6 +86,13 @@ export const Timeline = ({
   viewCommand = null,
   isPlayheadFollowActive = false,
   playheadFollowResetKey = 0,
+  automationVisible = false,
+  automationLaneTargetsByTrack = {},
+  onAutomationToggle,
+  onAutomationChange,
+  onAutomationEditStart,
+  onAutomationEditEnd,
+  onAutomationLaneCollapseToggle,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
     getDefaultViewport(getMeasureBeatLength(timeline.timeSignature), timeline.timeSignature)
@@ -313,70 +330,112 @@ export const Timeline = ({
         <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
           New MIDI Clip
         </button>
+        <button
+          type="button"
+          onClick={onAutomationToggle}
+          className={`timeline__toolbar-command timeline__toolbar-command--automation${automationVisible ? ' timeline__toolbar-command--active' : ''}`}
+          aria-pressed={automationVisible}
+        >
+          {automationVisible ? 'Hide Automation' : 'Show Automation'}
+        </button>
       </div>
       <div className="timeline__canvas-area" ref={canvasAreaRef}>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
-          {timeline.tracks.map((track, index) => (
-            <div
-              className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
-              key={track.id}
-              style={{ top: HEADER_HEIGHT + index * TRACK_HEIGHT }}
-              onClick={() => handleTrackSelect(track.id)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  handleTrackSelect(track.id)
-                }
-              }}
-            >
-              {renamingTrackId === track.id ? (
-                <input
-                  className="timeline-track-controls__name-input"
-                  aria-label={`Track name for ${track.name}`}
-                  value={draftTrackName}
-                  autoFocus
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => setDraftTrackName(event.target.value)}
-                  onBlur={() => commitTrackRename(track.id)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault()
-                      event.currentTarget.blur()
-                    }
+          {timeline.tracks.map((track, index) => {
+            const trackTop = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
+            let laneTop = trackTop + TRACK_HEIGHT
+            const targets = getAutomationTargetsForTrack(
+              track,
+              automationLaneTargetsByTrack[track.id]
+            )
 
-                    if (event.key === 'Escape') {
+            return (
+              <div key={track.id}>
+                <div
+                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
+                  style={{ top: trackTop }}
+                  onClick={() => handleTrackSelect(track.id)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()
-                      cancelTrackRename()
+                      handleTrackSelect(track.id)
                     }
-                  }}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="timeline-track-controls__name"
-                  aria-label={`Rename track: ${track.name}`}
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    handleTrackSelect(track.id)
-                  }}
-                  onDoubleClick={(event) => {
-                    event.stopPropagation()
-                    beginTrackRename(track.id)
                   }}
                 >
-                  {track.name}
-                </button>
-              )}
-              <TrackControlButtons
-                track={track}
-                onToggleArm={onToggleArm}
-                onToggleMute={onToggleMute}
-                onToggleSolo={onToggleSolo}
-              />
-            </div>
-          ))}
+                  {renamingTrackId === track.id ? (
+                    <input
+                      className="timeline-track-controls__name-input"
+                      aria-label={`Track name for ${track.name}`}
+                      value={draftTrackName}
+                      autoFocus
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={(event) => setDraftTrackName(event.target.value)}
+                      onBlur={() => commitTrackRename(track.id)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault()
+                          event.currentTarget.blur()
+                        }
+
+                        if (event.key === 'Escape') {
+                          event.preventDefault()
+                          cancelTrackRename()
+                        }
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      className="timeline-track-controls__name"
+                      aria-label={`Rename track: ${track.name}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        handleTrackSelect(track.id)
+                      }}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation()
+                        beginTrackRename(track.id)
+                      }}
+                    >
+                      {track.name}
+                    </button>
+                  )}
+                  <TrackControlButtons
+                    track={track}
+                    onToggleArm={onToggleArm}
+                    onToggleMute={onToggleMute}
+                    onToggleSolo={onToggleSolo}
+                  />
+                </div>
+                {automationVisible
+                  ? targets.map((target) => {
+                      const height = getAutomationLaneHeight(timeline, target)
+                      const top = laneTop
+                      laneTop += height
+                      return (
+                        <button
+                          key={`${track.id}:${getAutomationLaneLabel(target)}:${top}`}
+                          type="button"
+                          className="timeline-track-controls__automation-lane"
+                          style={{ top, height }}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            onAutomationLaneCollapseToggle?.(target)
+                          }}
+                        >
+                          <span aria-hidden="true">
+                            {height < 30 ? '▸' : '▾'}
+                          </span>
+                          {getAutomationLaneLabel(target)}
+                        </button>
+                      )
+                    })
+                  : null}
+              </div>
+            )
+          })}
         </div>
         <TimelineCanvas
           timeline={timeline}
@@ -396,6 +455,11 @@ export const Timeline = ({
           onVolumeChange={onVolumeChange}
           onSnapEnabled={true}
           recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
+          automationVisible={automationVisible}
+          automationLaneTargetsByTrack={automationLaneTargetsByTrack}
+          onAutomationChange={onAutomationChange}
+          onAutomationEditStart={onAutomationEditStart}
+          onAutomationEditEnd={onAutomationEditEnd}
         />
         <RecordingWaveformPreview
           timeline={timeline}

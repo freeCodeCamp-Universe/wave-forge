@@ -30,6 +30,7 @@ export interface AutomationPoint {
 export type AutomationTarget =
   | { type: 'track-volume'; trackId: TrackId }
   | { type: 'track-pan'; trackId: TrackId }
+  | { type: 'send-level'; trackId: TrackId; sendId: string; sendName?: string }
   | { type: 'master-volume' }
   | { type: 'effect-param'; trackId?: TrackId; effectId?: string; parameterId?: string }
 
@@ -37,6 +38,7 @@ export interface AutomationLane {
   id: string
   target: AutomationTarget
   points: AutomationPoint[]
+  collapsed?: boolean
 }
 
 export type TrackInstrumentWaveform = 'sine' | 'triangle' | 'square' | 'sawtooth'

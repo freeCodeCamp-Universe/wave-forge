@@ -1414,6 +1414,15 @@ button.mixer-slot {
   color: var(--primary-color);
 }
 
+.timeline__toolbar-command--automation {
+  margin-left: 0;
+}
+
+.timeline__toolbar-command--active {
+  border-color: rgba(241, 190, 50, 0.68);
+  color: var(--highlight-color, #f1be32);
+}
+
 .timeline__canvas-area {
   flex: 1;
   position: relative;
@@ -1526,6 +1535,34 @@ button.mixer-slot {
 .timeline-track-controls__row--selected {
   outline: 1px solid rgba(153, 201, 255, 0.62);
   outline-offset: -2px;
+}
+
+.timeline-track-controls__automation-lane {
+  position: absolute;
+  left: 0;
+  width: 180px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-right: 1px solid rgba(59, 59, 79, 0.78);
+  border-bottom: 1px solid rgba(59, 59, 79, 0.68);
+  color: var(--muted-color, #d0d0d5);
+  background: rgba(10, 10, 35, 0.62);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1;
+  text-align: left;
+  pointer-events: auto;
+}
+
+.timeline-track-controls__automation-lane:hover,
+.timeline-track-controls__automation-lane:focus-visible {
+  color: var(--primary-color, #ffffff);
+  background: rgba(42, 42, 64, 0.86);
+  outline: none;
 }
 
 .recording-waveform-preview-layer {

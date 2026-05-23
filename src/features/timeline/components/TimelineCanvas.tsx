@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { TimelineState, TimePosition, Clip, Track } from '../types'
+import type { AutomationTarget, TimelineState, TimePosition, Clip, Track } from '../types'
 import {
   beatsToTimePosition,
   durationTimePositionToBeats,
@@ -8,8 +8,18 @@ import {
   timePositionToBeats,
   type TimeSignature,
 } from '../operations'
+import {
+  deleteAutomationPoint,
+  findAutomationLane,
+  interpolateAutomationValue,
+  setAutomationPoint,
+  sortAutomationPoints,
+  updateAutomationPoint,
+} from '../automation'
 
 const TRACK_HEIGHT = 80
+const AUTOMATION_LANE_HEIGHT = 42
+const AUTOMATION_LANE_COLLAPSED_HEIGHT = 22
 const TRACK_HEADER_WIDTH = 180
 const HEADER_HEIGHT = 30
 const MIN_ZOOM = 0.1
@@ -76,6 +86,79 @@ export const getDefaultViewport = (
 })
 
 export const visibleGridLeft = TRACK_HEADER_WIDTH
+
+export const getAutomationLaneLabel = (target: AutomationTarget): string => {
+  if (target.type === 'track-volume') return 'Volume'
+  if (target.type === 'track-pan') return 'Pan'
+  if (target.type === 'send-level') return target.sendName ?? 'Send'
+  if (target.type === 'master-volume') return 'Master'
+  return 'Parameter'
+}
+
+export const getAutomationLaneValueRange = (
+  target: AutomationTarget
+): { min: number; max: number; defaultValue: number } =>
+  target.type === 'track-pan'
+    ? { min: -1, max: 1, defaultValue: 0 }
+    : { min: 0, max: 1, defaultValue: 1 }
+
+export const getAutomationTargetsForTrack = (
+  track: Track,
+  extraTargets: AutomationTarget[] = []
+): AutomationTarget[] => [
+  { type: 'track-volume', trackId: track.id },
+  { type: 'track-pan', trackId: track.id },
+  ...extraTargets.filter((target) => target.type === 'send-level' && target.trackId === track.id),
+]
+
+const getAutomationLaneTargetKey = (target: AutomationTarget): string => {
+  if (target.type === 'track-volume' || target.type === 'track-pan') {
+    return `${target.type}:${target.trackId}`
+  }
+  if (target.type === 'send-level') {
+    return `send-level:${target.trackId}:${target.sendId}`
+  }
+  if (target.type === 'master-volume') return 'master-volume'
+  return `effect-param:${target.trackId ?? 'master'}:${target.effectId ?? 'unknown'}:${target.parameterId ?? 'value'}`
+}
+
+export const getAutomationLaneHeight = (
+  timeline: TimelineState,
+  target: AutomationTarget
+): number =>
+  findAutomationLane(timeline, target)?.collapsed
+    ? AUTOMATION_LANE_COLLAPSED_HEIGHT
+    : AUTOMATION_LANE_HEIGHT
+
+export const getTrackRowHeight = (
+  timeline: TimelineState,
+  track: Track,
+  automationVisible: boolean,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
+): number => {
+  if (!automationVisible) return TRACK_HEIGHT
+
+  return (
+    TRACK_HEIGHT +
+    getAutomationTargetsForTrack(track, automationLaneTargetsByTrack[track.id]).reduce(
+      (height, target) => height + getAutomationLaneHeight(timeline, target),
+      0
+    )
+  )
+}
+
+export const getTrackTop = (
+  timeline: TimelineState,
+  trackIndex: number,
+  automationVisible = false,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
+): number =>
+  timeline.tracks
+    .slice(0, Math.max(0, trackIndex))
+    .reduce(
+      (top, track) => top + getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack),
+      HEADER_HEIGHT
+    )
 
 export const clampTimelineScrollLeft = (scrollLeft: number): number =>
   Number.isFinite(scrollLeft) ? Math.max(0, scrollLeft) : 0
@@ -275,17 +358,23 @@ export const hitTestClip = (
   x: number,
   y: number,
   timeline: TimelineState,
-  viewport: TimelineViewport
+  viewport: TimelineViewport,
+  automationVisible = false,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
 ): ClipHitResult | null => {
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
 
-  const trackIndex = Math.floor((y - HEADER_HEIGHT) / TRACK_HEIGHT)
+  const trackIndex = timeline.tracks.findIndex((_, index) => {
+    const top = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
+    return y >= top && y <= top + TRACK_HEIGHT
+  })
   if (trackIndex < 0 || trackIndex >= timeline.tracks.length) {
     return null
   }
 
   const track = timeline.tracks[trackIndex]
+  const trackTop = getTrackTop(timeline, trackIndex, automationVisible, automationLaneTargetsByTrack)
   const xInTimeline = x - TRACK_HEADER_WIDTH
 
   if (xInTimeline < 0) {
@@ -306,7 +395,7 @@ export const hitTestClip = (
     const clipX = (clipStartBeats - startBeat) * pixelsPerBeat
     const clipWidth = clipDurationBeats * pixelsPerBeat
     const laneOffset = (visual?.lane ?? 0) * CLIP_OVERLAP_LANE_OFFSET
-    const clipY = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+    const clipY = trackTop + 4 + laneOffset
     const clipHeight = TRACK_HEIGHT - 8 - laneOffset
 
     if (y < clipY || y > clipY + clipHeight) continue
@@ -341,7 +430,9 @@ export const getNormalizedMarqueeRect = (
 
 export const getTimelineClipRects = (
   timeline: TimelineState,
-  viewport: TimelineViewport
+  viewport: TimelineViewport,
+  automationVisible = false,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
 ): TimelineClipRect[] => {
   const pixelsPerBeat = getPixelsPerBeat(viewport)
 
@@ -355,7 +446,10 @@ export const getTimelineClipRects = (
       const durationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
       const laneOffset = (overlapVisuals.get(clip.id)?.lane ?? 0) * CLIP_OVERLAP_LANE_OFFSET
       const left = timeToGridX(startBeat, viewport)
-      const top = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+      const top =
+        getTrackTop(timeline, trackIndex, automationVisible, automationLaneTargetsByTrack) +
+        4 +
+        laneOffset
 
       return [
         {
@@ -426,6 +520,9 @@ interface RenderData {
   scrubBeats: number | null
   loopDragState: LoopDragState | null
   recordingPreviewWaveforms: Map<string, Float32Array> | null
+  automationVisible: boolean
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
+  selectedAutomationPointId: string | null
 }
 
 interface LoopDragState {
@@ -635,7 +732,7 @@ const drawTimelineGridLines = (
 const drawClip = (
   ctx: CanvasRenderingContext2D,
   clip: Clip,
-  trackIndex: number,
+  trackTop: number,
   viewport: TimelineViewport,
   isSelected: boolean,
   isGroupSelected: boolean,
@@ -646,15 +743,12 @@ const drawClip = (
   const pixelsPerBeat = getPixelsPerBeat(viewport)
 
   let clipStartBeats = timePositionToBeats(clip.startTime, viewport.timeSignature)
-  let displayTrackIndex = trackIndex
 
   if (dragState && dragState.edge === 'body') {
     const draggedClip = dragState.draggedClips.find((item) => item.clipId === clip.id)
 
     if (draggedClip) {
-      const trackDelta = dragState.currentTrackIndex - dragState.originalTrackIndex
       clipStartBeats = draggedClip.originalStartBeats + dragState.dragOffsetPixels / pixelsPerBeat
-      displayTrackIndex = Math.max(0, draggedClip.originalTrackIndex + trackDelta)
     }
   }
 
@@ -662,7 +756,7 @@ const drawClip = (
 
   const x = timeToGridX(clipStartBeats, viewport)
   const laneOffset = overlapVisual.lane * CLIP_OVERLAP_LANE_OFFSET
-  const y = displayTrackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+  const y = trackTop + 4 + laneOffset
   const width = clipDurationBeats * pixelsPerBeat
   const height = TRACK_HEIGHT - 8 - laneOffset
 
@@ -1143,40 +1237,200 @@ const drawAudioClip = (
   }
 }
 
+export interface AutomationLaneRect {
+  laneId: string
+  trackId: string
+  target: AutomationTarget
+  top: number
+  bottom: number
+  height: number
+  collapsed: boolean
+}
+
+export const getAutomationLaneRects = (
+  timeline: TimelineState,
+  automationVisible: boolean,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
+): AutomationLaneRect[] => {
+  if (!automationVisible) return []
+
+  return timeline.tracks.flatMap((track, trackIndex) => {
+    let laneTop =
+      getTrackTop(timeline, trackIndex, automationVisible, automationLaneTargetsByTrack) +
+      TRACK_HEIGHT
+
+    return getAutomationTargetsForTrack(track, automationLaneTargetsByTrack[track.id]).map(
+      (target) => {
+        const collapsed = findAutomationLane(timeline, target)?.collapsed === true
+        const height = collapsed ? AUTOMATION_LANE_COLLAPSED_HEIGHT : AUTOMATION_LANE_HEIGHT
+        const rect = {
+          laneId: getAutomationLaneTargetKey(target),
+          trackId: track.id,
+          target,
+          top: laneTop,
+          bottom: laneTop + height,
+          height,
+          collapsed,
+        }
+        laneTop += height
+        return rect
+      }
+    )
+  })
+}
+
+export const getAutomationDefaultValue = (track: Track, target: AutomationTarget): number => {
+  if (target.type === 'track-volume') return track.volume
+  if (target.type === 'track-pan') return track.pan
+  return getAutomationLaneValueRange(target).defaultValue
+}
+
+export const getAutomationValueFromY = (
+  y: number,
+  rect: Pick<AutomationLaneRect, 'top' | 'height' | 'target'>
+): number => {
+  const { min, max } = getAutomationLaneValueRange(rect.target)
+  const padding = rect.height <= AUTOMATION_LANE_COLLAPSED_HEIGHT ? 4 : 8
+  const drawableHeight = Math.max(1, rect.height - padding * 2)
+  const progress = Math.max(0, Math.min(1, (y - rect.top - padding) / drawableHeight))
+  return max - progress * (max - min)
+}
+
+export const getAutomationYFromValue = (
+  value: number,
+  rect: Pick<AutomationLaneRect, 'top' | 'height' | 'target'>
+): number => {
+  const { min, max } = getAutomationLaneValueRange(rect.target)
+  const padding = rect.height <= AUTOMATION_LANE_COLLAPSED_HEIGHT ? 4 : 8
+  const clampedValue = Math.max(min, Math.min(max, value))
+  const normalized = max === min ? 0 : (clampedValue - min) / (max - min)
+  return rect.top + padding + (1 - normalized) * Math.max(1, rect.height - padding * 2)
+}
+
+const drawAutomationLanes = (
+  ctx: CanvasRenderingContext2D,
+  timeline: TimelineState,
+  viewport: TimelineViewport,
+  automationVisible: boolean,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
+  selectedAutomationPointId: string | null
+): void => {
+  if (!automationVisible) return
+
+  const canvasWidth = ctx.canvas.getBoundingClientRect().width || ctx.canvas.width
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+  const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
+  const endBeat = startBeat + Math.max(0, canvasWidth - TRACK_HEADER_WIDTH) / pixelsPerBeat
+
+  getAutomationLaneRects(timeline, automationVisible, automationLaneTargetsByTrack).forEach(
+    (rect) => {
+      const track = timeline.tracks.find((item) => item.id === rect.trackId)
+      if (!track) return
+
+      const lane = findAutomationLane(timeline, rect.target)
+      const points = sortAutomationPoints(lane?.points ?? [])
+      const defaultValue = getAutomationDefaultValue(track, rect.target)
+      const lineColor = rect.target.type === 'track-pan' ? '#c9c3d8' : '#c8d6df'
+      const centerY = getAutomationYFromValue(
+        interpolateAutomationValue(points, startBeat, defaultValue),
+        rect
+      )
+
+      ctx.fillStyle = rect.collapsed ? 'rgba(10, 10, 35, 0.48)' : 'rgba(42, 42, 64, 0.28)'
+      ctx.fillRect(TRACK_HEADER_WIDTH, rect.top, canvasWidth - TRACK_HEADER_WIDTH, rect.height)
+      ctx.strokeStyle = 'rgba(245, 246, 247, 0.08)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(TRACK_HEADER_WIDTH, rect.top + rect.height / 2)
+      ctx.lineTo(canvasWidth, rect.top + rect.height / 2)
+      ctx.stroke()
+
+      ctx.strokeStyle = lineColor
+      ctx.globalAlpha = rect.collapsed ? 0.45 : 0.82
+      ctx.lineWidth = 1.35
+      ctx.lineCap = 'round'
+      ctx.lineJoin = 'round'
+      ctx.beginPath()
+
+      if (points.length === 0) {
+        ctx.moveTo(TRACK_HEADER_WIDTH, centerY)
+        ctx.lineTo(canvasWidth, centerY)
+      } else {
+        const firstPoint = points[0]
+        ctx.moveTo(TRACK_HEADER_WIDTH, getAutomationYFromValue(firstPoint.value, rect))
+        points.forEach((point) => {
+          ctx.lineTo(timeToGridX(point.beat, viewport), getAutomationYFromValue(point.value, rect))
+        })
+        const lastPoint = points[points.length - 1]
+        ctx.lineTo(canvasWidth, getAutomationYFromValue(lastPoint.value, rect))
+      }
+      ctx.stroke()
+      ctx.globalAlpha = 1
+
+      if (rect.collapsed) return
+
+      points
+        .filter((point) => point.beat >= startBeat - 1 && point.beat <= endBeat + 1)
+        .forEach((point) => {
+          const pointId = `${rect.laneId}:${point.id}`
+          const isSelected = pointId === selectedAutomationPointId
+          const x = timeToGridX(point.beat, viewport)
+          const y = getAutomationYFromValue(point.value, rect)
+
+          ctx.fillStyle = isSelected ? '#f1be32' : '#f5f6f7'
+          ctx.strokeStyle = isSelected ? '#fff3c4' : 'rgba(10, 10, 35, 0.9)'
+          ctx.lineWidth = isSelected ? 2 : 1
+          ctx.beginPath()
+          ctx.arc(x, y, isSelected ? 4.25 : 3.25, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.stroke()
+        })
+    }
+  )
+}
+
 const drawTrackHeaders = (
   ctx: CanvasRenderingContext2D,
   tracks: Track[],
-  selectedTrackId: string | null
+  selectedTrackId: string | null,
+  timeline: TimelineState,
+  automationVisible: boolean,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
 ): void => {
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(0, 0, TRACK_HEADER_WIDTH, ctx.canvas.height)
 
   tracks.forEach((track, index) => {
-    const y = index * TRACK_HEIGHT + HEADER_HEIGHT
+    const y = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
+    const rowHeight = getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack)
     const isSelected = track.id === selectedTrackId
 
     if (isSelected) {
       ctx.fillStyle = '#2a2a40'
-      ctx.fillRect(0, y, TRACK_HEADER_WIDTH, TRACK_HEIGHT)
+      ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
     }
 
     ctx.strokeStyle = 'rgba(59, 59, 79, 0.78)'
     ctx.lineWidth = 1
     ctx.beginPath()
-    ctx.moveTo(0, y + TRACK_HEIGHT)
-    ctx.lineTo(TRACK_HEADER_WIDTH, y + TRACK_HEIGHT)
+    ctx.moveTo(0, y + rowHeight)
+    ctx.lineTo(TRACK_HEADER_WIDTH, y + rowHeight)
     ctx.stroke()
   })
 }
 
 const drawTracks = (
   ctx: CanvasRenderingContext2D,
+  timeline: TimelineState,
   tracks: Track[],
   viewport: TimelineViewport,
   selectedClipId: string | null,
   selectedClipIds: string[],
   dragState: DragState | null,
-  recordingPreviewWaveforms: Map<string, Float32Array> | null
+  recordingPreviewWaveforms: Map<string, Float32Array> | null,
+  automationVisible: boolean,
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
+  selectedAutomationPointId: string | null
 ): void => {
   ctx.fillStyle = '#1b1b32'
   ctx.fillRect(
@@ -1195,7 +1449,9 @@ const drawTracks = (
   )
 
   tracks.forEach((track, index) => {
-    const y = index * TRACK_HEIGHT + HEADER_HEIGHT + TRACK_HEIGHT
+    const trackTop = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
+    const rowHeight = getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack)
+    const y = trackTop + rowHeight
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
 
     ctx.strokeStyle = '#3b3b4f'
@@ -1204,6 +1460,22 @@ const drawTracks = (
     ctx.moveTo(TRACK_HEADER_WIDTH, y)
     ctx.lineTo(ctx.canvas.width, y)
     ctx.stroke()
+
+    if (automationVisible) {
+      const laneRects = getAutomationLaneRects(
+        timeline,
+        automationVisible,
+        automationLaneTargetsByTrack
+      ).filter((rect) => rect.trackId === track.id)
+      laneRects.forEach((rect) => {
+        ctx.strokeStyle = 'rgba(59, 59, 79, 0.68)'
+        ctx.lineWidth = 1
+        ctx.beginPath()
+        ctx.moveTo(TRACK_HEADER_WIDTH, rect.bottom)
+        ctx.lineTo(ctx.canvas.width, rect.bottom)
+        ctx.stroke()
+      })
+    }
 
     track.clips
       .map((clip, clipIndex) => ({
@@ -1230,10 +1502,17 @@ const drawTracks = (
         const isSelected = selectedClipIds.includes(clip.id) || clip.id === selectedClipId
         const isGroupSelected = isSelected && selectedClipIds.length > 1
 
+        const displayTrackTop = getTrackTop(
+          timeline,
+          displayTrackIndex,
+          automationVisible,
+          automationLaneTargetsByTrack
+        )
+
         drawClip(
           ctx,
           clip,
-          displayTrackIndex,
+          displayTrackTop,
           viewport,
           isSelected,
           isGroupSelected,
@@ -1243,6 +1522,15 @@ const drawTracks = (
         )
       })
   })
+
+  drawAutomationLanes(
+    ctx,
+    timeline,
+    viewport,
+    automationVisible,
+    automationLaneTargetsByTrack,
+    selectedAutomationPointId
+  )
 }
 
 const drawMarqueeSelection = (ctx: CanvasRenderingContext2D, state: MarqueeState | null): void => {
@@ -1314,12 +1602,16 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
 
   drawTracks(
     ctx,
+    timeline,
     timeline.tracks,
     viewport,
     data.selectedClipId,
     selectedClipIds,
     dragState,
-    data.recordingPreviewWaveforms
+    data.recordingPreviewWaveforms,
+    data.automationVisible,
+    data.automationLaneTargetsByTrack,
+    data.selectedAutomationPointId
   )
   drawLoopRegion(ctx, timeline, viewport, canvasWidth, canvasHeight, loopDragState)
   drawMarqueeSelection(ctx, marqueeState)
@@ -1333,7 +1625,14 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
   drawPlayhead(ctx, currentBeat, viewport)
   ctx.restore()
 
-  drawTrackHeaders(ctx, timeline.tracks, data.selectedTrackId)
+  drawTrackHeaders(
+    ctx,
+    timeline.tracks,
+    data.selectedTrackId,
+    timeline,
+    data.automationVisible,
+    data.automationLaneTargetsByTrack
+  )
 }
 
 interface UseTimelineScrollReturn {
@@ -1397,6 +1696,11 @@ interface TimelineCanvasProps {
   onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
+  automationVisible?: boolean
+  automationLaneTargetsByTrack?: Record<string, AutomationTarget[]>
+  onAutomationEditStart?: () => void
+  onAutomationEditEnd?: () => void
+  onAutomationChange?: (timeline: TimelineState) => void
 }
 
 export const TimelineCanvas = ({
@@ -1416,6 +1720,11 @@ export const TimelineCanvas = ({
   onLoopRegionChange,
   onSnapEnabled = true,
   recordingPreviewWaveformsRef,
+  automationVisible = false,
+  automationLaneTargetsByTrack = {},
+  onAutomationEditStart,
+  onAutomationEditEnd,
+  onAutomationChange,
 }: TimelineCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
@@ -1426,6 +1735,17 @@ export const TimelineCanvas = ({
   const marqueeRef = useRef<MarqueeState | null>(null)
   const scrubBeatsRef = useRef<number | null>(null)
   const isScrubbingRef = useRef(false)
+  const automationDragRef = useRef<{
+    target: AutomationTarget
+    laneId: string
+    pointId: string
+  } | null>(null)
+  const selectedAutomationPointRef = useRef<{
+    target: AutomationTarget
+    laneId: string
+    pointId: string
+  } | null>(null)
+  const selectedAutomationPointIdRef = useRef<string | null>(null)
 
   const timelineRef = useRef(timeline)
   const viewportRef = useRef(viewport)
@@ -1433,6 +1753,11 @@ export const TimelineCanvas = ({
   const selectedClipIdsRef = useRef(selectedClipIds)
   const selectedTrackIdRef = useRef(selectedTrackId)
   const playheadBeatRef = useRef(playheadBeat)
+  const automationVisibleRef = useRef(automationVisible)
+  const automationLaneTargetsByTrackRef = useRef(automationLaneTargetsByTrack)
+  const onAutomationChangeRef = useRef(onAutomationChange)
+  const onAutomationEditStartRef = useRef(onAutomationEditStart)
+  const onAutomationEditEndRef = useRef(onAutomationEditEnd)
   const rafRef = useRef<number>(0)
 
   timelineRef.current = timeline
@@ -1441,6 +1766,11 @@ export const TimelineCanvas = ({
   selectedClipIdsRef.current = selectedClipIds
   selectedTrackIdRef.current = selectedTrackId
   playheadBeatRef.current = playheadBeat
+  automationVisibleRef.current = automationVisible
+  automationLaneTargetsByTrackRef.current = automationLaneTargetsByTrack
+  onAutomationChangeRef.current = onAutomationChange
+  onAutomationEditStartRef.current = onAutomationEditStart
+  onAutomationEditEndRef.current = onAutomationEditEnd
 
   const selectClipIds = useCallback(
     (clipIds: string[]) => {
@@ -1454,6 +1784,71 @@ export const TimelineCanvas = ({
     },
     [onClipIdsSelect, onClipSelect]
   )
+
+  const getAutomationHit = useCallback((x: number, y: number) => {
+    if (!automationVisibleRef.current || x <= TRACK_HEADER_WIDTH) return null
+
+    const laneRect = getAutomationLaneRects(
+      timelineRef.current,
+      automationVisibleRef.current,
+      automationLaneTargetsByTrackRef.current
+    ).find((rect) => y >= rect.top && y <= rect.bottom)
+
+    if (!laneRect) return null
+
+    const lane = findAutomationLane(timelineRef.current, laneRect.target)
+    const points = sortAutomationPoints(lane?.points ?? [])
+    const point = points.find((item) => {
+      const pointX = timeToGridX(item.beat, viewportRef.current)
+      const pointY = getAutomationYFromValue(item.value, laneRect)
+      return Math.hypot(pointX - x, pointY - y) <= 8
+    })
+
+    return {
+      laneRect,
+      point,
+    }
+  }, [])
+
+  const selectAutomationPoint = useCallback(
+    (selection: { target: AutomationTarget; laneId: string; pointId: string } | null) => {
+      selectedAutomationPointRef.current = selection
+      selectedAutomationPointIdRef.current = selection
+        ? `${selection.laneId}:${selection.pointId}`
+        : null
+      if (selection) {
+        selectClipIds([])
+      }
+    },
+    [selectClipIds]
+  )
+
+  const commitAutomationTimeline = useCallback((nextTimeline: TimelineState) => {
+    timelineRef.current = nextTimeline
+    onAutomationChangeRef.current?.(nextTimeline)
+  }, [])
+
+  const updateDraggedAutomationPoint = useCallback((x: number, y: number) => {
+    const drag = automationDragRef.current
+    if (!drag) return
+
+    const laneRect = getAutomationLaneRects(
+      timelineRef.current,
+      automationVisibleRef.current,
+      automationLaneTargetsByTrackRef.current
+    ).find((rect) => rect.laneId === drag.laneId)
+    if (!laneRect) return
+
+    const beat = onSnapEnabled
+      ? Math.round(Math.max(0, gridXToTime(x, viewportRef.current)) / SNAP_RESOLUTION) *
+        SNAP_RESOLUTION
+      : Math.max(0, gridXToTime(x, viewportRef.current))
+    const value = getAutomationValueFromY(y, laneRect)
+
+    commitAutomationTimeline(
+      updateAutomationPoint(timelineRef.current, drag.target, drag.pointId, beat, value)
+    )
+  }, [commitAutomationTimeline, onSnapEnabled])
 
   const commitDrag = useCallback(() => {
     const drag = dragRef.current
@@ -1598,6 +1993,7 @@ export const TimelineCanvas = ({
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
+      e.currentTarget.focus()
       const pos = getMousePos(e)
       if (!pos) return
 
@@ -1629,7 +2025,53 @@ export const TimelineCanvas = ({
         return
       }
 
-      const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
+      const automationHit = getAutomationHit(pos.x, pos.y)
+      if (automationHit) {
+        const { laneRect, point } = automationHit
+        if (laneRect.collapsed) {
+          selectAutomationPoint(null)
+          return
+        }
+
+        onAutomationEditStartRef.current?.()
+        const pointId = point?.id ?? crypto.randomUUID()
+        const nextTimeline = point
+          ? timelineRef.current
+          : setAutomationPoint(timelineRef.current, laneRect.target, {
+              id: pointId,
+              beat: onSnapEnabled
+                ? Math.round(Math.max(0, gridXToTime(pos.x, viewportRef.current)) / SNAP_RESOLUTION) *
+                  SNAP_RESOLUTION
+                : Math.max(0, gridXToTime(pos.x, viewportRef.current)),
+              value: getAutomationValueFromY(pos.y, laneRect),
+            })
+
+        if (!point) {
+          commitAutomationTimeline(nextTimeline)
+        }
+
+        selectAutomationPoint({
+          target: laneRect.target,
+          laneId: laneRect.laneId,
+          pointId,
+        })
+        automationDragRef.current = {
+          target: laneRect.target,
+          laneId: laneRect.laneId,
+          pointId,
+        }
+        canvasRef.current!.style.cursor = 'crosshair'
+        return
+      }
+
+      const hit = hitTestClip(
+        pos.x,
+        pos.y,
+        timelineRef.current,
+        viewportRef.current,
+        automationVisibleRef.current,
+        automationLaneTargetsByTrackRef.current
+      )
       if (hit) {
         const existingSelectedClipIds =
           selectedClipIdsRef.current.length > 0
@@ -1714,6 +2156,7 @@ export const TimelineCanvas = ({
       } else {
         if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
           selectClipIds([])
+          selectAutomationPoint(null)
         }
         dragRef.current = null
 
@@ -1731,7 +2174,7 @@ export const TimelineCanvas = ({
         }
       }
     },
-    [getMousePos, onSeek, selectClipIds]
+    [commitAutomationTimeline, getAutomationHit, getMousePos, onSeek, onSnapEnabled, selectAutomationPoint, selectClipIds]
   )
 
   const handleMouseMove = useCallback(
@@ -1763,6 +2206,12 @@ export const TimelineCanvas = ({
         return
       }
 
+      if (automationDragRef.current) {
+        updateDraggedAutomationPoint(pos.x, pos.y)
+        canvasRef.current!.style.cursor = 'crosshair'
+        return
+      }
+
       if (marqueeRef.current) {
         const marquee = marqueeRef.current
         marquee.currentX = Math.max(TRACK_HEADER_WIDTH, pos.x)
@@ -1782,7 +2231,20 @@ export const TimelineCanvas = ({
           return
         }
 
-        const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
+        const automationHit = getAutomationHit(pos.x, pos.y)
+        if (automationHit && !automationHit.laneRect.collapsed) {
+          canvasRef.current!.style.cursor = automationHit.point ? 'grab' : 'crosshair'
+          return
+        }
+
+        const hit = hitTestClip(
+          pos.x,
+          pos.y,
+          timelineRef.current,
+          viewportRef.current,
+          automationVisibleRef.current,
+          automationLaneTargetsByTrackRef.current
+        )
         if (hit?.edge) {
           canvasRef.current!.style.cursor = hit.edge === 'body' ? 'move' : 'ew-resize'
         } else if (hit) {
@@ -1802,7 +2264,16 @@ export const TimelineCanvas = ({
           0,
           Math.min(
             timelineRef.current.tracks.length - 1,
-            Math.floor((pos.y - HEADER_HEIGHT) / TRACK_HEIGHT)
+            timelineRef.current.tracks.findIndex((track, index) => {
+              void track
+              const top = getTrackTop(
+                timelineRef.current,
+                index,
+                automationVisibleRef.current,
+                automationLaneTargetsByTrackRef.current
+              )
+              return pos.y >= top && pos.y <= top + TRACK_HEIGHT
+            })
           )
         )
       } else if (drag.edge === 'right') {
@@ -1811,10 +2282,17 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getMousePos]
+    [getAutomationHit, getMousePos, updateDraggedAutomationPoint]
   )
 
   const handleMouseUp = useCallback(() => {
+    if (automationDragRef.current) {
+      automationDragRef.current = null
+      onAutomationEditEndRef.current?.()
+      canvasRef.current!.style.cursor = 'default'
+      return
+    }
+
     if (isScrubbingRef.current) {
       const finalBeat = scrubBeatsRef.current
       isScrubbingRef.current = false
@@ -1864,6 +2342,24 @@ export const TimelineCanvas = ({
     }
   }, [commitDrag, commitLoopDrag, onSeek, selectClipIds])
 
+  const handleKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+      if (event.key !== 'Delete' && event.key !== 'Backspace') return
+
+      const selection = selectedAutomationPointRef.current
+      if (!selection) return
+
+      event.preventDefault()
+      onAutomationEditStartRef.current?.()
+      commitAutomationTimeline(
+        deleteAutomationPoint(timelineRef.current, selection.target, selection.pointId)
+      )
+      onAutomationEditEndRef.current?.()
+      selectAutomationPoint(null)
+    },
+    [commitAutomationTimeline, selectAutomationPoint]
+  )
+
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -1902,6 +2398,9 @@ export const TimelineCanvas = ({
         scrubBeats: scrubBeatsRef.current,
         loopDragState: loopDragRef.current,
         recordingPreviewWaveforms: recordingPreviewWaveformsRef?.current ?? null,
+        automationVisible: automationVisibleRef.current,
+        automationLaneTargetsByTrack: automationLaneTargetsByTrackRef.current,
+        selectedAutomationPointId: selectedAutomationPointIdRef.current,
       })
 
       rafRef.current = requestAnimationFrame(renderLoop)
@@ -1929,6 +2428,8 @@ export const TimelineCanvas = ({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
+      onKeyDown={handleKeyDown}
+      tabIndex={0}
       style={{
         width: '100%',
         height: '100%',

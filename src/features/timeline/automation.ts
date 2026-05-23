@@ -5,6 +5,7 @@ const EPSILON = 0.0001
 export const AUTOMATION_TARGETS = {
   trackVolume: 'track-volume',
   trackPan: 'track-pan',
+  sendLevel: 'send-level',
   masterVolume: 'master-volume',
   effectParam: 'effect-param',
 } as const
@@ -12,6 +13,10 @@ export const AUTOMATION_TARGETS = {
 export const getAutomationLaneId = (target: AutomationTarget): string => {
   if (target.type === 'track-volume' || target.type === 'track-pan') {
     return `${target.type}:${target.trackId ?? 'unknown'}`
+  }
+
+  if (target.type === 'send-level') {
+    return `send-level:${target.trackId}:${target.sendId}`
   }
 
   if (target.type === 'master-volume') {
@@ -69,6 +74,29 @@ export const upsertAutomationPoint = (
 
   return sortAutomationPoints(nextPoints)
 }
+
+export const moveAutomationPoint = (
+  points: AutomationPoint[] | undefined,
+  pointId: string,
+  beat: number,
+  value: number
+): AutomationPoint[] =>
+  sortAutomationPoints(
+    (points ?? []).map((point) =>
+      point.id === pointId
+        ? {
+            ...point,
+            beat: Number.isFinite(beat) ? Math.max(0, beat) : point.beat,
+            value: Number.isFinite(value) ? value : point.value,
+          }
+        : point
+    )
+  )
+
+export const removeAutomationPoint = (
+  points: AutomationPoint[] | undefined,
+  pointId: string
+): AutomationPoint[] => (points ?? []).filter((point) => point.id !== pointId)
 
 export const findAutomationLane = (
   timeline: TimelineState,
@@ -136,4 +164,36 @@ export const setAutomationPoint = (
   updateAutomationLane(timeline, target, (lane) => ({
     ...lane,
     points: upsertAutomationPoint(lane.points, point),
+  }))
+
+export const updateAutomationPoint = (
+  timeline: TimelineState,
+  target: AutomationTarget,
+  pointId: string,
+  beat: number,
+  value: number
+): TimelineState =>
+  updateAutomationLane(timeline, target, (lane) => ({
+    ...lane,
+    points: moveAutomationPoint(lane.points, pointId, beat, value),
+  }))
+
+export const deleteAutomationPoint = (
+  timeline: TimelineState,
+  target: AutomationTarget,
+  pointId: string
+): TimelineState =>
+  updateAutomationLane(timeline, target, (lane) => ({
+    ...lane,
+    points: removeAutomationPoint(lane.points, pointId),
+  }))
+
+export const setAutomationLaneCollapsed = (
+  timeline: TimelineState,
+  target: AutomationTarget,
+  collapsed: boolean
+): TimelineState =>
+  updateAutomationLane(timeline, target, (lane) => ({
+    ...lane,
+    collapsed,
   }))
