@@ -308,6 +308,15 @@ const splitMidiNotes = (
   }
 }
 
+const cloneClipForDuplicate = (clip: Clip): Clip => ({
+  ...clip,
+  id: crypto.randomUUID(),
+  notes: clip.notes?.map((note) => ({
+    ...note,
+    id: crypto.randomUUID(),
+  })),
+})
+
 const HISTORY_LIMIT = 100
 
 const cloneUndoableSnapshot = (snapshot: UndoableProjectSnapshot): UndoableProjectSnapshot =>
@@ -354,6 +363,7 @@ function App() {
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
+  const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
   const [pendingDeleteTrackId, setPendingDeleteTrackId] = useState<string | null>(null)
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
@@ -376,6 +386,7 @@ function App() {
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
+  const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
   const {
@@ -429,6 +440,12 @@ function App() {
     () => issueTimelineViewCommand('fit'),
     [issueTimelineViewCommand]
   )
+  const handleShowShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(true), [])
+  const handleCloseShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(false), [])
+  const handleTimelineSnapToggle = useCallback(() => {
+    setActiveTab('arrangement')
+    setIsTimelineSnapEnabled((current) => !current)
+  }, [])
 
   const {
     isPlaying,
@@ -1472,6 +1489,23 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+    const handleHelpShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+      if (event.key !== '?' && !(event.key === '/' && event.shiftKey)) return
+
+      event.preventDefault()
+      setIsShortcutCheatSheetOpen(true)
+    }
+
+    window.addEventListener('keydown', handleHelpShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleHelpShortcut)
+    }
+  }, [])
+
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
   }, [])
@@ -2218,7 +2252,11 @@ function App() {
   const handlePreviewSampleForTrack = useCallback(
     (trackId: string) => {
       const instrument = timeline.tracks.find((track) => track.id === trackId)?.instrument
-      if (instrument?.kind !== 'sampler' || !instrument.sampleBufferId || instrument.sampleMissing) {
+      if (
+        instrument?.kind !== 'sampler' ||
+        !instrument.sampleBufferId ||
+        instrument.sampleMissing
+      ) {
         return
       }
 
@@ -2357,6 +2395,75 @@ function App() {
     timeline.timeSignature,
   ])
 
+  const handleDuplicateSelectedClips = useCallback(() => {
+    const entries = getSelectedClipboardEntries()
+    if (entries.length === 0) return
+
+    const duplicatedClipIds: string[] = []
+    const clipsByTrackId = new Map<string, Clip[]>()
+
+    entries.forEach((entry) => {
+      const duplicate = {
+        ...cloneClipForDuplicate(entry.clip),
+        startTime: beatsToTimePosition(entry.startBeats + 1, timeline.timeSignature),
+      }
+      duplicatedClipIds.push(duplicate.id)
+      clipsByTrackId.set(entry.sourceTrackId, [
+        ...(clipsByTrackId.get(entry.sourceTrackId) ?? []),
+        duplicate,
+      ])
+    })
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) => {
+        const duplicates = clipsByTrackId.get(track.id) ?? []
+        return duplicates.length > 0 ? { ...track, clips: [...track.clips, ...duplicates] } : track
+      }),
+    }))
+    selectClips(duplicatedClipIds)
+    setPlaybackMessage(null)
+  }, [
+    getSelectedClipboardEntries,
+    markProjectDirty,
+    recordUndoSnapshot,
+    selectClips,
+    timeline.timeSignature,
+  ])
+
+  const handleNudgeSelectedClips = useCallback(
+    (direction: -1 | 1, amountBeats = 0.25) => {
+      if (activeSelectedClipIds.length === 0) return
+
+      const selectedIds = new Set(activeSelectedClipIds)
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) => {
+            if (!selectedIds.has(clip.id)) return clip
+
+            const startBeat = timePositionToBeats(clip.startTime, current.timeSignature)
+            return {
+              ...clip,
+              startTime: beatsToTimePosition(
+                Math.max(0, startBeat + direction * amountBeats),
+                current.timeSignature
+              ),
+            }
+          }),
+        })),
+      }))
+      setPlaybackMessage(null)
+    },
+    [activeSelectedClipIds, markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleSplitSelectedClip = useCallback(() => {
     if (!selectedClipId || !selectedClip || !selectedClipTrack || !selectedClipBounds) return
 
@@ -2461,6 +2568,12 @@ function App() {
         return
       }
 
+      if (hasCommandModifier && key === 'd') {
+        event.preventDefault()
+        handleDuplicateSelectedClips()
+        return
+      }
+
       if (hasCommandModifier && key === 'e') {
         event.preventDefault()
         handleSplitSelectedClip()
@@ -2470,6 +2583,24 @@ function App() {
       if (hasCommandModifier && key === 'a') {
         event.preventDefault()
         handleSelectAllClips()
+        return
+      }
+
+      if (!hasCommandModifier && !event.shiftKey && key === 's') {
+        event.preventDefault()
+        handleTimelineSnapToggle()
+        return
+      }
+
+      if (!hasCommandModifier && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault()
+        handleNudgeSelectedClips(event.key === 'ArrowLeft' ? -1 : 1, event.shiftKey ? 1 : 0.25)
+        return
+      }
+
+      if (!hasCommandModifier && !event.shiftKey && key === 'l') {
+        event.preventDefault()
+        handleLoopToggle()
         return
       }
 
@@ -2488,9 +2619,13 @@ function App() {
     handleCopyClips,
     handleCutClips,
     handleDeleteSelectedClips,
+    handleDuplicateSelectedClips,
+    handleLoopToggle,
+    handleNudgeSelectedClips,
     handlePasteClips,
     handleSelectAllClips,
     handleSplitSelectedClip,
+    handleTimelineSnapToggle,
   ])
 
   const handleAddTrack = useCallback(
@@ -3070,6 +3205,7 @@ function App() {
         onTimelineZoomIn={handleTimelineZoomIn}
         onTimelineZoomOut={handleTimelineZoomOut}
         onTimelineFitToWindow={handleTimelineFitToWindow}
+        onShowShortcuts={handleShowShortcuts}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
         onAddBusTrack={handleAddBusTrack}
@@ -3340,6 +3476,93 @@ function App() {
             </form>
           </div>
         )}
+        {isShortcutCheatSheetOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-shortcuts-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="keyboard-shortcuts-title"
+            >
+              <h2 id="keyboard-shortcuts-title" className="app-confirm-modal__title">
+                Keyboard Shortcuts
+              </h2>
+              <div className="app-shortcuts-modal__grid">
+                <section>
+                  <h3>Timeline</h3>
+                  <dl>
+                    <div>
+                      <dt>Delete / Backspace</dt>
+                      <dd>Delete selected clips</dd>
+                    </div>
+                    <div>
+                      <dt>Cmd/Ctrl+D</dt>
+                      <dd>Duplicate selected clips</dd>
+                    </div>
+                    <div>
+                      <dt>Left / Right</dt>
+                      <dd>Nudge selected clips</dd>
+                    </div>
+                    <div>
+                      <dt>Cmd/Ctrl+E</dt>
+                      <dd>Split selected clip at playhead</dd>
+                    </div>
+                    <div>
+                      <dt>L</dt>
+                      <dd>Toggle loop</dd>
+                    </div>
+                    <div>
+                      <dt>Cmd/Ctrl+= / Cmd/Ctrl+-</dt>
+                      <dd>Zoom timeline</dd>
+                    </div>
+                    <div>
+                      <dt>S</dt>
+                      <dd>Toggle snap</dd>
+                    </div>
+                  </dl>
+                </section>
+                <section>
+                  <h3>Piano Roll</h3>
+                  <dl>
+                    <div>
+                      <dt>Cmd/Ctrl+D</dt>
+                      <dd>Duplicate selected notes</dd>
+                    </div>
+                    <div>
+                      <dt>Left / Right</dt>
+                      <dd>Nudge selected notes</dd>
+                    </div>
+                    <div>
+                      <dt>Up / Down</dt>
+                      <dd>Transpose semitone</dd>
+                    </div>
+                    <div>
+                      <dt>Shift+Up / Shift+Down</dt>
+                      <dd>Transpose octave</dd>
+                    </div>
+                    <div>
+                      <dt>] / [</dt>
+                      <dd>Adjust velocity</dd>
+                    </div>
+                    <div>
+                      <dt>Q</dt>
+                      <dd>Quantize selected notes</dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleCloseShortcuts}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
@@ -3555,6 +3778,7 @@ function App() {
                 onAutomationEditEnd={handleAutomationEditEnd}
                 onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
                 onSampleDrop={assignSampleFileToTrack}
+                snapEnabled={isTimelineSnapEnabled}
               />
             ) : activeTab === 'piano' ? (
               <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>

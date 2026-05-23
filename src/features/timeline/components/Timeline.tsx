@@ -61,6 +61,7 @@ interface TimelineProps {
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
+  snapEnabled?: boolean
 }
 
 export const Timeline = ({
@@ -95,6 +96,7 @@ export const Timeline = ({
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
   onSampleDrop,
+  snapEnabled = true,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
     getDefaultViewport(getMeasureBeatLength(timeline.timeSignature), timeline.timeSignature)
@@ -349,6 +351,9 @@ export const Timeline = ({
         <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
           New MIDI Clip
         </button>
+        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
+          Snap: {snapEnabled ? 'On' : 'Off'}
+        </span>
         <button
           type="button"
           onClick={onAutomationToggle}
@@ -361,7 +366,12 @@ export const Timeline = ({
       <div className="timeline__canvas-area" ref={canvasAreaRef}>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {timeline.tracks.map((track, index) => {
-            const trackTop = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
+            const trackTop = getTrackTop(
+              timeline,
+              index,
+              automationVisible,
+              automationLaneTargetsByTrack
+            )
             let laneTop = trackTop + TRACK_HEIGHT
             const targets = getAutomationTargetsForTrack(
               track,
@@ -379,7 +389,9 @@ export const Timeline = ({
                   onDragOver={(event) => {
                     if (
                       track.type === 'midi' &&
-                      Array.from(event.dataTransfer.items).some((item) => item.type.startsWith('audio/'))
+                      Array.from(event.dataTransfer.items).some((item) =>
+                        item.type.startsWith('audio/')
+                      )
                     ) {
                       event.preventDefault()
                       event.dataTransfer.dropEffect = 'copy'
@@ -454,9 +466,7 @@ export const Timeline = ({
                             onAutomationLaneCollapseToggle?.(target)
                           }}
                         >
-                          <span aria-hidden="true">
-                            {height < 30 ? '▸' : '▾'}
-                          </span>
+                          <span aria-hidden="true">{height < 30 ? '▸' : '▾'}</span>
                           {getAutomationLaneLabel(target)}
                         </button>
                       )
@@ -482,7 +492,7 @@ export const Timeline = ({
           onSeek={handleSeek}
           onLoopRegionChange={onLoopRegionChange}
           onVolumeChange={onVolumeChange}
-          onSnapEnabled={true}
+          onSnapEnabled={snapEnabled}
           recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
           automationVisible={automationVisible}
           automationLaneTargetsByTrack={automationLaneTargetsByTrack}

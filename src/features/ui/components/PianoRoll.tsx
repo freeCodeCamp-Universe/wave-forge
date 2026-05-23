@@ -1496,6 +1496,59 @@ const PianoRoll = ({
     [onBeginMidiEdit, targetSelectedNoteIds, updateNotes]
   )
 
+  const getKeyboardTargetNoteIds = useCallback(
+    () =>
+      targetSelectedNoteIds.length > 0
+        ? targetSelectedNoteIds
+        : selectedNoteId
+          ? [selectedNoteId]
+          : [],
+    [selectedNoteId, targetSelectedNoteIds]
+  )
+
+  const handleDuplicateSelectedNotes = useCallback(() => {
+    const noteIds = getKeyboardTargetNoteIds()
+    if (noteIds.length === 0) return
+
+    const noteIdSet = new Set(noteIds)
+    const duplicates = notesRef.current
+      .filter((note) => noteIdSet.has(note.id))
+      .map((note) => ({
+        ...note,
+        id: crypto.randomUUID(),
+        startBeat: clamp(
+          note.startBeat + snapIncrement,
+          0,
+          Math.max(0, clipDurationBeats - note.durationBeats)
+        ),
+      }))
+
+    if (duplicates.length === 0) return
+
+    onBeginMidiEdit?.()
+    updateNotes([...notesRef.current, ...duplicates])
+    selectNoteIds(duplicates.map((note) => note.id))
+  }, [
+    clipDurationBeats,
+    getKeyboardTargetNoteIds,
+    onBeginMidiEdit,
+    selectNoteIds,
+    snapIncrement,
+    updateNotes,
+  ])
+
+  const patchKeyboardSelectedNotes = useCallback(
+    (updater: (note: MidiNote) => MidiNote) => {
+      const noteIds = getKeyboardTargetNoteIds()
+      if (noteIds.length === 0) return
+
+      const noteIdSet = new Set(noteIds)
+      onBeginMidiEdit?.()
+      updateNotes(notesRef.current.map((note) => (noteIdSet.has(note.id) ? updater(note) : note)))
+    },
+    [getKeyboardTargetNoteIds, onBeginMidiEdit, updateNotes]
+  )
+
   const handleClearNotes = useCallback(() => {
     if (notesRef.current.length === 0) return
     setIsClearConfirmOpen(true)
@@ -1526,13 +1579,84 @@ const PianoRoll = ({
         tagName === 'SELECT' ||
         target?.isContentEditable
       if (isTextEntry || targetSelectedNoteIds.length === 0) return
+
+      const key = event.key.toLowerCase()
+      const hasCommandModifier = event.metaKey || event.ctrlKey
+      const noteIds = getKeyboardTargetNoteIds()
+      if (noteIds.length === 0) return
+
+      if (hasCommandModifier && key === 'd') {
+        event.preventDefault()
+        event.stopPropagation()
+        handleDuplicateSelectedNotes()
+        return
+      }
+
+      if (!hasCommandModifier && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        event.preventDefault()
+        event.stopPropagation()
+        const direction = event.key === 'ArrowLeft' ? -1 : 1
+        patchKeyboardSelectedNotes((note) => ({
+          ...note,
+          startBeat: clamp(
+            note.startBeat + direction * snapIncrement,
+            0,
+            Math.max(0, clipDurationBeats - note.durationBeats)
+          ),
+        }))
+        return
+      }
+
+      if (!hasCommandModifier && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+        event.preventDefault()
+        event.stopPropagation()
+        const direction = event.key === 'ArrowUp' ? 1 : -1
+        const pitchDelta = direction * (event.shiftKey ? 12 : 1)
+        patchKeyboardSelectedNotes((note) => ({
+          ...note,
+          pitch: clamp(note.pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH),
+        }))
+        return
+      }
+
+      if (!hasCommandModifier && (event.key === ']' || event.key === '[')) {
+        event.preventDefault()
+        event.stopPropagation()
+        const velocityDelta = event.key === ']' ? 5 : -5
+        patchKeyboardSelectedNotes((note) => ({
+          ...note,
+          velocity: clamp(
+            getMidiVelocityValue(note.velocity) + velocityDelta,
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }))
+        return
+      }
+
+      if (!hasCommandModifier && key === 'q') {
+        event.preventDefault()
+        event.stopPropagation()
+        handleQuantize()
+        return
+      }
+
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
 
       event.preventDefault()
       event.stopPropagation()
-      handleDeleteNote(targetSelectedNoteIds[targetSelectedNoteIds.length - 1])
+      handleDeleteNote(noteIds[noteIds.length - 1])
     },
-    [handleDeleteNote, targetSelectedNoteIds]
+    [
+      clipDurationBeats,
+      getKeyboardTargetNoteIds,
+      handleDeleteNote,
+      handleDuplicateSelectedNotes,
+      handleQuantize,
+      patchKeyboardSelectedNotes,
+      snapIncrement,
+      targetSelectedNoteIds.length,
+    ]
   )
 
   const handleContainerScroll = useCallback(

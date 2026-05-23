@@ -31,6 +31,7 @@ export interface AppHeaderProps {
   onTimelineZoomIn?: () => void
   onTimelineZoomOut?: () => void
   onTimelineFitToWindow?: () => void
+  onShowShortcuts?: () => void
   onUndo?: () => void
   onRedo?: () => void
   onCut?: () => void
@@ -102,6 +103,7 @@ export function AppHeader({
   onTimelineZoomIn,
   onTimelineZoomOut,
   onTimelineFitToWindow,
+  onShowShortcuts,
   onUndo,
   onRedo,
   onCut,
@@ -389,6 +391,25 @@ export function AppHeader({
                   label="Delete Track"
                   onClick={() => handleItem(onDeleteTrack)}
                   disabled={!onDeleteTrack}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Help menu */}
+          <div className="app-header__menu">
+            <button
+              className={`app-header__menu-trigger${openMenu === 'help' ? ' app-header__menu-trigger--open' : ''}`}
+              onClick={() => toggleMenu('help')}
+            >
+              Help
+            </button>
+            {openMenu === 'help' && (
+              <div className="app-header__dropdown">
+                <DropdownItem
+                  label="Keyboard Shortcuts"
+                  shortcut="?"
+                  onClick={() => handleItem(onShowShortcuts)}
                 />
               </div>
             )}

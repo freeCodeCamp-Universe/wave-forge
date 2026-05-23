@@ -922,6 +922,69 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([])
   })
 
+  it('duplicates the selected note with the keyboard shortcut', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<VelocityPaintHarness clip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.keyDown(document.querySelector('.piano-roll')!, { key: 'd', ctrlKey: true })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', startBeat: 0, pitch: 60 }),
+      expect.objectContaining({ startBeat: 1, pitch: 60 }),
+    ])
+  })
+
+  it('nudges, transposes, and changes velocity for selected notes from the keyboard', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 64 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const root = document.querySelector('.piano-roll')!
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.keyDown(root, { key: 'ArrowRight' })
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', startBeat: 2 }),
+    ])
+
+    fireEvent.keyDown(root, { key: 'ArrowUp', shiftKey: true })
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', pitch: 72 }),
+    ])
+
+    fireEvent.keyDown(root, { key: ']' })
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', velocity: 69 }),
+    ])
+  })
+
+  it('quantizes selected notes with the keyboard shortcut', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0.3, durationBeats: 1, velocity: 64 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.keyDown(document.querySelector('.piano-roll')!, { key: 'q' })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', startBeat: 0 }),
+    ])
+  })
+
   it('does nothing safely when Delete is pressed without a selected note', () => {
     const onUpdateMidiNotes = vi.fn()
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)

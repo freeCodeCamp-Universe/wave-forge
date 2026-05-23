@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMixerStateFromTracks } from './features/mixer'
 import type { Project } from './features/storage'
+import type { TimelineState } from './features/timeline/types'
 import type { StorageStatus } from './features/ui/hooks/useStorage'
 
 const storageMocks = vi.hoisted(() => ({
@@ -82,6 +83,20 @@ const dispatchFileShortcut = (key: string, options: Partial<KeyboardEventInit> =
   return event
 }
 
+const dispatchShortcut = (key: string, options: Partial<KeyboardEventInit> = {}) => {
+  const event = new KeyboardEvent('keydown', {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  })
+
+  act(() => {
+    window.dispatchEvent(event)
+  })
+  return event
+}
+
 describe('App file menu keyboard shortcuts', () => {
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
@@ -110,6 +125,18 @@ describe('App file menu keyboard shortcuts', () => {
 
   const makeProjectDirty = () => {
     fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+  }
+
+  const createSelectedMidiClip = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+  }
+
+  const saveAndGetTimeline = async () => {
+    dispatchFileShortcut('s')
+    await waitFor(() => expect(storageMocks.saveProject).toHaveBeenCalled())
+    return storageMocks.saveProject.mock.calls[
+      storageMocks.saveProject.mock.calls.length - 1
+    ][2] as TimelineState
   }
 
   it('Cmd/Ctrl+N triggers New Project and prevents browser default', () => {
@@ -176,6 +203,65 @@ describe('App file menu keyboard shortcuts', () => {
     expect(event.defaultPrevented).toBe(true)
     expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
     expect(screen.getByText('100%')).toBeInTheDocument()
+  })
+
+  it('duplicates, nudges, and deletes selected clips from timeline shortcuts', async () => {
+    render(<App />)
+    createSelectedMidiClip()
+
+    let event = dispatchFileShortcut('d')
+    expect(event.defaultPrevented).toBe(true)
+
+    let timeline = await saveAndGetTimeline()
+    expect(timeline.tracks.flatMap((track) => track.clips)).toHaveLength(2)
+
+    event = dispatchShortcut('ArrowRight')
+    expect(event.defaultPrevented).toBe(true)
+
+    timeline = await saveAndGetTimeline()
+    const duplicatedClip = timeline.tracks.flatMap((track) => track.clips)[1]
+    expect(duplicatedClip.startTime).toEqual({ bars: 1, beats: 1, sixteenths: 1 })
+
+    event = dispatchShortcut('Delete')
+    expect(event.defaultPrevented).toBe(true)
+
+    timeline = await saveAndGetTimeline()
+    expect(timeline.tracks.flatMap((track) => track.clips)).toHaveLength(1)
+  })
+
+  it('toggles loop and timeline snap from keyboard shortcuts', async () => {
+    render(<App />)
+
+    let event = dispatchShortcut('l')
+    expect(event.defaultPrevented).toBe(true)
+
+    let timeline = await saveAndGetTimeline()
+    expect(timeline.loopEnabled).toBe(true)
+
+    expect(screen.getByText('Snap: On')).toBeInTheDocument()
+    event = dispatchShortcut('s')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByText('Snap: Off')).toBeInTheDocument()
+
+    timeline = await saveAndGetTimeline()
+    expect(timeline.loopEnabled).toBe(true)
+  })
+
+  it('opens the shortcut cheat sheet from the Help menu and ? key', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keyboard Shortcuts ?' }))
+
+    expect(screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+    expect(screen.getByText('Duplicate selected clips')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).not.toBeInTheDocument()
+
+    const event = dispatchShortcut('?')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
   })
 
   it('ignores file shortcuts from inputs', () => {
