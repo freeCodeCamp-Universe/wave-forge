@@ -32,6 +32,7 @@ interface TimelineProps {
   selectedClipId: string | null
   selectedClipIds?: string[]
   onSelectedClipChange: (clipId: string | null) => void
+  onSelectedClipIdsChange?: (clipIds: string[]) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
@@ -57,6 +58,7 @@ export const Timeline = ({
   selectedClipId,
   selectedClipIds,
   onSelectedClipChange,
+  onSelectedClipIdsChange,
   onTimelineChange,
   onCreateMidiClip,
   onSeek,
@@ -147,6 +149,18 @@ export const Timeline = ({
     [onSelectedClipChange]
   )
 
+  const handleClipIdsSelect = useCallback(
+    (clipIds: string[]) => {
+      if (onSelectedClipIdsChange) {
+        onSelectedClipIdsChange(clipIds)
+        return
+      }
+
+      onSelectedClipChange(clipIds[clipIds.length - 1] ?? null)
+    },
+    [onSelectedClipIdsChange, onSelectedClipChange]
+  )
+
   const handleTrackSelect = useCallback(
     (trackId: string) => {
       setLocalSelectedTrackId(trackId)
@@ -206,6 +220,42 @@ export const Timeline = ({
         const newTimeline = moveClipToTrack(timeline, clipId, newStartTime, trackIndex)
         onTimelineChange(newTimeline)
       }
+    },
+    [timeline, onTimelineChange]
+  )
+
+  const handleClipGroupMove = useCallback(
+    (moves: Array<{ clipId: string; newStartTime: TimePosition; trackIndex: number }>) => {
+      if (!onTimelineChange || moves.length === 0) return
+
+      const moveByClipId = new Map(moves.map((move) => [move.clipId, move]))
+      const movedClips = new Map(
+        timeline.tracks.flatMap((track) =>
+          track.clips.flatMap((clip) => (moveByClipId.has(clip.id) ? [[clip.id, clip]] : []))
+        )
+      )
+
+      if (movedClips.size === 0) return
+
+      const tracksWithoutMovedClips = timeline.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.filter((clip) => !moveByClipId.has(clip.id)),
+      }))
+
+      const nextTracks = tracksWithoutMovedClips.map((track, trackIndex) => {
+        const incomingClips = moves.flatMap((move) => {
+          if (move.trackIndex !== trackIndex) return []
+
+          const clip = movedClips.get(move.clipId)
+          return clip ? [{ ...clip, startTime: move.newStartTime }] : []
+        })
+
+        return incomingClips.length > 0
+          ? { ...track, clips: [...track.clips, ...incomingClips] }
+          : track
+      })
+
+      onTimelineChange({ ...timeline, tracks: nextTracks })
     },
     [timeline, onTimelineChange]
   )
@@ -337,7 +387,9 @@ export const Timeline = ({
           playheadBeat={playheadBeat}
           onWheel={handleWheel}
           onClipSelect={handleClipSelect}
+          onClipIdsSelect={handleClipIdsSelect}
           onClipMove={handleClipMove}
+          onClipGroupMove={handleClipGroupMove}
           onClipResize={handleClipResize}
           onSeek={handleSeek}
           onLoopRegionChange={onLoopRegionChange}

@@ -13,6 +13,7 @@ export interface TimelineContainerProps {
   selectedClipId: string | null
   selectedClipIds?: string[]
   onSelectedClipChange: (clipId: string | null) => void
+  onSelectedClipIdsChange?: (clipIds: string[]) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -39,6 +40,7 @@ export const TimelineContainer = ({
   selectedClipId,
   selectedClipIds,
   onSelectedClipChange,
+  onSelectedClipIdsChange,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
@@ -77,6 +79,7 @@ export const TimelineContainer = ({
         selectedClipId={selectedClipId}
         selectedClipIds={selectedClipIds}
         onSelectedClipChange={onSelectedClipChange}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}

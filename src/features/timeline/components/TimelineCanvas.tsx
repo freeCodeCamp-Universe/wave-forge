@@ -35,6 +35,22 @@ export interface ClipHitResult {
   edge: 'left' | 'right' | 'body' | null
 }
 
+export interface TimelineClipRect {
+  clipId: string
+  trackIndex: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+export interface TimelineMarqueeRect {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 interface ClipOverlapVisual {
   lane: number
   hasOverlap: boolean
@@ -311,6 +327,71 @@ export const hitTestClip = (
   return null
 }
 
+export const getNormalizedMarqueeRect = (
+  startX: number,
+  startY: number,
+  currentX: number,
+  currentY: number
+): TimelineMarqueeRect => ({
+  left: Math.min(startX, currentX),
+  top: Math.min(startY, currentY),
+  right: Math.max(startX, currentX),
+  bottom: Math.max(startY, currentY),
+})
+
+export const getTimelineClipRects = (
+  timeline: TimelineState,
+  viewport: TimelineViewport
+): TimelineClipRect[] => {
+  const pixelsPerBeat = getPixelsPerBeat(viewport)
+
+  return timeline.tracks.flatMap((track, trackIndex) => {
+    const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
+
+    return track.clips.flatMap((clip) => {
+      if (clip.isRecordingPreview) return []
+
+      const { startBeat } = getClipBeatRange(clip, viewport.timeSignature)
+      const durationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
+      const laneOffset = (overlapVisuals.get(clip.id)?.lane ?? 0) * CLIP_OVERLAP_LANE_OFFSET
+      const left = timeToGridX(startBeat, viewport)
+      const top = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+
+      return [
+        {
+          clipId: clip.id,
+          trackIndex,
+          left,
+          top,
+          right: left + durationBeats * pixelsPerBeat,
+          bottom: top + TRACK_HEIGHT - 8 - laneOffset,
+        },
+      ]
+    })
+  })
+}
+
+export const getClipsIntersectingMarquee = (
+  timeline: TimelineState,
+  viewport: TimelineViewport,
+  marquee: TimelineMarqueeRect
+): string[] =>
+  getTimelineClipRects(timeline, viewport)
+    .filter(
+      (clipRect) =>
+        clipRect.right >= marquee.left &&
+        clipRect.left <= marquee.right &&
+        clipRect.bottom >= marquee.top &&
+        clipRect.top <= marquee.bottom
+    )
+    .map((clipRect) => clipRect.clipId)
+
+interface DraggedClipPosition {
+  clipId: string
+  originalStartBeats: number
+  originalTrackIndex: number
+}
+
 export interface DragState {
   clipId: string
   edge: 'left' | 'right' | 'body'
@@ -320,6 +401,17 @@ export interface DragState {
   originalTrackIndex: number
   currentTrackIndex: number
   dragOffsetPixels: number
+  draggedClips: DraggedClipPosition[]
+}
+
+interface MarqueeState {
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  baseSelectedClipIds: string[]
+  additive: boolean
+  didDrag: boolean
 }
 
 interface RenderData {
@@ -330,6 +422,7 @@ interface RenderData {
   selectedTrackId: string | null
   playheadBeat: number
   dragState: DragState | null
+  marqueeState: MarqueeState | null
   scrubBeats: number | null
   loopDragState: LoopDragState | null
   recordingPreviewWaveforms: Map<string, Float32Array> | null
@@ -545,6 +638,7 @@ const drawClip = (
   trackIndex: number,
   viewport: TimelineViewport,
   isSelected: boolean,
+  isGroupSelected: boolean,
   dragState: DragState | null,
   overlapVisual: ClipOverlapVisual,
   liveWaveformData?: Float32Array
@@ -552,16 +646,23 @@ const drawClip = (
   const pixelsPerBeat = getPixelsPerBeat(viewport)
 
   let clipStartBeats = timePositionToBeats(clip.startTime, viewport.timeSignature)
+  let displayTrackIndex = trackIndex
 
-  if (dragState && dragState.clipId === clip.id && dragState.edge === 'body') {
-    clipStartBeats = dragState.originalStartBeats + dragState.dragOffsetPixels / pixelsPerBeat
+  if (dragState && dragState.edge === 'body') {
+    const draggedClip = dragState.draggedClips.find((item) => item.clipId === clip.id)
+
+    if (draggedClip) {
+      const trackDelta = dragState.currentTrackIndex - dragState.originalTrackIndex
+      clipStartBeats = draggedClip.originalStartBeats + dragState.dragOffsetPixels / pixelsPerBeat
+      displayTrackIndex = Math.max(0, draggedClip.originalTrackIndex + trackDelta)
+    }
   }
 
   const clipDurationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
 
   const x = timeToGridX(clipStartBeats, viewport)
   const laneOffset = overlapVisual.lane * CLIP_OVERLAP_LANE_OFFSET
-  const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
+  const y = displayTrackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4 + laneOffset
   const width = clipDurationBeats * pixelsPerBeat
   const height = TRACK_HEIGHT - 8 - laneOffset
 
@@ -578,6 +679,7 @@ const drawClip = (
       width,
       height,
       isSelected,
+      isGroupSelected,
       overlapVisual.hasOverlap,
       liveWaveformData
     )
@@ -593,13 +695,24 @@ const drawClip = (
       width,
       height,
       isSelected,
+      isGroupSelected,
       overlapVisual.hasOverlap,
       viewport.timeSignature
     )
     return
   }
 
-  drawAudioClip(ctx, clip, x, y, width, height, isSelected, overlapVisual.hasOverlap)
+  drawAudioClip(
+    ctx,
+    clip,
+    x,
+    y,
+    width,
+    height,
+    isSelected,
+    isGroupSelected,
+    overlapVisual.hasOverlap
+  )
 }
 
 const drawClipWaveform = (
@@ -756,6 +869,7 @@ const drawRecordingPreviewClip = (
   width: number,
   height: number,
   isSelected: boolean,
+  isGroupSelected: boolean,
   hasOverlap: boolean,
   liveWaveformData?: Float32Array
 ): void => {
@@ -767,7 +881,7 @@ const drawRecordingPreviewClip = (
   }
 
   ctx.fillStyle = 'rgba(255, 173, 173, 0.18)'
-  ctx.strokeStyle = isSelected ? '#ffffff' : clip.color
+  ctx.strokeStyle = isGroupSelected ? '#f1be32' : isSelected ? '#ffffff' : clip.color
   ctx.lineWidth = hasOverlap || isSelected ? 2 : 1.5
   ctx.setLineDash([6, 4])
 
@@ -901,6 +1015,7 @@ const drawMidiClip = (
   width: number,
   height: number,
   isSelected: boolean,
+  isGroupSelected: boolean,
   hasOverlap: boolean,
   timeSignature: TimeSignature
 ): void => {
@@ -916,7 +1031,7 @@ const drawMidiClip = (
   fillGradient.addColorStop(1, 'rgba(90, 1, 167, 0.22)')
 
   ctx.fillStyle = fillGradient
-  ctx.strokeStyle = isSelected ? '#ffffff' : '#dbb8ff'
+  ctx.strokeStyle = isGroupSelected ? '#f1be32' : isSelected ? '#ffffff' : '#dbb8ff'
   ctx.lineWidth = isSelected || hasOverlap ? 2 : 1.25
 
   ctx.beginPath()
@@ -958,7 +1073,7 @@ const drawMidiClip = (
   }
 
   if (isSelected && width > 20) {
-    ctx.fillStyle = '#ffffff80'
+    ctx.fillStyle = isGroupSelected ? '#f1be3288' : '#ffffff80'
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
@@ -972,6 +1087,7 @@ const drawAudioClip = (
   width: number,
   height: number,
   isSelected: boolean,
+  isGroupSelected: boolean,
   hasOverlap: boolean
 ): void => {
   ctx.save()
@@ -982,7 +1098,13 @@ const drawAudioClip = (
   }
 
   ctx.fillStyle = '#ffffff20'
-  ctx.strokeStyle = isSelected ? '#ffffff' : hasOverlap ? '#99c9ff' : clip.color
+  ctx.strokeStyle = isGroupSelected
+    ? '#f1be32'
+    : isSelected
+      ? '#ffffff'
+      : hasOverlap
+        ? '#99c9ff'
+        : clip.color
   ctx.lineWidth = isSelected || hasOverlap ? 2 : 1
 
   ctx.beginPath()
@@ -1015,7 +1137,7 @@ const drawAudioClip = (
   }
 
   if (isSelected && width > 20) {
-    ctx.fillStyle = '#ffffff80'
+    ctx.fillStyle = isGroupSelected ? '#f1be3288' : '#ffffff80'
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
@@ -1096,9 +1218,17 @@ const drawTracks = (
           a.clipIndex - b.clipIndex
       )
       .forEach(({ clip, overlapVisual }) => {
-        const isDragging = dragState?.clipId === clip.id
-        const displayTrackIndex = isDragging ? dragState.currentTrackIndex : index
+        const isDragging =
+          dragState?.edge === 'body' &&
+          dragState.draggedClips.some((draggedClip) => draggedClip.clipId === clip.id)
+        const trackDelta =
+          isDragging && dragState ? dragState.currentTrackIndex - dragState.originalTrackIndex : 0
+        const displayTrackIndex = Math.max(
+          0,
+          Math.min(tracks.length - 1, isDragging ? index + trackDelta : index)
+        )
         const isSelected = selectedClipIds.includes(clip.id) || clip.id === selectedClipId
+        const isGroupSelected = isSelected && selectedClipIds.length > 1
 
         drawClip(
           ctx,
@@ -1106,12 +1236,28 @@ const drawTracks = (
           displayTrackIndex,
           viewport,
           isSelected,
+          isGroupSelected,
           dragState,
           overlapVisual,
           recordingPreviewWaveforms?.get(clip.id)
         )
       })
   })
+}
+
+const drawMarqueeSelection = (ctx: CanvasRenderingContext2D, state: MarqueeState | null): void => {
+  if (!state || !state.didDrag) return
+
+  const rect = getNormalizedMarqueeRect(state.startX, state.startY, state.currentX, state.currentY)
+
+  ctx.save()
+  ctx.fillStyle = 'rgba(241, 190, 50, 0.12)'
+  ctx.strokeStyle = '#f1be32'
+  ctx.lineWidth = 1.5
+  ctx.setLineDash([5, 4])
+  ctx.fillRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+  ctx.strokeRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
+  ctx.restore()
 }
 
 const drawPlayhead = (
@@ -1139,7 +1285,8 @@ const drawPlayhead = (
 }
 
 const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void => {
-  const { timeline, viewport, dragState, playheadBeat, scrubBeats, loopDragState } = data
+  const { timeline, viewport, dragState, marqueeState, playheadBeat, scrubBeats, loopDragState } =
+    data
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
   const canvasWidth = ctx.canvas.getBoundingClientRect().width || ctx.canvas.width
@@ -1150,16 +1297,32 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
   ctx.save()
   applyTimelineContentClip(ctx, canvasWidth, canvasHeight)
   drawRuler(ctx, viewport, canvasWidth, startBeat)
+  const marqueeSelectionIds =
+    marqueeState && marqueeState.didDrag
+      ? getClipsIntersectingMarquee(
+          timeline,
+          viewport,
+          getNormalizedMarqueeRect(
+            marqueeState.startX,
+            marqueeState.startY,
+            marqueeState.currentX,
+            marqueeState.currentY
+          )
+        )
+      : []
+  const selectedClipIds = Array.from(new Set([...data.selectedClipIds, ...marqueeSelectionIds]))
+
   drawTracks(
     ctx,
     timeline.tracks,
     viewport,
     data.selectedClipId,
-    data.selectedClipIds,
+    selectedClipIds,
     dragState,
     data.recordingPreviewWaveforms
   )
   drawLoopRegion(ctx, timeline, viewport, canvasWidth, canvasHeight, loopDragState)
+  drawMarqueeSelection(ctx, marqueeState)
 
   const currentBeat =
     scrubBeats !== null
@@ -1223,7 +1386,11 @@ interface TimelineCanvasProps {
   playheadBeat?: number
   onWheel: (e: React.WheelEvent<HTMLCanvasElement>) => void
   onClipSelect: (clipId: string | null) => void
+  onClipIdsSelect?: (clipIds: string[]) => void
   onClipMove: (clipId: string, newStartTime: TimePosition, trackIndex: number) => void
+  onClipGroupMove?: (
+    moves: Array<{ clipId: string; newStartTime: TimePosition; trackIndex: number }>
+  ) => void
   onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -1241,7 +1408,9 @@ export const TimelineCanvas = ({
   playheadBeat,
   onWheel,
   onClipSelect,
+  onClipIdsSelect,
   onClipMove,
+  onClipGroupMove,
   onClipResize,
   onSeek,
   onLoopRegionChange,
@@ -1254,6 +1423,7 @@ export const TimelineCanvas = ({
 
   const dragRef = useRef<DragState | null>(null)
   const loopDragRef = useRef<LoopDragState | null>(null)
+  const marqueeRef = useRef<MarqueeState | null>(null)
   const scrubBeatsRef = useRef<number | null>(null)
   const isScrubbingRef = useRef(false)
 
@@ -1272,25 +1442,68 @@ export const TimelineCanvas = ({
   selectedTrackIdRef.current = selectedTrackId
   playheadBeatRef.current = playheadBeat
 
+  const selectClipIds = useCallback(
+    (clipIds: string[]) => {
+      const uniqueClipIds = Array.from(new Set(clipIds))
+      if (onClipIdsSelect) {
+        onClipIdsSelect(uniqueClipIds)
+        return
+      }
+
+      onClipSelect(uniqueClipIds[uniqueClipIds.length - 1] ?? null)
+    },
+    [onClipIdsSelect, onClipSelect]
+  )
+
   const commitDrag = useCallback(() => {
     const drag = dragRef.current
     if (!drag) return
 
     if (drag.edge === 'body') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
-      const newStartBeats = Math.max(
-        0,
-        drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
-      )
-      const snapped = onSnapEnabled
-        ? snapToGrid(
-            beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature),
-            viewportRef.current.timeSignature
-          )
-        : beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature)
+      const trackDelta = drag.currentTrackIndex - drag.originalTrackIndex
 
-      if (snapped.bars >= 1) {
-        onClipMove(drag.clipId, snapped, drag.currentTrackIndex)
+      if (drag.draggedClips.length > 1 && onClipGroupMove) {
+        const moves = drag.draggedClips.map((clipPosition) => {
+          const newStartBeats = Math.max(
+            0,
+            clipPosition.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
+          )
+          const snapped = onSnapEnabled
+            ? snapToGrid(
+                beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature),
+                viewportRef.current.timeSignature
+              )
+            : beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature)
+          const trackIndex = Math.max(
+            0,
+            Math.min(
+              timelineRef.current.tracks.length - 1,
+              clipPosition.originalTrackIndex + trackDelta
+            )
+          )
+
+          return { clipId: clipPosition.clipId, newStartTime: snapped, trackIndex }
+        })
+
+        if (moves.every((move) => move.newStartTime.bars >= 1)) {
+          onClipGroupMove(moves)
+        }
+      } else {
+        const newStartBeats = Math.max(
+          0,
+          drag.originalStartBeats + drag.dragOffsetPixels / pixelsPerBeat
+        )
+        const snapped = onSnapEnabled
+          ? snapToGrid(
+              beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature),
+              viewportRef.current.timeSignature
+            )
+          : beatsToTimePosition(newStartBeats, viewportRef.current.timeSignature)
+
+        if (snapped.bars >= 1) {
+          onClipMove(drag.clipId, snapped, drag.currentTrackIndex)
+        }
       }
     } else if (drag.edge === 'left') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
@@ -1339,7 +1552,7 @@ export const TimelineCanvas = ({
     }
 
     dragRef.current = null
-  }, [onClipMove, onClipResize, onSnapEnabled])
+  }, [onClipGroupMove, onClipMove, onClipResize, onSnapEnabled])
 
   const commitLoopDrag = useCallback(() => {
     const loopDrag = loopDragRef.current
@@ -1348,8 +1561,7 @@ export const TimelineCanvas = ({
       return
     }
 
-    const rawStartBeat =
-      loopDrag.edge === 'start' ? loopDrag.currentBeat : loopDrag.startBeat
+    const rawStartBeat = loopDrag.edge === 'start' ? loopDrag.currentBeat : loopDrag.startBeat
     const rawEndBeat = loopDrag.edge === 'end' ? loopDrag.currentBeat : loopDrag.endBeat
     const startBeat = Math.min(rawStartBeat, rawEndBeat - MIN_LOOP_REGION_BEATS)
     const endBeat = Math.max(rawEndBeat, startBeat + MIN_LOOP_REGION_BEATS)
@@ -1397,12 +1609,7 @@ export const TimelineCanvas = ({
         if (onSeek) onSeek(Math.max(0, beats))
       }
 
-      const loopHandle = getLoopHandleHit(
-        pos.x,
-        pos.y,
-        timelineRef.current,
-        viewportRef.current
-      )
+      const loopHandle = getLoopHandleHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
       if (loopHandle) {
         const loopRange = getLoopRangeBeats(timelineRef.current)
         if (!loopRange) return
@@ -1424,7 +1631,40 @@ export const TimelineCanvas = ({
 
       const hit = hitTestClip(pos.x, pos.y, timelineRef.current, viewportRef.current)
       if (hit) {
-        onClipSelect(hit.clip.id)
+        const existingSelectedClipIds =
+          selectedClipIdsRef.current.length > 0
+            ? selectedClipIdsRef.current
+            : selectedClipIdRef.current
+              ? [selectedClipIdRef.current]
+              : []
+        const isToggleSelection = e.metaKey || e.ctrlKey
+        const isAdditiveSelection = e.shiftKey
+
+        let nextSelectedClipIds: string[]
+
+        if (isToggleSelection) {
+          nextSelectedClipIds = existingSelectedClipIds.includes(hit.clip.id)
+            ? existingSelectedClipIds.filter((clipId) => clipId !== hit.clip.id)
+            : [...existingSelectedClipIds, hit.clip.id]
+        } else if (isAdditiveSelection) {
+          nextSelectedClipIds = existingSelectedClipIds.includes(hit.clip.id)
+            ? existingSelectedClipIds
+            : [...existingSelectedClipIds, hit.clip.id]
+        } else if (
+          existingSelectedClipIds.length > 1 &&
+          existingSelectedClipIds.includes(hit.clip.id)
+        ) {
+          nextSelectedClipIds = existingSelectedClipIds
+        } else {
+          nextSelectedClipIds = [hit.clip.id]
+        }
+
+        selectClipIds(nextSelectedClipIds)
+
+        if (isToggleSelection && !nextSelectedClipIds.includes(hit.clip.id)) {
+          dragRef.current = null
+          return
+        }
 
         const originalStartBeats = timePositionToBeats(
           hit.clip.startTime,
@@ -1444,17 +1684,54 @@ export const TimelineCanvas = ({
           originalTrackIndex: hit.trackIndex,
           currentTrackIndex: hit.trackIndex,
           dragOffsetPixels: 0,
+          draggedClips:
+            (hit.edge || 'body') === 'body'
+              ? timelineRef.current.tracks.flatMap((track, trackIndex) =>
+                  nextSelectedClipIds.flatMap((clipId) => {
+                    const clip = track.clips.find((item) => item.id === clipId)
+                    if (!clip) return []
+
+                    return [
+                      {
+                        clipId,
+                        originalStartBeats: timePositionToBeats(
+                          clip.startTime,
+                          viewportRef.current.timeSignature
+                        ),
+                        originalTrackIndex: trackIndex,
+                      },
+                    ]
+                  })
+                )
+              : [
+                  {
+                    clipId: hit.clip.id,
+                    originalStartBeats,
+                    originalTrackIndex: hit.trackIndex,
+                  },
+                ],
         }
       } else {
-        onClipSelect(null)
+        if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
+          selectClipIds([])
+        }
         dragRef.current = null
 
         if (pos.x > TRACK_HEADER_WIDTH && pos.y > HEADER_HEIGHT) {
-          beginScrub()
+          marqueeRef.current = {
+            startX: pos.x,
+            startY: pos.y,
+            currentX: pos.x,
+            currentY: pos.y,
+            baseSelectedClipIds:
+              e.shiftKey || e.metaKey || e.ctrlKey ? selectedClipIdsRef.current : [],
+            additive: e.shiftKey || e.metaKey || e.ctrlKey,
+            didDrag: false,
+          }
         }
       }
     },
-    [getMousePos, onClipSelect, onSeek]
+    [getMousePos, onSeek, selectClipIds]
   )
 
   const handleMouseMove = useCallback(
@@ -1486,13 +1763,20 @@ export const TimelineCanvas = ({
         return
       }
 
+      if (marqueeRef.current) {
+        const marquee = marqueeRef.current
+        marquee.currentX = Math.max(TRACK_HEADER_WIDTH, pos.x)
+        marquee.currentY = Math.max(HEADER_HEIGHT, pos.y)
+        marquee.didDrag =
+          marquee.didDrag ||
+          Math.abs(marquee.currentX - marquee.startX) > 4 ||
+          Math.abs(marquee.currentY - marquee.startY) > 4
+        canvasRef.current!.style.cursor = marquee.didDrag ? 'crosshair' : 'default'
+        return
+      }
+
       if (!dragRef.current) {
-        const loopHandle = getLoopHandleHit(
-          pos.x,
-          pos.y,
-          timelineRef.current,
-          viewportRef.current
-        )
+        const loopHandle = getLoopHandleHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
         if (loopHandle) {
           canvasRef.current!.style.cursor = 'ew-resize'
           return
@@ -1552,7 +1836,33 @@ export const TimelineCanvas = ({
       commitLoopDrag()
       canvasRef.current!.style.cursor = 'default'
     }
-  }, [commitDrag, commitLoopDrag, onSeek])
+
+    if (marqueeRef.current) {
+      const marquee = marqueeRef.current
+      marqueeRef.current = null
+      canvasRef.current!.style.cursor = 'default'
+
+      if (marquee.didDrag) {
+        const marqueeClipIds = getClipsIntersectingMarquee(
+          timelineRef.current,
+          viewportRef.current,
+          getNormalizedMarqueeRect(
+            marquee.startX,
+            marquee.startY,
+            marquee.currentX,
+            marquee.currentY
+          )
+        )
+        selectClipIds(
+          marquee.additive ? [...marquee.baseSelectedClipIds, ...marqueeClipIds] : marqueeClipIds
+        )
+      } else if (onSeek) {
+        const beat = Math.max(0, gridXToTime(marquee.startX, viewportRef.current))
+        onSeek(beat)
+        playheadBeatRef.current = beat
+      }
+    }
+  }, [commitDrag, commitLoopDrag, onSeek, selectClipIds])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -1588,6 +1898,7 @@ export const TimelineCanvas = ({
         selectedTrackId: selectedTrackIdRef.current,
         playheadBeat: playheadBeatRef.current ?? 0,
         dragState: dragRef.current,
+        marqueeState: marqueeRef.current,
         scrubBeats: scrubBeatsRef.current,
         loopDragState: loopDragRef.current,
         recordingPreviewWaveforms: recordingPreviewWaveformsRef?.current ?? null,

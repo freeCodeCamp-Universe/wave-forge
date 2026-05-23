@@ -192,12 +192,154 @@ describe('Timeline track controls', () => {
       />
     )
 
-    fireEvent.mouseDown(document.querySelector('canvas')!, {
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
       clientX: 280,
       clientY: 45,
     })
+    fireEvent.mouseUp(canvas)
 
     expect(onSeek).toHaveBeenCalledWith(2)
+  })
+
+  it('selects multiple clips with a marquee drag', () => {
+    const onSelectedClipIdsChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+      createClip(
+        'clip-2',
+        'Clip 2',
+        { bars: 1, beats: 2, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        selectedClipIds={[]}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
+      clientX: 360,
+      clientY: 70,
+    })
+    fireEvent.mouseMove(canvas, {
+      clientX: 175,
+      clientY: 32,
+    })
+    fireEvent.mouseUp(canvas)
+
+    expect(onSelectedClipIdsChange).toHaveBeenLastCalledWith(['clip-1', 'clip-2'])
+  })
+
+  it('adds clips to the current selection with shift-click', () => {
+    const onSelectedClipIdsChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+      createClip(
+        'clip-2',
+        'Clip 2',
+        { bars: 1, beats: 2, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId="clip-1"
+        selectedClipIds={['clip-1']}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 305,
+      clientY: 45,
+      shiftKey: true,
+    })
+
+    expect(onSelectedClipIdsChange).toHaveBeenCalledWith(['clip-1', 'clip-2'])
+  })
+
+  it('moves selected clips together as a group', () => {
+    const onTimelineChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+      createClip(
+        'clip-2',
+        'Clip 2',
+        { bars: 1, beats: 2, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId="clip-1"
+        selectedClipIds={['clip-1', 'clip-2']}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
+      clientX: 205,
+      clientY: 45,
+    })
+    fireEvent.mouseMove(canvas, {
+      clientX: 255,
+      clientY: 45,
+    })
+    fireEvent.mouseUp(canvas)
+
+    const nextTimeline = onTimelineChange.mock.calls[
+      onTimelineChange.mock.calls.length - 1
+    ]?.[0] as TimelineState
+    expect(nextTimeline.tracks[0].clips.find((clip) => clip.id === 'clip-1')?.startTime).toEqual({
+      bars: 1,
+      beats: 1,
+      sixteenths: 0,
+    })
+    expect(nextTimeline.tracks[0].clips.find((clip) => clip.id === 'clip-2')?.startTime).toEqual({
+      bars: 1,
+      beats: 3,
+      sixteenths: 0,
+    })
   })
 
   it('updates the loop region by dragging a ruler handle', () => {
@@ -255,10 +397,12 @@ describe('Timeline track controls', () => {
       />
     )
 
-    fireEvent.mouseDown(document.querySelector('canvas')!, {
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
       clientX: 205,
       clientY: 45,
     })
+    fireEvent.mouseUp(canvas)
 
     expect(onSelectedClipChange).toHaveBeenCalledWith(null)
     expect(onSeek).toHaveBeenCalledWith(0.5)

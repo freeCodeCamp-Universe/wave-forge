@@ -3226,6 +3226,7 @@ function App() {
                 selectedClipId={selectedClipId}
                 selectedClipIds={activeSelectedClipIds}
                 onSelectedClipChange={selectClip}
+                onSelectedClipIdsChange={selectClips}
                 onCreateMidiClip={handleCreateMidiClip}
                 onSeek={handleSeek}
                 onLoopRegionChange={handleLoopRegionChange}
