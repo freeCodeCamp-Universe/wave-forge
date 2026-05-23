@@ -208,6 +208,10 @@ export class MultiTrackPlaybackEngine {
       })
 
       for (const clip of track.clips) {
+        if (clip.hidden || clip.muted) {
+          continue
+        }
+
         if (clip.type === 'midi') {
           const synth = this.getOrCreateMidiSynth(track.id, chain)
           if (!synth || !clip.notes || clip.notes.length === 0) {

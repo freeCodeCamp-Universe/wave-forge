@@ -46,6 +46,8 @@ export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip
 
   timeline.tracks.forEach((track, trackIndex) => {
     track.clips.forEach((clip) => {
+      if (clip.hidden || clip.muted) return
+
       const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
       const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
 

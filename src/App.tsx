@@ -25,6 +25,13 @@ import {
   timelineHasPlayableContent,
 } from './features/timeline/playbackEligibility'
 import {
+  bounceTrackInPlaceWithRenderedAudio,
+  createTrackRenderTimeline,
+  freezeTrackWithRenderedAudio,
+  getTrackRenderDurationSeconds,
+  unfreezeTrack,
+} from './features/timeline/freeze'
+import {
   TopBar,
   AppHeader,
   StartupProjectModal,
@@ -57,6 +64,7 @@ import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
+import { OfflineRenderer } from './features/audio/export/OfflineRenderer'
 import { useTrackLevels } from './features/audio/hooks/useTrackLevels'
 import { useMasterLevel } from './features/audio/hooks/useMasterLevel'
 import {
@@ -140,6 +148,7 @@ const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to 
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
+const DEFAULT_RECORDING_COUNTDOWN_SECONDS = 3
 const AUDIO_IMPORT_ACCEPT = [
   '.wav',
   '.mp3',
@@ -354,6 +363,7 @@ function App() {
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
   const [shouldDownloadSaveAsJson, setShouldDownloadSaveAsJson] = useState(false)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
+  const [trackRenderMessage, setTrackRenderMessage] = useState<string | null>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
@@ -781,6 +791,20 @@ function App() {
     }
   }, [countInMode, timeline.bpm, timeline.timeSignature])
 
+  const getRecordingCountdownPlan = useCallback(() => {
+    const countInPlan = getCountInPlan()
+
+    if (countInPlan.ticks > 0) {
+      return countInPlan
+    }
+
+    return {
+      clicks: [],
+      ticks: DEFAULT_RECORDING_COUNTDOWN_SECONDS,
+      intervalMs: 1000,
+    }
+  }, [getCountInPlan])
+
   const beginMidiRecording = useCallback(
     (trackId: string): boolean => {
       clearMidiCountdown()
@@ -810,7 +834,7 @@ function App() {
     (trackId: string) => {
       clearMidiCountdown()
       clearCountInMetronome()
-      const countInPlan = getCountInPlan()
+      const countInPlan = getRecordingCountdownPlan()
 
       if (countInPlan.ticks <= 0) {
         beginMidiRecording(trackId)
@@ -837,7 +861,7 @@ function App() {
       beginMidiRecording,
       clearCountInMetronome,
       clearMidiCountdown,
-      getCountInPlan,
+      getRecordingCountdownPlan,
       scheduleCountInMetronome,
     ]
   )
@@ -1490,6 +1514,51 @@ function App() {
     await exportWAV(timeline, blobMap, getProjectWavFilename(projectName))
   }, [exportWAV, projectName, timeline])
 
+  const collectTimelineAudioBlobs = useCallback(async (sourceTimeline: TimelineState) => {
+    const blobMap = new Map<string, Blob>()
+    const audioBufferIds = new Set<string>()
+
+    for (const track of sourceTimeline.tracks) {
+      for (const clip of track.clips) {
+        if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
+      }
+    }
+
+    for (const id of audioBufferIds) {
+      try {
+        const response = await fetch(id)
+        const blob = await response.blob()
+        blobMap.set(id, blob)
+      } catch {
+        // Expired or unavailable buffers are skipped by the renderer.
+      }
+    }
+
+    return blobMap
+  }, [])
+
+  const renderTrackToAudio = useCallback(
+    async (trackId: string): Promise<{ audioBufferId: string; waveformData: number[] } | null> => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track) return null
+
+      const renderTimeline = createTrackRenderTimeline(timeline, trackId)
+      const audioBlobs = await collectTimelineAudioBlobs(renderTimeline)
+      const renderer = new OfflineRenderer()
+      const duration = getTrackRenderDurationSeconds(timeline, track)
+      const result = await renderer.render(renderTimeline, audioBlobs, {
+        sampleRate: 44100,
+        startTime: 0,
+        duration,
+      })
+      const audioBufferId = URL.createObjectURL(result.blob)
+      const waveformData = await extractWaveformData(result.blob).catch(() => [])
+
+      return { audioBufferId, waveformData }
+    },
+    [collectTimelineAudioBlobs, timeline]
+  )
+
   const finishRecording = useCallback(async () => {
     finalizeMidiRecording()
     const session = await stopRecording()
@@ -1611,7 +1680,7 @@ function App() {
     console.log('[App] recording requested', {
       targetTracks: targetTracks.map((track) => track.name),
     })
-    const countInPlan = getCountInPlan()
+    const countInPlan = getRecordingCountdownPlan()
     const success = await startRecording({
       countdownTicks: countInPlan.ticks,
       countdownIntervalMs: countInPlan.intervalMs,
@@ -1626,7 +1695,7 @@ function App() {
     clearCountInMetronome,
     clearMidiCountdown,
     ensureAudioReady,
-    getCountInPlan,
+    getRecordingCountdownPlan,
     isMidiRecording,
     midiCountdownValue,
     recordingState,
@@ -1806,6 +1875,7 @@ function App() {
       muted: track.muted,
       solo: track.solo,
       isArmed: track.isArmed,
+      frozen: Boolean(track.frozen),
       eqLow: track.eqLow,
       eqMid: track.eqMid,
       eqHigh: track.eqHigh,
@@ -2375,6 +2445,21 @@ function App() {
     [selectClip]
   )
 
+  const handleConvertSelectedTrackType = useCallback(() => {
+    if (!selectedTrackId) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) =>
+        track.id === selectedTrackId
+          ? { ...track, type: track.type === 'midi' ? 'audio' : 'midi' }
+          : track
+      ),
+    }))
+  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId])
+
   const handleDuplicateSelectedTrack = useCallback(() => {
     if (!selectedTrackId) return
 
@@ -2410,6 +2495,89 @@ function App() {
     setSelectedTrackId(duplicateTrack.id)
     selectClip(null)
   }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
+
+  const handleFreezeSelectedTrack = useCallback(async () => {
+    if (!selectedTrackId) return
+
+    const trackName =
+      timeline.tracks.find((track) => track.id === selectedTrackId)?.name ?? 'Selected track'
+
+    setPlaybackMessage(null)
+    setTrackRenderMessage(`Freezing ${trackName}...`)
+
+    try {
+      const renderedAudio = await renderTrackToAudio(selectedTrackId)
+      if (!renderedAudio) {
+        setTrackRenderMessage(`Could not freeze ${trackName}. Select a track and try again.`)
+        return
+      }
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        freezeTrackWithRenderedAudio(current, selectedTrackId, renderedAudio)
+      )
+      selectClip(null)
+      setTrackRenderMessage(`${trackName} frozen.`)
+    } catch (error) {
+      console.error('Failed to freeze track:', error)
+      setTrackRenderMessage(`Could not freeze ${trackName}. Try again after audio is ready.`)
+    }
+  }, [
+    markProjectDirty,
+    recordUndoSnapshot,
+    renderTrackToAudio,
+    selectClip,
+    selectedTrackId,
+    timeline.tracks,
+  ])
+
+  const handleUnfreezeSelectedTrack = useCallback(() => {
+    if (!selectedTrackId) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => unfreezeTrack(current, selectedTrackId))
+    selectClip(null)
+    setPlaybackMessage(null)
+    setTrackRenderMessage('Track unfrozen.')
+  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId])
+
+  const handleBounceSelectedTrackInPlace = useCallback(async () => {
+    if (!selectedTrackId) return
+
+    const trackName =
+      timeline.tracks.find((track) => track.id === selectedTrackId)?.name ?? 'Selected track'
+
+    setPlaybackMessage(null)
+    setTrackRenderMessage(`Bouncing ${trackName}...`)
+
+    try {
+      const renderedAudio = await renderTrackToAudio(selectedTrackId)
+      if (!renderedAudio) {
+        setTrackRenderMessage(`Could not bounce ${trackName}. Select a track and try again.`)
+        return
+      }
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        bounceTrackInPlaceWithRenderedAudio(current, selectedTrackId, renderedAudio)
+      )
+      selectClip(null)
+      setTrackRenderMessage(`${trackName} bounced in place.`)
+    } catch (error) {
+      console.error('Failed to bounce track:', error)
+      setTrackRenderMessage(`Could not bounce ${trackName}. Try again after audio is ready.`)
+    }
+  }, [
+    markProjectDirty,
+    recordUndoSnapshot,
+    renderTrackToAudio,
+    selectClip,
+    selectedTrackId,
+    timeline.tracks,
+  ])
 
   const handleDeleteSelectedTrack = useCallback(() => {
     if (!selectedTrackId || timeline.tracks.length <= 1) return
@@ -2796,7 +2964,15 @@ function App() {
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
         onAddBusTrack={handleAddBusTrack}
+        selectedTrackType={selectedTrack?.type ?? null}
+        selectedTrackFrozen={Boolean(selectedTrack?.frozen)}
+        onConvertSelectedTrackType={selectedTrackId ? handleConvertSelectedTrackType : undefined}
         onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
+        onFreezeTrack={selectedTrackId ? () => void handleFreezeSelectedTrack() : undefined}
+        onUnfreezeTrack={selectedTrackId ? handleUnfreezeSelectedTrack : undefined}
+        onBounceInPlace={
+          selectedTrackId ? () => void handleBounceSelectedTrackInPlace() : undefined
+        }
         onDeleteTrack={
           selectedTrackId && timeline.tracks.length > 1 ? handleDeleteSelectedTrack : undefined
         }
@@ -3150,6 +3326,18 @@ function App() {
           {playbackMessage && (
             <div className="status-bar status-bar--info" role="status">
               {playbackMessage}
+            </div>
+          )}
+          {trackRenderMessage && (
+            <div className="status-bar status-bar--info" role="status">
+              {trackRenderMessage}
+              <button
+                className="status-bar__dismiss"
+                onClick={() => setTrackRenderMessage(null)}
+                aria-label="Dismiss"
+              >
+                x
+              </button>
             </div>
           )}
           {storageError && (

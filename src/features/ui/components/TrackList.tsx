@@ -34,6 +34,7 @@ export interface TrackListItem {
   muted: boolean
   solo: boolean
   isArmed: boolean
+  frozen?: boolean
   eqLow: number
   eqMid: number
   eqHigh: number
@@ -178,7 +179,7 @@ export const TrackList = memo(
       <div className="daw-tracks-panel">
         {tracks.map((track, index) => (
           <div
-            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
+            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
             key={track.id}
             onClick={() => onSelectTrack?.(track.id)}
             role="button"
@@ -199,6 +200,15 @@ export const TrackList = memo(
               >
                 {track.type === 'midi' ? 'MIDI' : 'Audio'}
               </span>
+              {track.frozen && (
+                <span
+                  className="track-strip__frozen"
+                  title="Track is frozen"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  Frozen
+                </span>
+              )}
             </div>
 
             <div className="track-strip__body">

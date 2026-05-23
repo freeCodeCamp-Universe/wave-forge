@@ -692,6 +692,25 @@
   box-shadow: 0 0 8px rgba(153, 201, 255, 0.3);
 }
 
+.track-strip--frozen {
+  border-color: rgba(172, 209, 87, 0.58);
+  box-shadow:
+    0 0 0 1px rgba(172, 209, 87, 0.18),
+    inset 4px 0 0 var(--success-color, #acd157);
+}
+
+.track-strip--frozen:hover {
+  border-color: rgba(172, 209, 87, 0.72);
+}
+
+.track-strip--frozen.track-strip--selected {
+  border-color: var(--accent-blue, #99c9ff);
+  box-shadow:
+    0 0 0 1px rgba(172, 209, 87, 0.18),
+    0 0 8px rgba(153, 201, 255, 0.3),
+    inset 4px 0 0 var(--success-color, #acd157);
+}
+
 .track-strip--armed.track-strip--selected {
   border-color: var(--danger-color, #ffadad);
   box-shadow:
@@ -780,6 +799,22 @@
 
 .track-strip__type--midi {
   color: var(--accent-purple, #dbb8ff);
+}
+
+.track-strip__frozen {
+  padding: 0.08rem 0.32rem;
+  border: 1px solid rgba(172, 209, 87, 0.48);
+  border-radius: 3px;
+  color: var(--success-color, #acd157);
+  background: rgba(172, 209, 87, 0.1);
+  cursor: default;
+  font-size: 0.62rem;
+  font-weight: 700;
+  line-height: 1.2;
+  flex-shrink: 0;
+  letter-spacing: 0;
+  text-transform: none;
+  user-select: none;
 }
 
 .track-strip__color-bar {

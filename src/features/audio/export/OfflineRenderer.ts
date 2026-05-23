@@ -35,8 +35,8 @@ export class OfflineRenderer {
     this.reportProgress('rendering', 0)
 
     const offlineContext = new OfflineAudioContext(
-      config.sampleRate,
-      config.duration * config.sampleRate,
+      2,
+      Math.ceil(config.duration * config.sampleRate),
       config.sampleRate
     )
 
@@ -102,6 +102,7 @@ export class OfflineRenderer {
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
+        if (clip.hidden || clip.muted) continue
 
         if (clip.type === 'midi') {
           this.scheduleMidiClip(context, trackGain, clip, timeline, config)
@@ -114,10 +115,20 @@ export class OfflineRenderer {
 
         const startSeconds = this.timeToSeconds(clip.startTime, timeline.bpm) - config.startTime
         const durationSeconds = this.timeToSeconds(clip.duration, timeline.bpm)
+        const offsetSeconds = Math.max(0, -startSeconds)
+        const scheduledStartSeconds = Math.max(0, startSeconds)
+        const availableDurationSeconds = Math.max(0, audioBuffer.duration - offsetSeconds)
+        const scheduledDurationSeconds = Math.min(
+          durationSeconds - offsetSeconds,
+          availableDurationSeconds
+        )
+
+        if (scheduledDurationSeconds <= 0 || scheduledStartSeconds >= config.duration) continue
+
         const clipSource = context.createBufferSource()
         clipSource.buffer = audioBuffer
         clipSource.connect(trackGain)
-        clipSource.start(startSeconds, 0, durationSeconds)
+        clipSource.start(scheduledStartSeconds, offsetSeconds, scheduledDurationSeconds)
       }
     }
   }

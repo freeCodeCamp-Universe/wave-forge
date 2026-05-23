@@ -140,7 +140,7 @@ describe('OfflineRenderer', () => {
 
     const result = await renderer.render(createTimeline(), new Map(), createConfig())
 
-    expect(offlineAudioContextCtor).toHaveBeenCalledWith(44100, 88200, 44100)
+    expect(offlineAudioContextCtor).toHaveBeenCalledWith(2, 88200, 44100)
     expect(startRenderingMock).toHaveBeenCalledTimes(1)
     expect(encodeWAVMock).toHaveBeenCalledWith(renderedBuffer, createConfig())
     expect(result).toEqual({ audioBuffer: renderedBuffer, blob: wavBlob })
@@ -226,7 +226,7 @@ describe('OfflineRenderer', () => {
       sampleRate: 44100,
       numberOfChannels: 1,
       length: 1000,
-      duration: 1,
+      duration: 3,
       getChannelData: () => new Float32Array(1000),
     } as unknown as AudioBuffer
 
@@ -248,7 +248,7 @@ describe('OfflineRenderer', () => {
             id: 'clip-a',
             name: 'A',
             startTime: { bars: 2, beats: 0, sixteenths: 0 },
-            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 2, beats: 0, sixteenths: 0 },
             color: '#99c9ff',
             audioBufferId: 'audio-a',
           },
@@ -270,7 +270,53 @@ describe('OfflineRenderer', () => {
 
     expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
     expect(createdSourceNodes[0].buffer).toBe(decodedBuffer)
-    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 0)
+    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 2)
+  })
+
+  it('clips scheduled audio duration to the decoded buffer length', async () => {
+    const renderer = new OfflineRenderer()
+
+    loadFromBlobMock.mockResolvedValue({
+      sampleRate: 44100,
+      numberOfChannels: 1,
+      length: 44100,
+      duration: 1,
+      getChannelData: () => new Float32Array(44100),
+    } as unknown as AudioBuffer)
+
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 2, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ duration: 2 })
+    )
+
+    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(0, 0, 1)
   })
 
   it('preserves timeline volume values that are already linear gain', async () => {
@@ -349,6 +395,55 @@ describe('OfflineRenderer', () => {
 
     expect(createGainMock).not.toHaveBeenCalled()
     expect(createBufferSourceMock).not.toHaveBeenCalled()
+  })
+
+  it('does not schedule hidden or muted source clips preserved by bounce workflows', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-bounce',
+        name: 'Bounce Source',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'source-hidden',
+            name: 'Source',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            hidden: true,
+            muted: true,
+            notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 }],
+          },
+          {
+            id: 'rendered',
+            name: 'Rendered',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#f1be32',
+            audioBufferId: 'audio-rendered',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-rendered', new Blob(['x'])]]),
+      createConfig()
+    )
+
+    expect(createdOscillators).toHaveLength(0)
+    expect(createdSourceNodes).toHaveLength(1)
   })
 
   it('renders MIDI-only export through SimpleSynth and produces a non-silent buffer', async () => {

@@ -96,4 +96,10 @@ describe('TrackList', () => {
       'true'
     )
   })
+
+  it('shows when a track is frozen', () => {
+    render(<TrackList tracks={[createTrack({ frozen: true })]} />)
+
+    expect(screen.getByText('Frozen')).toBeInTheDocument()
+  })
 })

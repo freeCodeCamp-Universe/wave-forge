@@ -9,8 +9,12 @@ export interface AppHeaderProps {
   onAddBusTrack?: () => void
   onDuplicateTrack?: () => void
   onDeleteTrack?: () => void
+  onFreezeTrack?: () => void
+  onUnfreezeTrack?: () => void
+  onBounceInPlace?: () => void
   onConvertSelectedTrackType?: () => void
   selectedTrackType?: 'audio' | 'midi' | null
+  selectedTrackFrozen?: boolean
   onNewProject?: () => void
   onSaveProject?: () => void
   onSaveAsProject?: () => void
@@ -75,8 +79,12 @@ export function AppHeader({
   onAddBusTrack,
   onDuplicateTrack,
   onDeleteTrack,
+  onFreezeTrack,
+  onUnfreezeTrack,
+  onBounceInPlace,
   onConvertSelectedTrackType,
   selectedTrackType = null,
+  selectedTrackFrozen = false,
   onNewProject,
   onSaveProject,
   onSaveAsProject,
@@ -353,6 +361,23 @@ export function AppHeader({
                   onClick={() => handleItem(onDuplicateTrack)}
                   disabled={!onDuplicateTrack}
                 />
+                <DropdownSeparator />
+                <DropdownItem
+                  label="Freeze Track"
+                  onClick={() => handleItem(onFreezeTrack)}
+                  disabled={!onFreezeTrack || selectedTrackFrozen}
+                />
+                <DropdownItem
+                  label="Unfreeze Track"
+                  onClick={() => handleItem(onUnfreezeTrack)}
+                  disabled={!onUnfreezeTrack || !selectedTrackFrozen}
+                />
+                <DropdownItem
+                  label="Bounce In Place"
+                  onClick={() => handleItem(onBounceInPlace)}
+                  disabled={!onBounceInPlace}
+                />
+                <DropdownSeparator />
                 <DropdownItem
                   label="Delete Track"
                   onClick={() => handleItem(onDeleteTrack)}

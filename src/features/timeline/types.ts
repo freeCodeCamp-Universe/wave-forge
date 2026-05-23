@@ -40,7 +40,15 @@ export interface Clip {
   audioMissing?: boolean
   waveformData?: number[]
   isRecordingPreview?: boolean
+  muted?: boolean
+  hidden?: boolean
   notes?: MidiNote[]
+}
+
+export interface FrozenTrackState {
+  originalClips: Clip[]
+  renderedClipId: ClipId
+  renderedAudioBufferId: string
 }
 
 export interface Track {
@@ -57,6 +65,7 @@ export interface Track {
   eqMid: number
   eqHigh: number
   instrument?: TrackInstrumentSettings
+  frozen?: FrozenTrackState
 }
 
 export interface TimelineState {
