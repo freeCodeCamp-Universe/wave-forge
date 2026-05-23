@@ -2,6 +2,13 @@ import type { Clip, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
+import { createEmptyProjectOperationLog, type ProjectOperationLog } from '../project/events'
+import {
+  createProjectMetadata,
+  PROJECT_SCHEMA_VERSION,
+  type ProjectMetadata,
+} from '../project/state'
+import { serializeDeterministicJson } from './serialization'
 
 export type ProjectId = string
 export type AudioBufferId = string
@@ -9,14 +16,19 @@ export type AudioBufferId = string
 export interface Project {
   id: ProjectId
   name: string
+  metadata: ProjectMetadata
   timeline: TimelineState
   mixerState: MixerState
+  operationLog: ProjectOperationLog
   createdAt: number
   updatedAt: number
 }
 
-export type PersistedProject = Omit<Project, 'mixerState'> & {
+export type PersistedProject = Omit<Project, 'metadata' | 'mixerState' | 'operationLog'> & {
+  schemaVersion?: number
+  metadata?: Partial<ProjectMetadata>
   mixerState?: MixerState
+  operationLog?: Partial<ProjectOperationLog>
 }
 
 export interface AudioBufferRecord {
@@ -49,14 +61,20 @@ export const createProject = (
   name: string,
   timeline: TimelineState,
   mixerState?: MixerState
-): Project => ({
-  id,
-  name,
-  timeline: normalizeTimeline(timeline),
-  mixerState: reconcileMixerStateWithTracks(timeline.tracks, mixerState),
-  createdAt: Date.now(),
-  updatedAt: Date.now(),
-})
+): Project => {
+  const normalizedTimeline = normalizeTimeline(timeline)
+
+  return {
+    id,
+    name,
+    metadata: createProjectMetadata(),
+    timeline: normalizedTimeline,
+    mixerState: reconcileMixerStateWithTracks(normalizedTimeline.tracks, mixerState),
+    operationLog: createEmptyProjectOperationLog(),
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+}
 
 export const normalizeClip = (clip: Clip): Clip => {
   if (clip.type === 'midi') {
@@ -93,11 +111,31 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   })),
 })
 
-export const normalizeProject = (project: PersistedProject): Project => ({
-  ...project,
-  timeline: normalizeTimeline(project.timeline),
-  mixerState: reconcileMixerStateWithTracks(project.timeline.tracks, project.mixerState),
-})
+export const migrateProject = (project: PersistedProject): Project => {
+  const sourceVersion = project.metadata?.schemaVersion ?? project.schemaVersion ?? 1
+  const timeline = normalizeTimeline(project.timeline)
+
+  return {
+    ...project,
+    metadata: createProjectMetadata({
+      ...project.metadata,
+      schemaVersion: PROJECT_SCHEMA_VERSION,
+      migratedFromVersion:
+        sourceVersion < PROJECT_SCHEMA_VERSION
+          ? sourceVersion
+          : project.metadata?.migratedFromVersion,
+    }),
+    timeline,
+    mixerState: reconcileMixerStateWithTracks(timeline.tracks, project.mixerState),
+    operationLog: {
+      ...createEmptyProjectOperationLog(),
+      ...project.operationLog,
+      operations: project.operationLog?.operations ?? [],
+    },
+  }
+}
+
+export const normalizeProject = (project: PersistedProject): Project => migrateProject(project)
 
 export const createProjectListItem = (project: Project): ProjectListItem => ({
   id: project.id,
@@ -115,7 +153,10 @@ export interface ProjectJsonExportMetadata {
 export const serializeProjectToJson = (
   project: Project,
   exportMetadata?: ProjectJsonExportMetadata
-): string => JSON.stringify(exportMetadata ? { ...project, exportMetadata } : project, null, 2)
+): string =>
+  serializeDeterministicJson(
+    exportMetadata ? { ...normalizeProject(project), exportMetadata } : normalizeProject(project)
+  )
 
 export const getProjectJsonFilename = (name: string): string => {
   const safeName =

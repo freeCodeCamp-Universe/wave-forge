@@ -10,6 +10,7 @@ import {
   serializeProjectToJson,
   STORES,
 } from './index'
+import { PROJECT_SCHEMA_VERSION } from '../project'
 import { createMixerStateFromTracks, setChannelVolume, setSendLevel } from '../mixer/operations'
 import type { TimelineState } from '../timeline/types'
 
@@ -76,7 +77,15 @@ describe('StorageService', () => {
 
       expect(project.id).toBe('id-1')
       expect(project.name).toBe('My Project')
+      expect(project.metadata).toEqual({
+        schemaVersion: PROJECT_SCHEMA_VERSION,
+        revision: 0,
+      })
       expect(project.mixerState).toBeDefined()
+      expect(project.operationLog).toEqual({
+        baseRevision: 0,
+        operations: [],
+      })
       expect(project.createdAt).toBeDefined()
       expect(project.updatedAt).toBeDefined()
     })
@@ -101,6 +110,50 @@ describe('StorageService', () => {
       expect(project.mixerState.auxBusChannels.map((channel) => channel.name)).toEqual([
         'Reverb',
         'Delay',
+      ])
+      expect(project.metadata.schemaVersion).toBe(PROJECT_SCHEMA_VERSION)
+      expect(project.metadata.migratedFromVersion).toBe(1)
+      expect(project.operationLog.operations).toEqual([])
+    })
+
+    it('preserves operation log metadata when normalizing newer projects', () => {
+      const timeline = createMockTimeline(['track-1'])
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        metadata: {
+          schemaVersion: PROJECT_SCHEMA_VERSION,
+          revision: 3,
+          lastOperationId: 'op-1',
+        },
+        timeline,
+        mixerState: createMixerStateFromTracks(timeline.tracks),
+        operationLog: {
+          baseRevision: 2,
+          operations: [
+            {
+              id: 'op-1',
+              scope: 'mixer',
+              type: 'mixer.channel-volume.set',
+              createdAt: 10,
+              channelId: 'track-1',
+              volumeDb: -6,
+            },
+          ],
+        },
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.metadata.revision).toBe(3)
+      expect(project.metadata.lastOperationId).toBe('op-1')
+      expect(project.operationLog.baseRevision).toBe(2)
+      expect(project.operationLog.operations).toEqual([
+        expect.objectContaining({
+          id: 'op-1',
+          type: 'mixer.channel-volume.set',
+          volumeDb: -6,
+        }),
       ])
     })
 
@@ -327,6 +380,75 @@ describe('StorageService', () => {
       const project = createMockProject()
 
       expect(JSON.parse(serializeProjectToJson(project))).toEqual(project)
+    })
+
+    it('serializes projects deterministically regardless of object insertion order', () => {
+      const timeline = createMockTimeline(['track-1'])
+      const projectA = normalizeProject({
+        id: 'deterministic',
+        name: 'Deterministic Project',
+        timeline,
+        mixerState: createMixerStateFromTracks(timeline.tracks),
+        operationLog: {
+          operations: [
+            {
+              volumeDb: -3,
+              channelId: 'track-1',
+              createdAt: 1,
+              type: 'mixer.channel-volume.set',
+              scope: 'mixer',
+              id: 'op-1',
+            },
+          ],
+          baseRevision: 0,
+        },
+        metadata: {
+          revision: 1,
+          lastOperationId: 'op-1',
+          schemaVersion: PROJECT_SCHEMA_VERSION,
+        },
+        createdAt: 1,
+        updatedAt: 2,
+      })
+      const projectB = normalizeProject({
+        updatedAt: 2,
+        createdAt: 1,
+        metadata: {
+          schemaVersion: PROJECT_SCHEMA_VERSION,
+          lastOperationId: 'op-1',
+          revision: 1,
+        },
+        operationLog: {
+          baseRevision: 0,
+          operations: [
+            {
+              id: 'op-1',
+              scope: 'mixer',
+              type: 'mixer.channel-volume.set',
+              createdAt: 1,
+              channelId: 'track-1',
+              volumeDb: -3,
+            },
+          ],
+        },
+        mixerState: createMixerStateFromTracks(timeline.tracks),
+        timeline,
+        name: 'Deterministic Project',
+        id: 'deterministic',
+      })
+
+      expect(serializeProjectToJson(projectA)).toBe(serializeProjectToJson(projectB))
+    })
+
+    it('includes project schema metadata in exported JSON', () => {
+      const parsed = JSON.parse(serializeProjectToJson(createMockProject()))
+
+      expect(parsed.metadata.schemaVersion).toBe(PROJECT_SCHEMA_VERSION)
+      expect(parsed.metadata.revision).toBe(0)
+      expect(parsed.operationLog).toEqual({
+        baseRevision: 0,
+        operations: [],
+      })
     })
 
     it('creates safe project JSON filenames', () => {

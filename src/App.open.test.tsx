@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Project } from './features/storage'
 import { createMixerStateFromTracks } from './features/mixer'
+import { createEmptyProjectOperationLog, createProjectMetadata } from './features/project'
 import type { StorageStatus } from './features/ui/hooks/useStorage'
 import App from './App'
 
@@ -48,8 +49,10 @@ const createLoadedProject = (name = 'Loaded Project', id = 'loaded-id'): Project
   return {
     id,
     name,
+    metadata: createProjectMetadata(),
     timeline,
     mixerState: createMixerStateFromTracks(timeline.tracks),
+    operationLog: createEmptyProjectOperationLog(),
     createdAt: 1,
     updatedAt: 2,
   }

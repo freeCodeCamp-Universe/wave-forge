@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StorageService } from '../../storage/storage'
 import { createMixerStateFromTracks } from '../../mixer'
+import { createEmptyProjectOperationLog, createProjectMetadata } from '../../project'
 import type { Project } from '../../storage/types'
 import type { TimelineState } from '../../timeline/types'
 import {
@@ -51,8 +52,10 @@ const createAudioTimeline = (audioBufferId = 'blob:recording-1'): TimelineState 
 const createProject = (timeline = createAudioTimeline('asset-1')): Project => ({
   id: 'project-1',
   name: 'Recorded Project',
+  metadata: createProjectMetadata(),
   timeline,
   mixerState: createMixerStateFromTracks(timeline.tracks),
+  operationLog: createEmptyProjectOperationLog(),
   createdAt: 1,
   updatedAt: 2,
 })

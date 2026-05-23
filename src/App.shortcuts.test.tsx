@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMixerStateFromTracks } from './features/mixer'
+import { createEmptyProjectOperationLog, createProjectMetadata } from './features/project'
 import type { Project } from './features/storage'
 import type { TimelineState } from './features/timeline/types'
 import type { StorageStatus } from './features/ui/hooks/useStorage'
@@ -61,8 +62,10 @@ const createSavedProject = (name = 'Shortcut Project'): Project => {
   return {
     id: 'shortcut-project',
     name,
+    metadata: createProjectMetadata(),
     timeline,
     mixerState: createMixerStateFromTracks(timeline.tracks),
+    operationLog: createEmptyProjectOperationLog(),
     createdAt: 1,
     updatedAt: 2,
   }
