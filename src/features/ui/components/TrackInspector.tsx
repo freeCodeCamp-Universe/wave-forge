@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { ChevronDown } from 'lucide-react'
+import { useEffect, useState, type ReactNode } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { EffectType } from '../../audio/effects/types'
@@ -35,6 +36,16 @@ type TrackInspectorProps = {
   onDeviceParamChange?: (insertId: string, params: MixerInsertParams) => void
 }
 
+type InspectorSectionId = 'track' | 'instrument' | 'eq' | 'devices' | 'routing'
+
+type InspectorSectionProps = {
+  id: InspectorSectionId
+  title: string
+  expanded: boolean
+  onToggle: (id: InspectorSectionId) => void
+  children: ReactNode
+}
+
 const WAVEFORM_OPTIONS: TrackInstrumentWaveform[] = ['sine', 'triangle', 'square', 'sawtooth']
 
 const getDeviceLabel = (effectType: EffectType) =>
@@ -48,6 +59,40 @@ const getNumberParam = (
   const value = params[key]
   return typeof value === 'number' ? value : fallback
 }
+
+const InspectorSection = ({
+  id,
+  title,
+  expanded,
+  onToggle,
+  children,
+}: InspectorSectionProps) => (
+  <section className="inspector-section" aria-labelledby={`track-inspector-section-${id}`}>
+    <button
+      id={`track-inspector-section-${id}`}
+      className="inspector-section__header"
+      type="button"
+      aria-expanded={expanded}
+      aria-controls={`track-inspector-section-panel-${id}`}
+      onClick={() => onToggle(id)}
+    >
+      <ChevronDown
+        className={`inspector-section__chevron${expanded ? ' inspector-section__chevron--expanded' : ''}`}
+        size={14}
+        aria-hidden="true"
+        strokeWidth={2}
+      />
+      <span>{title}</span>
+    </button>
+    <div
+      id={`track-inspector-section-panel-${id}`}
+      className="inspector-section__content"
+      hidden={!expanded}
+    >
+      {children}
+    </div>
+  </section>
+)
 
 const TrackInspector = ({
   track,
@@ -64,6 +109,13 @@ const TrackInspector = ({
   onDeviceParamChange,
 }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
+  const [expandedSections, setExpandedSections] = useState<Record<InspectorSectionId, boolean>>({
+    track: false,
+    instrument: true,
+    eq: false,
+    devices: false,
+    routing: false,
+  })
   const [draftName, setDraftName] = useState(track.name)
   const instrument = {
     ...createDefaultInstrumentSettings(),
@@ -105,254 +157,402 @@ const TrackInspector = ({
     }))
   }
 
-  return (
-    <div className="track-inspector">
-      <h2 className="track-inspector__title">{track.name}</h2>
+  const toggleSection = (sectionId: InspectorSectionId) => {
+    setExpandedSections((prev) => ({
+      ...prev,
+      [sectionId]: !prev[sectionId],
+    }))
+  }
 
-      <label className="track-inspector__name-control">
-        <span>Track name</span>
-        <input
-          type="text"
-          value={draftName}
-          onChange={(event) => setDraftName(event.target.value)}
-          onBlur={commitName}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') {
-              event.preventDefault()
-              event.currentTarget.blur()
-            }
-
-            if (event.key === 'Escape') {
-              event.preventDefault()
-              cancelName()
-              event.currentTarget.blur()
-            }
-          }}
-        />
-      </label>
-
-      <section className="instrument-panel" aria-label="MIDI instrument settings">
-        <h3 className="instrument-panel__heading">Instrument</h3>
-        <label className="instrument-control">
-          <span className="instrument-control__label">Type</span>
-          <select
-            className="instrument-control__select"
-            value={instrument.kind}
-            onChange={(event) =>
-              onInstrumentChange?.({
-                kind: event.target.value as TrackInstrumentSettings['kind'],
-              })
-            }
-          >
-            <option value="simple-synth">SimpleSynth</option>
-            <option value="sampler">SamplerInstrument</option>
-          </select>
-        </label>
-        <label className="instrument-control">
-          <span className="instrument-control__label">Waveform</span>
-          <select
-            className="instrument-control__select"
-            value={instrument.waveform}
-            disabled={instrument.kind === 'sampler'}
-            onChange={(event) =>
-              onInstrumentChange?.({
-                waveform: event.target.value as TrackInstrumentWaveform,
-              })
-            }
-          >
-            {WAVEFORM_OPTIONS.map((waveform) => (
-              <option key={waveform} value={waveform}>
-                {waveform}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="instrument-control">
-          <span className="instrument-control__label">Volume</span>
+  const renderDeviceControls = (device: MixerInsertSlot, label: string, effectType: EffectType) => (
+    <div className="device__controls">
+      {effectType === 'gain' && (
+        <label className="device__slider-group">
+          <span className="device__slider-label">Amount</span>
           <input
-            className="instrument-control__range"
             type="range"
             min="0"
             max="1"
             step="0.01"
-            value={instrument.volume}
+            value={getNumberParam(device.params, 'gain', 1)}
+            aria-label={`${label} amount`}
             onChange={(event) =>
-              onInstrumentChange?.({
-                volume: parseFloat(event.target.value),
+              onDeviceParamChange?.(device.id, {
+                gain: parseFloat(event.target.value),
               })
             }
           />
-          <span className="instrument-control__value">{Math.round(instrument.volume * 100)}%</span>
         </label>
-        {instrument.kind === 'sampler' && (
-          <>
+      )}
+
+      {effectType === 'delay' && (
+        <>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Time</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={getNumberParam(device.params, 'delayTime', 0.25)}
+              aria-label={`${label} time`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  delayTime: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Feedback</span>
+            <input
+              type="range"
+              min="0"
+              max="0.95"
+              step="0.01"
+              value={getNumberParam(device.params, 'feedback', 0.3)}
+              aria-label={`${label} feedback`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  feedback: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Mix</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={getNumberParam(device.params, 'wet', 0.5)}
+              aria-label={`${label} mix`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  wet: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+
+      {effectType === 'reverb' && (
+        <>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Decay</span>
+            <input
+              type="range"
+              min="0.1"
+              max="10"
+              step="0.1"
+              value={getNumberParam(device.params, 'decay', 1.5)}
+              aria-label={`${label} decay`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  decay: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Mix</span>
+            <input
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={getNumberParam(device.params, 'wet', 0.5)}
+              aria-label={`${label} mix`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  wet: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+    </div>
+  )
+
+  return (
+    <div className="track-inspector">
+      <div className="track-inspector__header">
+        <h2 className="track-inspector__title">{track.name}</h2>
+        <span className="track-inspector__type">
+          {instrument.kind === 'sampler' ? 'Sampler' : 'MIDI'}
+        </span>
+      </div>
+
+      <div className="track-inspector__body" data-testid="track-inspector-body">
+        <InspectorSection
+          id="track"
+          title="Track Settings"
+          expanded={expandedSections.track}
+          onToggle={toggleSection}
+        >
+          <label className="track-inspector__name-control">
+            <span>Track name</span>
+            <input
+              type="text"
+              value={draftName}
+              onChange={(event) => setDraftName(event.target.value)}
+              onBlur={commitName}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
+                  event.currentTarget.blur()
+                }
+
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  cancelName()
+                  event.currentTarget.blur()
+                }
+              }}
+            />
+          </label>
+        </InspectorSection>
+
+        <InspectorSection
+          id="instrument"
+          title="Instrument / Sampler"
+          expanded={expandedSections.instrument}
+          onToggle={toggleSection}
+        >
+          <div className="instrument-panel" aria-label="MIDI instrument settings">
             <label className="instrument-control">
-              <span className="instrument-control__label">Root note</span>
-              <input
-                className="instrument-control__range"
-                type="number"
-                min="0"
-                max="127"
-                value={instrument.rootPitch}
+              <span className="instrument-control__label">Type</span>
+              <select
+                className="instrument-control__select"
+                value={instrument.kind}
                 onChange={(event) =>
                   onInstrumentChange?.({
-                    rootPitch: parseInt(event.target.value, 10),
+                    kind: event.target.value as TrackInstrumentSettings['kind'],
                   })
                 }
-              />
-            </label>
-            <div className="sampler-waveform" aria-label="Sample waveform preview">
-              {instrument.sampleWaveformData && instrument.sampleWaveformData.length > 0 ? (
-                <svg viewBox="0 0 160 44" preserveAspectRatio="none" aria-hidden="true">
-                  <polyline
-                    points={instrument.sampleWaveformData
-                      .map((value, index) => {
-                        const x =
-                          instrument.sampleWaveformData && instrument.sampleWaveformData.length > 1
-                            ? (index / (instrument.sampleWaveformData.length - 1)) * 160
-                            : 0
-                        const y = 22 - Math.max(-1, Math.min(1, value)) * 18
-                        return `${x.toFixed(2)},${y.toFixed(2)}`
-                      })
-                      .join(' ')}
-                  />
-                  <line x1="0" y1="22" x2="160" y2="22" />
-                </svg>
-              ) : (
-                <span>No waveform</span>
-              )}
-            </div>
-            <div className="instrument-control instrument-control--sample">
-              <span className="instrument-control__label">Sample</span>
-              <div className="instrument-control__button-group">
-                <button
-                  className="track-btn instrument-control__button"
-                  type="button"
-                  onClick={onImportSample}
-                >
-                  Import Sample
-                </button>
-                <button
-                  className="track-btn instrument-control__button"
-                  type="button"
-                  onClick={onPreviewSample}
-                  disabled={!instrument.sampleBufferId || instrument.sampleMissing}
-                >
-                  Preview
-                </button>
-              </div>
-              <span className="instrument-control__value instrument-control__sample-status">
-                {instrument.sampleMissing
-                  ? 'Missing'
-                  : instrument.sampleName || instrument.sampleBufferId
-                    ? (instrument.sampleName ?? 'Loaded')
-                    : 'No sample'}
-              </span>
-            </div>
-            <label className="instrument-control">
-              <span className="instrument-control__label">Attack</span>
-              <input
-                className="instrument-control__range"
-                type="range"
-                min="0.001"
-                max="2"
-                step="0.001"
-                value={instrument.attackSeconds ?? 0.005}
-                aria-label="Sampler attack"
-                onChange={(event) => updateNumberSetting('attackSeconds', event.target.value)}
-              />
-              <span className="instrument-control__value">
-                {(instrument.attackSeconds ?? 0.005).toFixed(3)}s
-              </span>
+              >
+                <option value="simple-synth">SimpleSynth</option>
+                <option value="sampler">SamplerInstrument</option>
+              </select>
             </label>
             <label className="instrument-control">
-              <span className="instrument-control__label">Decay</span>
-              <input
-                className="instrument-control__range"
-                type="range"
-                min="0"
-                max="2"
-                step="0.001"
-                value={instrument.decaySeconds ?? 0.03}
-                aria-label="Sampler decay"
-                onChange={(event) => updateNumberSetting('decaySeconds', event.target.value)}
-              />
-              <span className="instrument-control__value">
-                {(instrument.decaySeconds ?? 0.03).toFixed(3)}s
-              </span>
+              <span className="instrument-control__label">Waveform</span>
+              <select
+                className="instrument-control__select"
+                value={instrument.waveform}
+                disabled={instrument.kind === 'sampler'}
+                onChange={(event) =>
+                  onInstrumentChange?.({
+                    waveform: event.target.value as TrackInstrumentWaveform,
+                  })
+                }
+              >
+                {WAVEFORM_OPTIONS.map((waveform) => (
+                  <option key={waveform} value={waveform}>
+                    {waveform}
+                  </option>
+                ))}
+              </select>
             </label>
             <label className="instrument-control">
-              <span className="instrument-control__label">Sustain</span>
+              <span className="instrument-control__label">Volume</span>
               <input
                 className="instrument-control__range"
                 type="range"
                 min="0"
                 max="1"
                 step="0.01"
-                value={instrument.sustainLevel ?? 1}
-                aria-label="Sampler sustain"
-                onChange={(event) => updateNumberSetting('sustainLevel', event.target.value)}
+                value={instrument.volume}
+                onChange={(event) =>
+                  onInstrumentChange?.({
+                    volume: parseFloat(event.target.value),
+                  })
+                }
               />
               <span className="instrument-control__value">
-                {Math.round((instrument.sustainLevel ?? 1) * 100)}%
+                {Math.round(instrument.volume * 100)}%
               </span>
             </label>
-            <label className="instrument-control">
-              <span className="instrument-control__label">Release</span>
-              <input
-                className="instrument-control__range"
-                type="range"
-                min="0.001"
-                max="4"
-                step="0.001"
-                value={instrument.releaseSeconds ?? 0.03}
-                aria-label="Sampler release"
-                onChange={(event) => updateNumberSetting('releaseSeconds', event.target.value)}
-              />
-              <span className="instrument-control__value">
-                {(instrument.releaseSeconds ?? 0.03).toFixed(3)}s
-              </span>
-            </label>
-            <label className="instrument-control">
-              <span className="instrument-control__label">Start</span>
-              <input
-                className="instrument-control__range"
-                type="range"
-                min="0"
-                max={Math.max(0.001, instrument.sampleDuration ?? 10)}
-                step="0.001"
-                value={instrument.trimStartSeconds ?? 0}
-                aria-label="Sample start offset"
-                onChange={(event) => updateNumberSetting('trimStartSeconds', event.target.value)}
-              />
-              <span className="instrument-control__value">
-                {(instrument.trimStartSeconds ?? 0).toFixed(3)}s
-              </span>
-            </label>
-            <label className="instrument-control">
-              <span className="instrument-control__label">End</span>
-              <input
-                className="instrument-control__range"
-                type="range"
-                min="0"
-                max={Math.max(0.001, instrument.sampleDuration ?? 10)}
-                step="0.001"
-                value={instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0}
-                aria-label="Sample end offset"
-                onChange={(event) => updateNumberSetting('trimEndSeconds', event.target.value)}
-              />
-              <span className="instrument-control__value">
-                {(instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0).toFixed(3)}s
-              </span>
-            </label>
-          </>
-        )}
-      </section>
+            {instrument.kind === 'sampler' && (
+              <div className="sampler-controls">
+                <label className="instrument-control">
+                  <span className="instrument-control__label">Root note</span>
+                  <input
+                    className="instrument-control__range"
+                    type="number"
+                    min="0"
+                    max="127"
+                    value={instrument.rootPitch}
+                    onChange={(event) =>
+                      onInstrumentChange?.({
+                        rootPitch: parseInt(event.target.value, 10),
+                      })
+                    }
+                  />
+                </label>
+                <div className="sampler-waveform" aria-label="Sample waveform preview">
+                  {instrument.sampleWaveformData && instrument.sampleWaveformData.length > 0 ? (
+                    <svg viewBox="0 0 160 44" preserveAspectRatio="none" aria-hidden="true">
+                      <polyline
+                        points={instrument.sampleWaveformData
+                          .map((value, index) => {
+                            const x =
+                              instrument.sampleWaveformData &&
+                              instrument.sampleWaveformData.length > 1
+                                ? (index / (instrument.sampleWaveformData.length - 1)) * 160
+                                : 0
+                            const y = 22 - Math.max(-1, Math.min(1, value)) * 18
+                            return `${x.toFixed(2)},${y.toFixed(2)}`
+                          })
+                          .join(' ')}
+                      />
+                      <line x1="0" y1="22" x2="160" y2="22" />
+                    </svg>
+                  ) : (
+                    <span>No waveform</span>
+                  )}
+                </div>
+                <div className="instrument-control instrument-control--sample">
+                  <span className="instrument-control__label">Sample</span>
+                  <div className="instrument-control__button-group">
+                    <button
+                      className="track-btn instrument-control__button"
+                      type="button"
+                      onClick={onImportSample}
+                    >
+                      Import Sample
+                    </button>
+                    <button
+                      className="track-btn instrument-control__button"
+                      type="button"
+                      onClick={onPreviewSample}
+                      disabled={!instrument.sampleBufferId || instrument.sampleMissing}
+                    >
+                      Preview
+                    </button>
+                  </div>
+                  <span className="instrument-control__value instrument-control__sample-status">
+                    {instrument.sampleMissing
+                      ? 'Missing'
+                      : instrument.sampleName || instrument.sampleBufferId
+                        ? (instrument.sampleName ?? 'Loaded')
+                        : 'No sample'}
+                  </span>
+                </div>
+                <div className="sampler-controls__grid">
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">Attack</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0.001"
+                      max="2"
+                      step="0.001"
+                      value={instrument.attackSeconds ?? 0.005}
+                      aria-label="Sampler attack"
+                      onChange={(event) => updateNumberSetting('attackSeconds', event.target.value)}
+                    />
+                    <span className="instrument-control__value">
+                      {(instrument.attackSeconds ?? 0.005).toFixed(3)}s
+                    </span>
+                  </label>
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">Decay</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0"
+                      max="2"
+                      step="0.001"
+                      value={instrument.decaySeconds ?? 0.03}
+                      aria-label="Sampler decay"
+                      onChange={(event) => updateNumberSetting('decaySeconds', event.target.value)}
+                    />
+                    <span className="instrument-control__value">
+                      {(instrument.decaySeconds ?? 0.03).toFixed(3)}s
+                    </span>
+                  </label>
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">Sustain</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={instrument.sustainLevel ?? 1}
+                      aria-label="Sampler sustain"
+                      onChange={(event) => updateNumberSetting('sustainLevel', event.target.value)}
+                    />
+                    <span className="instrument-control__value">
+                      {Math.round((instrument.sustainLevel ?? 1) * 100)}%
+                    </span>
+                  </label>
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">Release</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0.001"
+                      max="4"
+                      step="0.001"
+                      value={instrument.releaseSeconds ?? 0.03}
+                      aria-label="Sampler release"
+                      onChange={(event) => updateNumberSetting('releaseSeconds', event.target.value)}
+                    />
+                    <span className="instrument-control__value">
+                      {(instrument.releaseSeconds ?? 0.03).toFixed(3)}s
+                    </span>
+                  </label>
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">Start</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0"
+                      max={Math.max(0.001, instrument.sampleDuration ?? 10)}
+                      step="0.001"
+                      value={instrument.trimStartSeconds ?? 0}
+                      aria-label="Sample start offset"
+                      onChange={(event) =>
+                        updateNumberSetting('trimStartSeconds', event.target.value)
+                      }
+                    />
+                    <span className="instrument-control__value">
+                      {(instrument.trimStartSeconds ?? 0).toFixed(3)}s
+                    </span>
+                  </label>
+                  <label className="instrument-control">
+                    <span className="instrument-control__label">End</span>
+                    <input
+                      className="instrument-control__range"
+                      type="range"
+                      min="0"
+                      max={Math.max(0.001, instrument.sampleDuration ?? 10)}
+                      step="0.001"
+                      value={instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0}
+                      aria-label="Sample end offset"
+                      onChange={(event) => updateNumberSetting('trimEndSeconds', event.target.value)}
+                    />
+                    <span className="instrument-control__value">
+                      {(instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0).toFixed(3)}s
+                    </span>
+                  </label>
+                </div>
+              </div>
+            )}
+          </div>
+        </InspectorSection>
 
-      <div className="device-chain">
-        <h3 className="device-chain__heading">Device Chain</h3>
-
-        <div className="device-chain__items">
+        <InspectorSection
+          id="eq"
+          title="EQ"
+          expanded={expandedSections.eq}
+          onToggle={toggleSection}
+        >
           <div className="device-chain__item">
             <div className="device__header">
               <span className="device__name">EQ</span>
@@ -410,188 +610,100 @@ const TrackInspector = ({
               </div>
             )}
           </div>
+        </InspectorSection>
 
-          {activeDevices.map((device) => {
-            const effectType = device.effectType!
-            const label = getDeviceLabel(effectType)
+        <InspectorSection
+          id="devices"
+          title="Device Chain"
+          expanded={expandedSections.devices}
+          onToggle={toggleSection}
+        >
+          <div className="device-chain">
+            <div className="device-chain__items">
+              {activeDevices.map((device) => {
+                const effectType = device.effectType!
+                const label = getDeviceLabel(effectType)
 
-            return (
-              <div key={device.id} className="device-chain__item">
-                <div className="device__header">
-                  <span className="device__name">{label}</span>
-                  <button
-                    className={`track-btn${device.enabled ? ' track-btn--active' : ''}`}
-                    type="button"
-                    aria-label={`${device.enabled ? 'Disable' : 'Enable'} ${label}`}
-                    aria-pressed={device.enabled}
-                    onClick={() => onToggleDevice?.(device.id)}
-                  >
-                    {device.enabled ? 'On' : 'Off'}
-                  </button>
-                  <button
-                    className="device__toggle"
-                    type="button"
-                    onClick={() => toggleDevice(device.id)}
-                    aria-label={
-                      expandedDevices[device.id]
-                        ? `Collapse ${label} device`
-                        : `Expand ${label} device`
-                    }
-                  >
-                    {expandedDevices[device.id] ? 'v' : '>'}
-                  </button>
-                  <button
-                    className="mixer-slot-remove"
-                    type="button"
-                    aria-label={`Remove ${label}`}
-                    onClick={() => onRemoveDevice?.(device.id)}
-                  >
-                    x
-                  </button>
-                </div>
+                return (
+                  <div key={device.id} className="device-chain__item">
+                    <div className="device__header">
+                      <span className="device__name">{label}</span>
+                      <button
+                        className={`track-btn${device.enabled ? ' track-btn--active' : ''}`}
+                        type="button"
+                        aria-label={`${device.enabled ? 'Disable' : 'Enable'} ${label}`}
+                        aria-pressed={device.enabled}
+                        onClick={() => onToggleDevice?.(device.id)}
+                      >
+                        {device.enabled ? 'On' : 'Off'}
+                      </button>
+                      <button
+                        className="device__toggle"
+                        type="button"
+                        onClick={() => toggleDevice(device.id)}
+                        aria-label={
+                          expandedDevices[device.id]
+                            ? `Collapse ${label} device`
+                            : `Expand ${label} device`
+                        }
+                      >
+                        {expandedDevices[device.id] ? 'v' : '>'}
+                      </button>
+                      <button
+                        className="mixer-slot-remove"
+                        type="button"
+                        aria-label={`Remove ${label}`}
+                        onClick={() => onRemoveDevice?.(device.id)}
+                      >
+                        x
+                      </button>
+                    </div>
 
-                {expandedDevices[device.id] && (
-                  <div className="device__controls">
-                    {effectType === 'gain' && (
-                      <label className="device__slider-group">
-                        <span className="device__slider-label">Amount</span>
-                        <input
-                          type="range"
-                          min="0"
-                          max="1"
-                          step="0.01"
-                          value={getNumberParam(device.params, 'gain', 1)}
-                          aria-label={`${label} amount`}
-                          onChange={(event) =>
-                            onDeviceParamChange?.(device.id, {
-                              gain: parseFloat(event.target.value),
-                            })
-                          }
-                        />
-                      </label>
-                    )}
-
-                    {effectType === 'delay' && (
-                      <>
-                        <label className="device__slider-group">
-                          <span className="device__slider-label">Time</span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.01"
-                            value={getNumberParam(device.params, 'delayTime', 0.25)}
-                            aria-label={`${label} time`}
-                            onChange={(event) =>
-                              onDeviceParamChange?.(device.id, {
-                                delayTime: parseFloat(event.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="device__slider-group">
-                          <span className="device__slider-label">Feedback</span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="0.95"
-                            step="0.01"
-                            value={getNumberParam(device.params, 'feedback', 0.3)}
-                            aria-label={`${label} feedback`}
-                            onChange={(event) =>
-                              onDeviceParamChange?.(device.id, {
-                                feedback: parseFloat(event.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="device__slider-group">
-                          <span className="device__slider-label">Mix</span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.01"
-                            value={getNumberParam(device.params, 'wet', 0.5)}
-                            aria-label={`${label} mix`}
-                            onChange={(event) =>
-                              onDeviceParamChange?.(device.id, {
-                                wet: parseFloat(event.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                      </>
-                    )}
-
-                    {effectType === 'reverb' && (
-                      <>
-                        <label className="device__slider-group">
-                          <span className="device__slider-label">Decay</span>
-                          <input
-                            type="range"
-                            min="0.1"
-                            max="10"
-                            step="0.1"
-                            value={getNumberParam(device.params, 'decay', 1.5)}
-                            aria-label={`${label} decay`}
-                            onChange={(event) =>
-                              onDeviceParamChange?.(device.id, {
-                                decay: parseFloat(event.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                        <label className="device__slider-group">
-                          <span className="device__slider-label">Mix</span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.01"
-                            value={getNumberParam(device.params, 'wet', 0.5)}
-                            aria-label={`${label} mix`}
-                            onChange={(event) =>
-                              onDeviceParamChange?.(device.id, {
-                                wet: parseFloat(event.target.value),
-                              })
-                            }
-                          />
-                        </label>
-                      </>
-                    )}
+                    {expandedDevices[device.id] &&
+                      renderDeviceControls(device, label, effectType)}
                   </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
+                )
+              })}
+            </div>
 
-        {availableInsert && availableDeviceOptions.length > 0 && (
-          <div className="device-chain__empty">
-            <label className="device-chain__add-btn">
-              <span>+ Add Device</span>
-              <select
-                value=""
-                aria-label="Add device"
-                onChange={(event) => {
-                  const effectType = event.target.value as EffectType
-                  if (effectType) {
-                    onAddDevice?.(availableInsert.id, effectType)
-                  }
-                }}
-              >
-                <option value="">Choose device</option>
-                {availableDeviceOptions.map((option) => (
-                  <option key={option.value} value={option.value}>
-                    {option.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <span className="device-chain__drop-hint">Add audio effects to this track</span>
+            {availableInsert && availableDeviceOptions.length > 0 && (
+              <div className="device-chain__empty">
+                <label className="device-chain__add-btn">
+                  <span>+ Add Device</span>
+                  <select
+                    value=""
+                    aria-label="Add device"
+                    onChange={(event) => {
+                      const effectType = event.target.value as EffectType
+                      if (effectType) {
+                        onAddDevice?.(availableInsert.id, effectType)
+                      }
+                    }}
+                  >
+                    <option value="">Choose device</option>
+                    {availableDeviceOptions.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <span className="device-chain__drop-hint">Add audio effects to this track</span>
+              </div>
+            )}
           </div>
-        )}
+        </InspectorSection>
+
+        <InspectorSection
+          id="routing"
+          title="Sends / Routing"
+          expanded={expandedSections.routing}
+          onToggle={toggleSection}
+        >
+          <div className="routing-panel">
+            <span className="routing-panel__empty">No sends assigned</span>
+          </div>
+        </InspectorSection>
       </div>
     </div>
   )

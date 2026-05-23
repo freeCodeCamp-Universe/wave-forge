@@ -2368,22 +2368,31 @@ export const TimelineCanvas = ({
     if (!ctx) return
 
     ctxRef.current = ctx
-    const dpr = window.devicePixelRatio || 1
-    dprRef.current = dpr
+    const resizeCanvas = () => {
+      const dpr = window.devicePixelRatio || 1
+      dprRef.current = dpr
 
-    const rect = canvas.getBoundingClientRect()
-    const newWidth = rect.width * dpr
-    const newHeight = rect.height * dpr
+      const rect = canvas.getBoundingClientRect()
+      const newWidth = Math.max(1, Math.round(rect.width * dpr))
+      const newHeight = Math.max(1, Math.round(rect.height * dpr))
 
-    if (canvas.width !== newWidth || canvas.height !== newHeight) {
-      canvas.width = newWidth
-      canvas.height = newHeight
+      if (canvas.width !== newWidth || canvas.height !== newHeight) {
+        canvas.width = newWidth
+        canvas.height = newHeight
+      }
     }
+
+    resizeCanvas()
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resizeCanvas) : null
+    resizeObserver?.observe(canvas)
 
     const renderLoop = () => {
       const ctx = ctxRef.current
       if (!ctx) return
 
+      resizeCanvas()
+      const dpr = dprRef.current
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
       renderTimeline(ctx, {
@@ -2409,6 +2418,7 @@ export const TimelineCanvas = ({
     renderLoop()
 
     return () => {
+      resizeObserver?.disconnect()
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current)
       }

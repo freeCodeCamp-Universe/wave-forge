@@ -134,10 +134,12 @@ describe('TrackInspector', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
     fireEvent.change(screen.getByLabelText('EQ low gain'), { target: { value: '-3' } })
     expect(onEqLowChange).toHaveBeenCalledWith(-3)
 
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
     fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
     fireEvent.click(screen.getByRole('button', { name: 'Disable Delay' }))
@@ -148,6 +150,81 @@ describe('TrackInspector', () => {
     expect(onToggleDevice).toHaveBeenCalledWith('track-1-insert-1')
     expect(onRemoveDevice).toHaveBeenCalledWith('track-1-insert-1')
     expect(onAddDevice).toHaveBeenCalledWith('track-1-insert-2', 'reverb')
+  })
+
+  it('keeps device chain and add device reachable after opening the collapsed section', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          instrument: {
+            kind: 'sampler',
+            waveform: 'triangle',
+            volume: 0.7,
+            rootPitch: 60,
+            sampleDuration: 4,
+            trimEndSeconds: 4,
+          },
+        }}
+      />
+    )
+
+    expect(screen.getByLabelText('Sampler attack')).toBeInTheDocument()
+    const deviceChainSection = screen.getByRole('button', { name: 'Device Chain' })
+    expect(deviceChainSection).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(deviceChainSection)
+
+    expect(deviceChainSection).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByLabelText('Add device')).toBeInTheDocument()
+  })
+
+  it('opens only instrument sampler settings by default', () => {
+    render(<TrackInspector track={createInspectorTrack()} />)
+
+    expect(screen.getByRole('button', { name: 'Track Settings' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByRole('button', { name: 'Instrument / Sampler' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByRole('button', { name: 'EQ' })).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.getByRole('button', { name: 'Device Chain' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByRole('button', { name: 'Sends / Routing' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  })
+
+  it('collapses and expands inspector sections without removing section controls', () => {
+    const { container } = render(<TrackInspector track={createInspectorTrack()} />)
+
+    const instrumentSection = screen.getByRole('button', { name: 'Instrument / Sampler' })
+    expect(instrumentSection).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByDisplayValue('SimpleSynth')).toBeInTheDocument()
+
+    fireEvent.click(instrumentSection)
+
+    expect(instrumentSection).toHaveAttribute('aria-expanded', 'false')
+    expect(container.querySelector('select.instrument-control__select')).toBeInTheDocument()
+
+    fireEvent.click(instrumentSection)
+
+    expect(instrumentSection).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('uses a scrollable inspector body for overflowing controls', () => {
+    render(<TrackInspector track={createInspectorTrack()} />)
+
+    expect(screen.getByTestId('track-inspector-body')).toHaveClass('track-inspector__body')
   })
 
   it('hides add device when no insert slots are available', () => {
@@ -163,6 +240,8 @@ describe('TrackInspector', () => {
         }}
       />
     )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
 
     expect(screen.queryByLabelText('Add device')).not.toBeInTheDocument()
     expect(screen.queryByText('Device chain full')).not.toBeInTheDocument()
@@ -181,6 +260,8 @@ describe('TrackInspector', () => {
         }}
       />
     )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
 
     const options = screen
       .getAllByRole('option')
