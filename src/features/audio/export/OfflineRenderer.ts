@@ -168,11 +168,17 @@ export class OfflineRenderer {
 
     const synth =
       instrument?.kind === 'sampler' && instrument.sampleBufferId
-        ? new SamplerInstrument({
+          ? new SamplerInstrument({
             context,
             output: trackGain,
             sampleBuffer: trackBuffers.get(instrument.sampleBufferId),
             rootPitch: instrument.rootPitch,
+            attackSeconds: instrument.attackSeconds,
+            decaySeconds: instrument.decaySeconds,
+            sustainLevel: instrument.sustainLevel,
+            releaseSeconds: instrument.releaseSeconds,
+            trimStartSeconds: instrument.trimStartSeconds,
+            trimEndSeconds: instrument.trimEndSeconds,
           })
         : new SimpleSynth({
             context,

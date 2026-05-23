@@ -25,6 +25,7 @@ type TrackInspectorProps = {
   onTrackNameChange?: (name: string) => void
   onInstrumentChange?: (patch: Partial<TrackInstrumentSettings>) => void
   onImportSample?: () => void
+  onPreviewSample?: () => void
   onEqLowChange?: (value: number) => void
   onEqMidChange?: (value: number) => void
   onEqHighChange?: (value: number) => void
@@ -53,6 +54,7 @@ const TrackInspector = ({
   onTrackNameChange,
   onInstrumentChange,
   onImportSample,
+  onPreviewSample,
   onEqLowChange,
   onEqMidChange,
   onEqHighChange,
@@ -87,6 +89,13 @@ const TrackInspector = ({
 
   const cancelName = () => {
     setDraftName(track.name)
+  }
+
+  const updateNumberSetting = (key: keyof TrackInstrumentSettings, value: string) => {
+    const nextValue = parseFloat(value)
+    if (Number.isFinite(nextValue)) {
+      onInstrumentChange?.({ [key]: nextValue })
+    }
   }
 
   const toggleDevice = (deviceId: string) => {
@@ -192,15 +201,46 @@ const TrackInspector = ({
                 }
               />
             </label>
+            <div className="sampler-waveform" aria-label="Sample waveform preview">
+              {instrument.sampleWaveformData && instrument.sampleWaveformData.length > 0 ? (
+                <svg viewBox="0 0 160 44" preserveAspectRatio="none" aria-hidden="true">
+                  <polyline
+                    points={instrument.sampleWaveformData
+                      .map((value, index) => {
+                        const x =
+                          instrument.sampleWaveformData && instrument.sampleWaveformData.length > 1
+                            ? (index / (instrument.sampleWaveformData.length - 1)) * 160
+                            : 0
+                        const y = 22 - Math.max(-1, Math.min(1, value)) * 18
+                        return `${x.toFixed(2)},${y.toFixed(2)}`
+                      })
+                      .join(' ')}
+                  />
+                  <line x1="0" y1="22" x2="160" y2="22" />
+                </svg>
+              ) : (
+                <span>No waveform</span>
+              )}
+            </div>
             <div className="instrument-control instrument-control--sample">
               <span className="instrument-control__label">Sample</span>
-              <button
-                className="track-btn instrument-control__button"
-                type="button"
-                onClick={onImportSample}
-              >
-                Import Sample
-              </button>
+              <div className="instrument-control__button-group">
+                <button
+                  className="track-btn instrument-control__button"
+                  type="button"
+                  onClick={onImportSample}
+                >
+                  Import Sample
+                </button>
+                <button
+                  className="track-btn instrument-control__button"
+                  type="button"
+                  onClick={onPreviewSample}
+                  disabled={!instrument.sampleBufferId || instrument.sampleMissing}
+                >
+                  Preview
+                </button>
+              </div>
               <span className="instrument-control__value instrument-control__sample-status">
                 {instrument.sampleMissing
                   ? 'Missing'
@@ -209,6 +249,102 @@ const TrackInspector = ({
                     : 'No sample'}
               </span>
             </div>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Attack</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0.001"
+                max="2"
+                step="0.001"
+                value={instrument.attackSeconds ?? 0.005}
+                aria-label="Sampler attack"
+                onChange={(event) => updateNumberSetting('attackSeconds', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {(instrument.attackSeconds ?? 0.005).toFixed(3)}s
+              </span>
+            </label>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Decay</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0"
+                max="2"
+                step="0.001"
+                value={instrument.decaySeconds ?? 0.03}
+                aria-label="Sampler decay"
+                onChange={(event) => updateNumberSetting('decaySeconds', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {(instrument.decaySeconds ?? 0.03).toFixed(3)}s
+              </span>
+            </label>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Sustain</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0"
+                max="1"
+                step="0.01"
+                value={instrument.sustainLevel ?? 1}
+                aria-label="Sampler sustain"
+                onChange={(event) => updateNumberSetting('sustainLevel', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {Math.round((instrument.sustainLevel ?? 1) * 100)}%
+              </span>
+            </label>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Release</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0.001"
+                max="4"
+                step="0.001"
+                value={instrument.releaseSeconds ?? 0.03}
+                aria-label="Sampler release"
+                onChange={(event) => updateNumberSetting('releaseSeconds', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {(instrument.releaseSeconds ?? 0.03).toFixed(3)}s
+              </span>
+            </label>
+            <label className="instrument-control">
+              <span className="instrument-control__label">Start</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0"
+                max={Math.max(0.001, instrument.sampleDuration ?? 10)}
+                step="0.001"
+                value={instrument.trimStartSeconds ?? 0}
+                aria-label="Sample start offset"
+                onChange={(event) => updateNumberSetting('trimStartSeconds', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {(instrument.trimStartSeconds ?? 0).toFixed(3)}s
+              </span>
+            </label>
+            <label className="instrument-control">
+              <span className="instrument-control__label">End</span>
+              <input
+                className="instrument-control__range"
+                type="range"
+                min="0"
+                max={Math.max(0.001, instrument.sampleDuration ?? 10)}
+                step="0.001"
+                value={instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0}
+                aria-label="Sample end offset"
+                onChange={(event) => updateNumberSetting('trimEndSeconds', event.target.value)}
+              />
+              <span className="instrument-control__value">
+                {(instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0).toFixed(3)}s
+              </span>
+            </label>
           </>
         )}
       </section>

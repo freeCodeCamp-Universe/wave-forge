@@ -126,6 +126,38 @@ describe('Timeline track controls', () => {
     expect(screen.getByRole('button', { name: 'Solo Track 2' })).toBeInTheDocument()
   })
 
+  it('assigns a dropped audio sample to a MIDI track', () => {
+    const onSampleDrop = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[1] = {
+      ...timeline.tracks[1],
+      type: 'midi',
+    }
+    const sample = new File(['sample'], 'Kick.wav', { type: 'audio/wav' })
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onSampleDrop={onSampleDrop}
+      />
+    )
+
+    const row = screen
+      .getByRole('button', { name: 'Rename track: Track 2' })
+      .closest('.timeline-track-controls__row')
+
+    expect(row).not.toBeNull()
+    fireEvent.drop(row!, {
+      dataTransfer: {
+        files: [sample],
+      },
+    })
+
+    expect(onSampleDrop).toHaveBeenCalledWith('track-2', sample)
+  })
+
   it('exposes a command for creating a MIDI clip', () => {
     const onCreateMidiClip = vi.fn()
 

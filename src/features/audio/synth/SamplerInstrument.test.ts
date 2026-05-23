@@ -75,13 +75,51 @@ describe('SamplerInstrument', () => {
 
     expect(source.buffer).toBe(sampleBuffer)
     expect(source.playbackRate.setValueAtTime).toHaveBeenCalledWith(2, 2)
-    expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(normalizeVelocity(64), 2)
+    expect(gain.gain.setValueAtTime).toHaveBeenCalledWith(0, 2)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(normalizeVelocity(64), 2.005)
     expect(source.connect).toHaveBeenCalledWith(gain)
     expect(gain.connect).toHaveBeenCalledWith(output)
-    expect(source.start).toHaveBeenCalledWith(2)
+    expect(source.start).toHaveBeenCalledWith(2, 0, 1)
     expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(2.25)
     expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.3)
     expect(source.stop).toHaveBeenCalledWith(2.3)
+  })
+
+  it('applies ADSR settings to sample playback', () => {
+    const context = new FakeAudioContext()
+    const sampler = new SamplerInstrument({
+      context: context as unknown as AudioContext,
+      sampleBuffer: { duration: 1 } as AudioBuffer,
+      attackSeconds: 0.1,
+      decaySeconds: 0.2,
+      sustainLevel: 0.4,
+      releaseSeconds: 0.3,
+    })
+
+    sampler.triggerNote(60, 1, 0.5, 100)
+
+    const gain = context.gains[0].gain
+    const peakGain = normalizeVelocity(100)
+
+    expect(gain.setValueAtTime).toHaveBeenCalledWith(0, 1)
+    expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(peakGain, 1.1)
+    expect(gain.linearRampToValueAtTime).toHaveBeenCalledWith(peakGain * 0.4, 1.3)
+    expect(gain.cancelScheduledValues).toHaveBeenCalledWith(1.5)
+    expect(context.sources[0].stop).toHaveBeenCalledWith(1.8)
+  })
+
+  it('uses trim offsets for the playback region', () => {
+    const context = new FakeAudioContext()
+    const sampler = new SamplerInstrument({
+      context: context as unknown as AudioContext,
+      sampleBuffer: { duration: 4 } as AudioBuffer,
+      trimStartSeconds: 0.5,
+      trimEndSeconds: 2.25,
+    })
+
+    sampler.noteOn(60, 3, 100)
+
+    expect(context.sources[0].start).toHaveBeenCalledWith(3, 0.5, 1.75)
   })
 
   it('does not create voices until a sample is loaded', () => {

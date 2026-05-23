@@ -266,7 +266,7 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(
       rawContext.createBufferSource.mock.results[0].value.playbackRate.setValueAtTime
     ).toHaveBeenCalledWith(2, 42)
-    expect(rawContext.createBufferSource.mock.results[0].value.start).toHaveBeenCalledWith(42)
+    expect(rawContext.createBufferSource.mock.results[0].value.start).toHaveBeenCalledWith(42, 0, 1)
     expect(rawContext.createBufferSource.mock.results[0].value.stop).toHaveBeenCalledWith(42.53)
     expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.5)
 

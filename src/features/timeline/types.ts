@@ -52,7 +52,15 @@ export interface TrackInstrumentSettings {
   sampleAssetId?: string
   sampleName?: string
   sampleMissing?: boolean
+  sampleWaveformData?: number[]
+  sampleDuration?: number
   rootPitch?: number
+  attackSeconds?: number
+  decaySeconds?: number
+  sustainLevel?: number
+  releaseSeconds?: number
+  trimStartSeconds?: number
+  trimEndSeconds?: number
 }
 
 export interface Clip {

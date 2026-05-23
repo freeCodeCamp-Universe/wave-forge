@@ -2148,14 +2148,59 @@ function App() {
     input.click()
   }, [importAudioFile])
 
-  const handleImportSampleForTrack = useCallback(
-    (trackId: string) => {
+  const assignSampleFileToTrack = useCallback(
+    async (trackId: string, file: File) => {
       const track = timeline.tracks.find((item) => item.id === trackId)
       if (!track || track.type !== 'midi') {
         setPlaybackMessage('Select a MIDI track before importing a sampler instrument sample.')
         return
       }
 
+      try {
+        const { duration, waveformData } = await decodeAudioPreviewData(file)
+        if (!Number.isFinite(duration) || duration <= 0) {
+          throw new Error('Imported sample has no playable duration.')
+        }
+
+        const sampleAssetId = crypto.randomUUID()
+        const sampleBufferId = URL.createObjectURL(file)
+
+        recordUndoSnapshot()
+        markProjectDirty()
+        setTimeline((current) => ({
+          ...current,
+          tracks: current.tracks.map((item) =>
+            item.id === trackId
+              ? {
+                  ...item,
+                  instrument: {
+                    ...createDefaultInstrumentSettings(),
+                    ...(item.instrument ?? {}),
+                    kind: 'sampler',
+                    sampleAssetId,
+                    sampleBufferId,
+                    sampleName: file.name.trim() || 'Imported Sample',
+                    sampleMissing: false,
+                    sampleWaveformData: waveformData,
+                    sampleDuration: duration,
+                    trimStartSeconds: 0,
+                    trimEndSeconds: duration,
+                  },
+                }
+              : item
+          ),
+        }))
+        setPlaybackMessage(null)
+      } catch (error) {
+        console.error('[App] sample import failed', error)
+        setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
+      }
+    },
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+  )
+
+  const handleImportSampleForTrack = useCallback(
+    (trackId: string) => {
       const input = document.createElement('input')
       input.type = 'file'
       input.accept = AUDIO_IMPORT_ACCEPT
@@ -2163,45 +2208,36 @@ function App() {
         const file = input.files?.[0]
         if (!file) return
 
-        try {
-          const { duration } = await decodeAudioPreviewData(file)
-          if (!Number.isFinite(duration) || duration <= 0) {
-            throw new Error('Imported sample has no playable duration.')
-          }
-
-          const sampleAssetId = crypto.randomUUID()
-          const sampleBufferId = URL.createObjectURL(file)
-
-          recordUndoSnapshot()
-          markProjectDirty()
-          setTimeline((current) => ({
-            ...current,
-            tracks: current.tracks.map((item) =>
-              item.id === trackId
-                ? {
-                    ...item,
-                    instrument: {
-                      ...createDefaultInstrumentSettings(),
-                      ...(item.instrument ?? {}),
-                      kind: 'sampler',
-                      sampleAssetId,
-                      sampleBufferId,
-                      sampleName: file.name.trim() || 'Imported Sample',
-                      sampleMissing: false,
-                    },
-                  }
-                : item
-            ),
-          }))
-          setPlaybackMessage(null)
-        } catch (error) {
-          console.error('[App] sample import failed', error)
-          setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
-        }
+        await assignSampleFileToTrack(trackId, file)
       }
       input.click()
     },
-    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+    [assignSampleFileToTrack]
+  )
+
+  const handlePreviewSampleForTrack = useCallback(
+    (trackId: string) => {
+      const instrument = timeline.tracks.find((track) => track.id === trackId)?.instrument
+      if (instrument?.kind !== 'sampler' || !instrument.sampleBufferId || instrument.sampleMissing) {
+        return
+      }
+
+      const preview = new Audio(instrument.sampleBufferId)
+      preview.currentTime = instrument.trimStartSeconds ?? 0
+      const endTime = instrument.trimEndSeconds
+      if (endTime !== undefined && endTime > preview.currentTime) {
+        const stopTimer = window.setInterval(() => {
+          if (preview.currentTime >= endTime || preview.paused) {
+            preview.pause()
+            window.clearInterval(stopTimer)
+          }
+        }, 25)
+      }
+      void preview.play().catch((error) => {
+        console.error('[App] sample preview failed', error)
+      })
+    },
+    [timeline.tracks]
   )
 
   const getSelectedClipboardEntries = useCallback((): ClipboardClipEntry[] => {
@@ -2969,6 +3005,7 @@ function App() {
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
               onImportSample={() => handleImportSampleForTrack(track.id)}
+              onPreviewSample={() => handlePreviewSampleForTrack(track.id)}
               onEqLowChange={(value) => handleEqLowChange(track.id, value)}
               onEqMidChange={(value) => handleEqMidChange(track.id, value)}
               onEqHighChange={(value) => handleEqHighChange(track.id, value)}
@@ -3517,6 +3554,7 @@ function App() {
                 onAutomationEditStart={handleAutomationEditStart}
                 onAutomationEditEnd={handleAutomationEditEnd}
                 onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
+                onSampleDrop={assignSampleFileToTrack}
               />
             ) : activeTab === 'piano' ? (
               <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>

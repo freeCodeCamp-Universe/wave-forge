@@ -37,6 +37,7 @@ describe('TrackInspector', () => {
 
   it('imports samples for sampler instruments', () => {
     const onImportSample = vi.fn()
+    const onPreviewSample = vi.fn()
     const onInstrumentChange = vi.fn()
 
     render(
@@ -49,19 +50,60 @@ describe('TrackInspector', () => {
             volume: 0.7,
             rootPitch: 60,
             sampleName: 'Snare.wav',
+            sampleBufferId: 'blob:sample-1',
+            sampleWaveformData: [0, 0.7, -0.4, 0.2],
           },
         }}
         onImportSample={onImportSample}
+        onPreviewSample={onPreviewSample}
         onInstrumentChange={onInstrumentChange}
       />
     )
 
     fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '64' } })
     fireEvent.click(screen.getByRole('button', { name: 'Import Sample' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 
     expect(screen.getByText('Snare.wav')).toBeInTheDocument()
+    expect(screen.getByLabelText('Sample waveform preview')).toBeInTheDocument()
     expect(onInstrumentChange).toHaveBeenCalledWith({ rootPitch: 64 })
     expect(onImportSample).toHaveBeenCalledTimes(1)
+    expect(onPreviewSample).toHaveBeenCalledTimes(1)
+  })
+
+  it('edits sampler envelope and trim settings', () => {
+    const onInstrumentChange = vi.fn()
+
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          instrument: {
+            kind: 'sampler',
+            waveform: 'triangle',
+            volume: 0.7,
+            rootPitch: 60,
+            sampleDuration: 4,
+            trimEndSeconds: 4,
+          },
+        }}
+        onInstrumentChange={onInstrumentChange}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('Sampler attack'), { target: { value: '0.12' } })
+    fireEvent.change(screen.getByLabelText('Sampler decay'), { target: { value: '0.2' } })
+    fireEvent.change(screen.getByLabelText('Sampler sustain'), { target: { value: '0.55' } })
+    fireEvent.change(screen.getByLabelText('Sampler release'), { target: { value: '0.6' } })
+    fireEvent.change(screen.getByLabelText('Sample start offset'), { target: { value: '0.25' } })
+    fireEvent.change(screen.getByLabelText('Sample end offset'), { target: { value: '2.5' } })
+
+    expect(onInstrumentChange).toHaveBeenCalledWith({ attackSeconds: 0.12 })
+    expect(onInstrumentChange).toHaveBeenCalledWith({ decaySeconds: 0.2 })
+    expect(onInstrumentChange).toHaveBeenCalledWith({ sustainLevel: 0.55 })
+    expect(onInstrumentChange).toHaveBeenCalledWith({ releaseSeconds: 0.6 })
+    expect(onInstrumentChange).toHaveBeenCalledWith({ trimStartSeconds: 0.25 })
+    expect(onInstrumentChange).toHaveBeenCalledWith({ trimEndSeconds: 2.5 })
   })
 
   it('edits EQ and insert devices from the device chain', () => {

@@ -5,7 +5,12 @@ export interface SamplerInstrumentOptions {
   output?: AudioNode
   sampleBuffer?: AudioBuffer
   rootPitch?: number
+  attackSeconds?: number
+  decaySeconds?: number
+  sustainLevel?: number
   releaseSeconds?: number
+  trimStartSeconds?: number
+  trimEndSeconds?: number
 }
 
 interface ActiveSampleVoice {
@@ -15,7 +20,13 @@ interface ActiveSampleVoice {
 }
 
 const DEFAULT_ROOT_PITCH = 60
+const DEFAULT_ATTACK_SECONDS = 0.005
+const DEFAULT_DECAY_SECONDS = 0.03
+const DEFAULT_SUSTAIN_LEVEL = 1
 const DEFAULT_RELEASE_SECONDS = 0.03
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value))
 
 export const getSamplerPlaybackRate = (pitch: number, rootPitch = DEFAULT_ROOT_PITCH): number =>
   2 ** ((pitch - rootPitch) / 12)
@@ -24,7 +35,12 @@ export class SamplerInstrument {
   private readonly context: BaseAudioContext
   private readonly output: AudioNode
   private readonly rootPitch: number
+  private readonly attackSeconds: number
+  private readonly decaySeconds: number
+  private readonly sustainLevel: number
   private readonly releaseSeconds: number
+  private readonly trimStartSeconds: number
+  private readonly trimEndSeconds?: number
   private sampleBuffer: AudioBuffer | null
   private readonly voices = new Map<number, ActiveSampleVoice[]>()
   private disposed = false
@@ -34,7 +50,13 @@ export class SamplerInstrument {
     this.output = options.output ?? this.context.destination
     this.sampleBuffer = options.sampleBuffer ?? null
     this.rootPitch = options.rootPitch ?? DEFAULT_ROOT_PITCH
+    this.attackSeconds = Math.max(0.001, options.attackSeconds ?? DEFAULT_ATTACK_SECONDS)
+    this.decaySeconds = Math.max(0, options.decaySeconds ?? DEFAULT_DECAY_SECONDS)
+    this.sustainLevel = clamp(options.sustainLevel ?? DEFAULT_SUSTAIN_LEVEL, 0, 1)
     this.releaseSeconds = Math.max(0.001, options.releaseSeconds ?? DEFAULT_RELEASE_SECONDS)
+    this.trimStartSeconds = Math.max(0, options.trimStartSeconds ?? 0)
+    this.trimEndSeconds =
+      options.trimEndSeconds !== undefined ? Math.max(0, options.trimEndSeconds) : undefined
   }
 
   loadSample(sampleBuffer: AudioBuffer): void {
@@ -49,14 +71,25 @@ export class SamplerInstrument {
     const startTime = Math.max(this.context.currentTime, time)
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
+    const trimStart = Math.min(this.trimStartSeconds, Math.max(0, this.sampleBuffer.duration - 0.001))
+    const trimEnd =
+      this.trimEndSeconds !== undefined
+        ? clamp(this.trimEndSeconds, trimStart + 0.001, this.sampleBuffer.duration)
+        : this.sampleBuffer.duration
+    const regionDuration = Math.max(0.001, trimEnd - trimStart)
+    const peakGain = normalizeVelocity(velocity)
+    const attackEndTime = startTime + this.attackSeconds
+    const decayEndTime = attackEndTime + this.decaySeconds
 
     source.buffer = this.sampleBuffer
     source.playbackRate.setValueAtTime(getSamplerPlaybackRate(pitch, this.rootPitch), startTime)
-    gain.gain.setValueAtTime(normalizeVelocity(velocity), startTime)
+    gain.gain.setValueAtTime(0, startTime)
+    gain.gain.linearRampToValueAtTime(peakGain, attackEndTime)
+    gain.gain.linearRampToValueAtTime(peakGain * this.sustainLevel, decayEndTime)
 
     source.connect(gain)
     gain.connect(this.output)
-    source.start(startTime)
+    source.start(startTime, trimStart, regionDuration)
 
     const voice: ActiveSampleVoice = {
       source,

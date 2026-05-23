@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, type RefObject } from 'react'
+import { useEffect, useRef, useState, useCallback, type DragEvent, type RefObject } from 'react'
 import {
   TimelineCanvas,
   TRACK_HEIGHT,
@@ -60,6 +60,7 @@ interface TimelineProps {
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
+  onSampleDrop?: (trackId: string, file: File) => void
 }
 
 export const Timeline = ({
@@ -93,6 +94,7 @@ export const Timeline = ({
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
+  onSampleDrop,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
     getDefaultViewport(getMeasureBeatLength(timeline.timeSignature), timeline.timeSignature)
@@ -310,6 +312,23 @@ export const Timeline = ({
     [onSeek]
   )
 
+  const handleTrackSampleDrop = useCallback(
+    (trackId: string, event: DragEvent<HTMLDivElement>) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (track?.type !== 'midi') return
+
+      const file = Array.from(event.dataTransfer.files).find((item) =>
+        item.type.startsWith('audio/')
+      )
+      if (!file) return
+
+      event.preventDefault()
+      event.stopPropagation()
+      onSampleDrop?.(trackId, file)
+    },
+    [onSampleDrop, timeline.tracks]
+  )
+
   return (
     <div className="timeline">
       <div className="timeline__toolbar">
@@ -357,6 +376,16 @@ export const Timeline = ({
                   onClick={() => handleTrackSelect(track.id)}
                   role="button"
                   tabIndex={0}
+                  onDragOver={(event) => {
+                    if (
+                      track.type === 'midi' &&
+                      Array.from(event.dataTransfer.items).some((item) => item.type.startsWith('audio/'))
+                    ) {
+                      event.preventDefault()
+                      event.dataTransfer.dropEffect = 'copy'
+                    }
+                  }}
+                  onDrop={(event) => handleTrackSampleDrop(track.id, event)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()

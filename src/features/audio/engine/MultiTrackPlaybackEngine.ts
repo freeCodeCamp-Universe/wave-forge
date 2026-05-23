@@ -633,6 +633,12 @@ export class MultiTrackPlaybackEngine {
         output,
         sampleBuffer,
         rootPitch: chain.track.instrument.rootPitch,
+        attackSeconds: chain.track.instrument.attackSeconds,
+        decaySeconds: chain.track.instrument.decaySeconds,
+        sustainLevel: chain.track.instrument.sustainLevel,
+        releaseSeconds: chain.track.instrument.releaseSeconds,
+        trimStartSeconds: chain.track.instrument.trimStartSeconds,
+        trimEndSeconds: chain.track.instrument.trimEndSeconds,
       })
       this.midiSynths.set(trackId, sampler)
       return sampler
