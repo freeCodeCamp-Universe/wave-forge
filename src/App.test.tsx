@@ -362,8 +362,6 @@ describe('App undo and redo history', () => {
   })
 
   const createMidiClipWithNote = async () => {
-    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
     await waitFor(() => expect(document.querySelector('.piano-roll__grid')).toBeInTheDocument())
@@ -902,6 +900,7 @@ describe('App track menu actions', () => {
       'audio',
       'audio',
       'audio',
+      'midi',
       'audio',
       'midi',
     ])
@@ -909,8 +908,9 @@ describe('App track menu actions', () => {
       'Track 1',
       'Track 2',
       'Track 3',
-      'Track 4',
       'MIDI Track 1',
+      'Track 4',
+      'MIDI Track 2',
     ])
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
@@ -1026,7 +1026,9 @@ describe('App track menu actions', () => {
 
     await saveProject()
     const saved = getLastSavedProject()
-    const midiTrack = saved.timeline.tracks.find((track) => track.type === 'midi')
+    const midiTrack = saved.timeline.tracks.find(
+      (track) => track.type === 'midi' && track.clips.length > 0
+    )
 
     expect(midiTrack?.clips).toHaveLength(1)
     expect(midiTrack?.clips[0].type).toBe('midi')
@@ -1041,7 +1043,9 @@ describe('App track menu actions', () => {
     await addNoteToSelectedMidiClip()
     await saveProject()
     const beforeDuplicate = getLastSavedProject()
-    const sourceTrack = beforeDuplicate.timeline.tracks.find((track) => track.type === 'midi')!
+    const sourceTrack = beforeDuplicate.timeline.tracks.find(
+      (track) => track.type === 'midi' && track.clips.length > 0
+    )!
     const sourceClip = sourceTrack.clips[0]
 
     openTrackMenu()
@@ -1049,7 +1053,7 @@ describe('App track menu actions', () => {
     await saveProject()
     const afterDuplicate = getLastSavedProject()
     const midiTracks = afterDuplicate.timeline.tracks.filter((track) => track.type === 'midi')
-    const duplicate = midiTracks.find((track) => track.id !== sourceTrack.id)!
+    const duplicate = midiTracks.find((track) => track.name === `${sourceTrack.name} Copy`)!
 
     expect(duplicate.name).toBe(`${sourceTrack.name} Copy`)
     expect(duplicate.id).not.toBe(sourceTrack.id)
@@ -1082,8 +1086,8 @@ describe('App track menu actions', () => {
     await saveProject()
     const saved = getLastSavedProject()
 
-    expect(saved.timeline.tracks).toHaveLength(4)
-    expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(1)
+    expect(saved.timeline.tracks).toHaveLength(5)
+    expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(2)
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
 
@@ -1094,7 +1098,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
 
-    expect(screen.getByText('Tracks: 2')).toBeInTheDocument()
+    expect(screen.getByText('Tracks: 3')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
 
