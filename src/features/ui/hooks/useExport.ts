@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import type { RenderProgress } from '../../audio/export/types'
-import type { OfflineRenderer } from '../../audio/export/OfflineRenderer'
+import { RenderWorkerClient } from '../../audio/export/RenderWorkerClient'
 import type { MixerState } from '../../mixer/types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState } from '../../timeline/types'
@@ -16,6 +16,7 @@ interface UseExportReturn {
   error: string | null
   clearError: () => void
   resetExport: () => void
+  cancelExport: () => void
   exportWAV: (
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
@@ -45,7 +46,7 @@ const computeDuration = (timeline: TimelineState): number => {
 }
 
 export const useExport = (): UseExportReturn => {
-  const rendererRef = useRef<OfflineRenderer | null>(null)
+  const rendererRef = useRef<RenderWorkerClient | null>(null)
   const [status, setStatus] = useState<ExportStatus>('idle')
   const [phase, setPhase] = useState<ExportPhase>(null)
   const [progress, setProgress] = useState(0)
@@ -73,20 +74,23 @@ export const useExport = (): UseExportReturn => {
 
       try {
         if (!rendererRef.current) {
-          const { OfflineRenderer } = await import('../../audio/export/OfflineRenderer')
-          rendererRef.current = new OfflineRenderer()
+          rendererRef.current = new RenderWorkerClient()
         }
         const renderer = rendererRef.current
-        renderer.setProgressCallback((p: RenderProgress) => {
-          setPhase(p.phase)
-          setProgress(p.progress)
-        })
 
-        const result = await renderer.render(timeline, audioBlobs, {
-          sampleRate: 44100,
-          startTime: 0,
-          duration,
-        })
+        const result = await renderer.render(
+          timeline,
+          audioBlobs,
+          {
+            sampleRate: 44100,
+            startTime: 0,
+            duration,
+          },
+          (p: RenderProgress) => {
+            setPhase(p.phase)
+            setProgress(p.progress)
+          }
+        )
 
         const url = URL.createObjectURL(result.blob)
         const anchor = document.createElement('a')
@@ -101,6 +105,12 @@ export const useExport = (): UseExportReturn => {
         return true
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Export failed'
+        if (msg === 'Render cancelled') {
+          setStatus('idle')
+          setPhase(null)
+          setProgress(0)
+          return false
+        }
         setError(msg)
         setStatus('error')
         setPhase(null)
@@ -140,23 +150,26 @@ export const useExport = (): UseExportReturn => {
 
       try {
         if (!rendererRef.current) {
-          const { OfflineRenderer } = await import('../../audio/export/OfflineRenderer')
-          rendererRef.current = new OfflineRenderer()
+          rendererRef.current = new RenderWorkerClient()
         }
         const renderer = rendererRef.current
 
         for (let index = 0; index < jobs.length; index++) {
           const job = jobs[index]
-          renderer.setProgressCallback((p: RenderProgress) => {
-            setPhase(p.phase)
-            setProgress((index + p.progress) / jobs.length)
-          })
 
-          const result = await renderer.render(job.timeline, audioBlobs, {
-            sampleRate: 44100,
-            startTime: 0,
-            duration,
-          })
+          const result = await renderer.render(
+            job.timeline,
+            audioBlobs,
+            {
+              sampleRate: 44100,
+              startTime: 0,
+              duration,
+            },
+            (p: RenderProgress) => {
+              setPhase(p.phase)
+              setProgress((index + p.progress) / jobs.length)
+            }
+          )
 
           const url = URL.createObjectURL(result.blob)
           const anchor = document.createElement('a')
@@ -172,6 +185,12 @@ export const useExport = (): UseExportReturn => {
         return true
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Stem export failed'
+        if (msg === 'Render cancelled') {
+          setStatus('idle')
+          setPhase(null)
+          setProgress(0)
+          return false
+        }
         setError(msg)
         setStatus('error')
         setPhase(null)
@@ -191,6 +210,14 @@ export const useExport = (): UseExportReturn => {
       setStatus('idle')
     },
     resetExport: () => {
+      rendererRef.current?.cancel()
+      setError(null)
+      setStatus('idle')
+      setPhase(null)
+      setProgress(0)
+    },
+    cancelExport: () => {
+      rendererRef.current?.cancel()
       setError(null)
       setStatus('idle')
       setPhase(null)

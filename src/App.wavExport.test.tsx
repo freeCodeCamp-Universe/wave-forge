@@ -13,6 +13,7 @@ const exportMocks = vi.hoisted(() => ({
   exportStems: vi.fn(),
   clearError: vi.fn(),
   resetExport: vi.fn(),
+  cancelExport: vi.fn(),
 }))
 
 vi.mock('./features/ui/hooks/useExport', () => ({
@@ -23,6 +24,7 @@ vi.mock('./features/ui/hooks/useExport', () => ({
     error: null,
     clearError: exportMocks.clearError,
     resetExport: exportMocks.resetExport,
+    cancelExport: exportMocks.cancelExport,
     exportWAV: exportMocks.exportWAV,
     exportStems: exportMocks.exportStems,
   }),
@@ -94,6 +96,7 @@ describe('App WAV export with MIDI rendering support', () => {
     exportMocks.exportStems.mockResolvedValue(true)
     exportMocks.clearError.mockReset()
     exportMocks.resetExport.mockReset()
+    exportMocks.cancelExport.mockReset()
   })
 
   const clickExportWav = () => {

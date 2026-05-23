@@ -59,6 +59,7 @@ import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
+import { RenderWorkerClient } from './features/audio/export/RenderWorkerClient'
 import {
   createCountInSchedule,
   LightweightMetronome,
@@ -1268,6 +1269,7 @@ function App() {
     error: exportError,
     clearError: clearExportError,
     resetExport,
+    cancelExport,
     exportWAV,
     exportStems,
   } = useExport()
@@ -1544,18 +1546,21 @@ function App() {
 
       const renderTimeline = createTrackRenderTimeline(timeline, trackId)
       const audioBlobs = await collectTimelineAudioBlobs(renderTimeline)
-      const { OfflineRenderer } = await import('./features/audio/export/OfflineRenderer')
-      const renderer = new OfflineRenderer()
+      const renderer = new RenderWorkerClient()
       const duration = getTrackRenderDurationSeconds(timeline, track)
-      const result = await renderer.render(renderTimeline, audioBlobs, {
-        sampleRate: 44100,
-        startTime: 0,
-        duration,
-      })
-      const audioBufferId = URL.createObjectURL(result.blob)
-      const waveformData = await extractWaveformData(result.blob).catch(() => [])
+      try {
+        const result = await renderer.render(renderTimeline, audioBlobs, {
+          sampleRate: 44100,
+          startTime: 0,
+          duration,
+        })
+        const audioBufferId = URL.createObjectURL(result.blob)
+        const waveformData = await extractWaveformData(result.blob).catch(() => [])
 
-      return { audioBufferId, waveformData }
+        return { audioBufferId, waveformData }
+      } finally {
+        renderer.dispose()
+      }
     },
     [collectTimelineAudioBlobs, timeline]
   )
@@ -3450,6 +3455,14 @@ function App() {
                 {exportPhase === 'complete' && 'Done'}
               </span>
               <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
+              <button
+                type="button"
+                className="status-bar__dismiss"
+                onClick={cancelExport}
+                aria-label="Cancel export"
+              >
+                x
+              </button>
             </div>
           )}
           <div className="workspace-tabs">
