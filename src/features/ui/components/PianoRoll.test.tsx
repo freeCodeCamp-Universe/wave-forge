@@ -11,12 +11,15 @@ import PianoRoll, {
   getPianoRollPlaybackBeat,
   getPianoRollPlayheadContentX,
   getPianoRollPlayheadX,
+  getVisiblePianoRollNotes,
   getVelocityPaintHits,
   humanizeMidiNoteVelocities,
   interpolateVelocityAtX,
+  isMidiNoteInPianoRollViewport,
   isPitchInScale,
   getMidiVelocityValue,
   normalizeRootNote,
+  PIANO_ROLL_BEAT_WIDTH,
   PIANO_ROLL_GUTTER_WIDTH,
   PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
   quantizeBeat,
@@ -135,9 +138,7 @@ describe('PianoRoll', () => {
 
   it('maps playback beats to grid x coordinates', () => {
     expect(getPianoRollPlayheadX(2)).toBe(PIANO_ROLL_GUTTER_WIDTH + 120)
-    expect(getPianoRollPlayheadX(0, 60, PIANO_ROLL_GUTTER_WIDTH, 600)).toBe(
-      PIANO_ROLL_GUTTER_WIDTH
-    )
+    expect(getPianoRollPlayheadX(0, 60, PIANO_ROLL_GUTTER_WIDTH, 600)).toBe(PIANO_ROLL_GUTTER_WIDTH)
     expect(getPianoRollPlayheadContentX(0, 600)).toBe(600 + PIANO_ROLL_GUTTER_WIDTH)
     expect(beatToPianoRollPixels(2)).toBe(120)
   })
@@ -159,6 +160,35 @@ describe('PianoRoll', () => {
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH - 20 })).toBe(0)
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH + 60 })).toBe(1)
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH, scrollLeft: 120 })).toBe(2)
+  })
+
+  it('filters note rendering to the visible Piano Roll viewport with overscan', () => {
+    const notes: MidiNote[] = [
+      { id: 'before', pitch: 60, startBeat: 0, durationBeats: 0.25, velocity: 80 },
+      { id: 'visible', pitch: 60, startBeat: 10, durationBeats: 1, velocity: 80 },
+      { id: 'after', pitch: 60, startBeat: 20, durationBeats: 1, velocity: 80 },
+      { id: 'hidden-pitch', pitch: 83, startBeat: 10, durationBeats: 1, velocity: 80 },
+    ]
+
+    expect(
+      getVisiblePianoRollNotes(notes, {
+        scrollLeft: PIANO_ROLL_GUTTER_WIDTH + 10 * PIANO_ROLL_BEAT_WIDTH,
+        scrollTop: 440,
+        width: 240,
+        height: 40,
+      }).map((note) => note.id)
+    ).toEqual(['visible'])
+    expect(
+      isMidiNoteInPianoRollViewport({
+        note: notes[2],
+        viewport: {
+          scrollLeft: PIANO_ROLL_GUTTER_WIDTH + 10 * PIANO_ROLL_BEAT_WIDTH,
+          scrollTop: 0,
+          width: 240,
+          height: 480,
+        },
+      })
+    ).toBe(false)
   })
 
   it('calculates horizontal auto-scroll for playback follow', () => {
@@ -726,10 +756,13 @@ describe('PianoRoll', () => {
     expect(container.scrollLeft).toBe(0)
   })
 
-  it('renders beat-zero playhead and notes after the pitch-label gutter while scrolled', () => {
+  it('renders the playhead and visible notes in content coordinates while scrolled', () => {
     render(
       <PianoRoll
-        selectedClip={editableMidiClip}
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ ...editableMidiClip.notes![0], startBeat: 10 }],
+        }}
         playheadSeconds={0}
         onUpdateMidiNotes={vi.fn()}
       />
@@ -745,8 +778,39 @@ describe('PianoRoll', () => {
       left: `${600 + PIANO_ROLL_GUTTER_WIDTH}px`,
     })
     expect(document.querySelector('.piano-roll__note')).toHaveStyle({
-      left: `${PIANO_ROLL_GUTTER_WIDTH}px`,
+      left: `${PIANO_ROLL_GUTTER_WIDTH + 10 * PIANO_ROLL_BEAT_WIDTH}px`,
     })
+  })
+
+  it('virtualizes note and velocity rendering for large scrolled MIDI clips', () => {
+    const manyNotes: MidiNote[] = Array.from({ length: 32 }, (_, index) => ({
+      id: `note-${index}`,
+      pitch: 60,
+      startBeat: index,
+      durationBeats: 0.5,
+      velocity: 100,
+    }))
+
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          duration: { bars: 8, beats: 0, sixteenths: 0 },
+          notes: manyNotes,
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const container = document.querySelector('.piano-roll__container') as HTMLDivElement
+    Object.defineProperty(container, 'scrollWidth', { configurable: true, value: 2200 })
+    Object.defineProperty(container, 'clientWidth', { configurable: true, value: 240 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 480 })
+    container.scrollLeft = PIANO_ROLL_GUTTER_WIDTH + 10 * PIANO_ROLL_BEAT_WIDTH
+    fireEvent.scroll(container)
+
+    expect(document.querySelectorAll('.piano-roll__note')).toHaveLength(7)
+    expect(document.querySelectorAll('.piano-roll__velocity-bar')).toHaveLength(7)
   })
 
   it('creates a note at beat 0 when clicking the first grid cell after the gutter', () => {
