@@ -3247,6 +3247,9 @@ function App() {
                 selectedClip={selectedClip}
                 timeSignature={timeline.timeSignature}
                 activeMidiNotes={activeMidiNotes}
+                playheadSeconds={currentTime}
+                bpm={bpm}
+                isPlaying={isPlaying}
                 onUpdateMidiNotes={handleUpdateMidiNotes}
                 onBeginMidiEdit={handleBeginMidiEdit}
               />

@@ -3,7 +3,10 @@ import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
   createSeededRandom,
+  getPianoRollFollowScrollLeft,
   getPianoRollGridLines,
+  getPianoRollPlaybackBeat,
+  getPianoRollPlayheadX,
   getVelocityPaintHits,
   humanizeMidiNoteVelocities,
   interpolateVelocityAtX,
@@ -95,6 +98,66 @@ describe('PianoRoll', () => {
     expect(snapBeat(1.2, 0.5)).toBe(1)
     expect(snapBeat(1.3, 0.5)).toBe(1.5)
     expect(quantizeBeat(-0.5, 0.25)).toBe(0)
+  })
+
+  it('calculates selected clip playback position from transport time', () => {
+    expect(
+      getPianoRollPlaybackBeat({
+        transportSeconds: 3,
+        bpm: 120,
+        clipStartBeat: 4,
+        clipDurationBeats: 8,
+      })
+    ).toBe(2)
+    expect(
+      getPianoRollPlaybackBeat({
+        transportSeconds: 1,
+        bpm: 120,
+        clipStartBeat: 4,
+        clipDurationBeats: 8,
+      })
+    ).toBe(0)
+    expect(
+      getPianoRollPlaybackBeat({
+        transportSeconds: 10,
+        bpm: 120,
+        clipStartBeat: 4,
+        clipDurationBeats: 8,
+      })
+    ).toBe(8)
+  })
+
+  it('maps playback beats to grid x coordinates', () => {
+    expect(getPianoRollPlayheadX(2)).toBe(PIANO_ROLL_GUTTER_WIDTH + 120)
+  })
+
+  it('calculates horizontal auto-scroll for playback follow', () => {
+    expect(
+      getPianoRollFollowScrollLeft({
+        playheadX: 900,
+        viewportWidth: 500,
+        scrollLeft: 0,
+        maxScrollLeft: 1400,
+      })
+    ).toBe(725)
+
+    expect(
+      getPianoRollFollowScrollLeft({
+        playheadX: 220,
+        viewportWidth: 500,
+        scrollLeft: 200,
+        maxScrollLeft: 1400,
+      })
+    ).toBe(76)
+
+    expect(
+      getPianoRollFollowScrollLeft({
+        playheadX: 320,
+        viewportWidth: 500,
+        scrollLeft: 20,
+        maxScrollLeft: 1400,
+      })
+    ).toBe(20)
   })
 
   it('defaults missing velocity to 100', () => {

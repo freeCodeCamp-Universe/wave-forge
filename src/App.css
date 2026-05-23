@@ -2941,6 +2941,39 @@ button.mixer-slot {
   pointer-events: none;
 }
 
+.piano-roll__playhead,
+.piano-roll__velocity-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--accent-green, #acd157);
+  box-shadow: 0 0 0 1px rgba(10, 10, 35, 0.86);
+  pointer-events: none;
+  z-index: 6;
+}
+
+.piano-roll__playhead::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: -5px;
+  width: 0;
+  height: 0;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-top: 8px solid var(--accent-green, #acd157);
+}
+
+.piano-roll__playhead--playing,
+.piano-roll__velocity-playhead--playing {
+  background: var(--accent-yellow, #f1be32);
+}
+
+.piano-roll__playhead--playing::before {
+  border-top-color: var(--accent-yellow, #f1be32);
+}
+
 .piano-roll__bar-label {
   position: absolute;
   top: 2px;

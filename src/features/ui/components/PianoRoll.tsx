@@ -4,6 +4,7 @@ import {
   durationTimePositionToBeats,
   getMeasureBeatLength,
   getTimeSignatureBeatUnit,
+  timePositionToBeats,
   type TimeSignature,
 } from '../../timeline/operations'
 
@@ -11,6 +12,9 @@ interface PianoRollProps {
   selectedClip: Clip | null
   timeSignature?: TimeSignature
   activeMidiNotes?: number[]
+  playheadSeconds?: number
+  bpm?: number
+  isPlaying?: boolean
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
 }
@@ -42,6 +46,7 @@ const MIN_MIDI_PITCH = 0
 const MAX_MIDI_PITCH = 127
 const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_GUTTER_WIDTH = 64
+export const PIANO_ROLL_BEAT_WIDTH = BEAT_WIDTH
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
@@ -73,6 +78,9 @@ const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 }
 
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value))
+
 export const snapBeat = (value: number, snapIncrement: number): number => {
   if (!Number.isFinite(value) || !Number.isFinite(snapIncrement) || snapIncrement <= 0) {
     return 0
@@ -83,6 +91,72 @@ export const snapBeat = (value: number, snapIncrement: number): number => {
 
 export const quantizeBeat = (value: number, snapIncrement: number): number =>
   Math.max(0, snapBeat(value, snapIncrement))
+
+export const getPianoRollPlaybackBeat = ({
+  transportSeconds,
+  bpm,
+  clipStartBeat,
+  clipDurationBeats,
+}: {
+  transportSeconds: number
+  bpm: number
+  clipStartBeat: number
+  clipDurationBeats: number
+}): number | null => {
+  if (
+    !Number.isFinite(transportSeconds) ||
+    !Number.isFinite(bpm) ||
+    bpm <= 0 ||
+    !Number.isFinite(clipStartBeat) ||
+    !Number.isFinite(clipDurationBeats) ||
+    clipDurationBeats <= 0
+  ) {
+    return null
+  }
+
+  const transportBeat = (Math.max(0, transportSeconds) * bpm) / 60
+  return clamp(transportBeat - clipStartBeat, 0, clipDurationBeats)
+}
+
+export const getPianoRollPlayheadX = (
+  playbackBeat: number,
+  beatWidth = BEAT_WIDTH,
+  gutterWidth = PIANO_ROLL_GUTTER_WIDTH
+): number => gutterWidth + Math.max(0, playbackBeat) * beatWidth
+
+export const getPianoRollFollowScrollLeft = ({
+  playheadX,
+  viewportWidth,
+  scrollLeft,
+  maxScrollLeft,
+  gutterWidth = PIANO_ROLL_GUTTER_WIDTH,
+}: {
+  playheadX: number
+  viewportWidth: number
+  scrollLeft: number
+  maxScrollLeft: number
+  gutterWidth?: number
+}): number => {
+  if (!Number.isFinite(playheadX) || !Number.isFinite(viewportWidth) || viewportWidth <= 0) {
+    return Math.max(0, scrollLeft)
+  }
+
+  const safeScrollLeft = Math.max(0, scrollLeft)
+  const safeMaxScrollLeft = Math.max(0, maxScrollLeft)
+  const visibleX = playheadX - safeScrollLeft
+  const leftThreshold = gutterWidth + viewportWidth * 0.16
+  const rightThreshold = viewportWidth * 0.78
+
+  if (visibleX > rightThreshold) {
+    return clamp(playheadX - viewportWidth * 0.35, 0, safeMaxScrollLeft)
+  }
+
+  if (visibleX < leftThreshold) {
+    return clamp(playheadX - leftThreshold, 0, safeMaxScrollLeft)
+  }
+
+  return safeScrollLeft
+}
 
 const roundBeatValue = (value: number): number => Math.round(value * 1_000_000) / 1_000_000
 const getFiniteBeatValue = (value: number, fallback = 0): number =>
@@ -202,9 +276,6 @@ interface NoteEditState {
 interface VelocityPaintState {
   points: VelocityPaintPoint[]
 }
-
-const clamp = (value: number, min: number, max: number): number =>
-  Math.max(min, Math.min(max, value))
 
 export const getMidiVelocityValue = (velocity?: number): number => {
   if (!Number.isFinite(velocity)) {
@@ -373,6 +444,9 @@ const PianoRoll = ({
   selectedClip,
   timeSignature = [4, 4],
   activeMidiNotes = [],
+  playheadSeconds,
+  bpm = 120,
+  isPlaying = false,
   onUpdateMidiNotes,
   onBeginMidiEdit,
 }: PianoRollProps) => {
@@ -403,6 +477,19 @@ const PianoRoll = ({
       ? durationTimePositionToBeats(selectedClip.duration, timeSignature)
       : 0
   const clipDurationBeats = Math.max(1, Math.min(TOTAL_BEATS, Math.ceil(rawClipDurationBeats)))
+  const clipStartBeat =
+    selectedClip?.type === 'midi' ? timePositionToBeats(selectedClip.startTime, timeSignature) : 0
+  const playbackBeat =
+    selectedClip?.type === 'midi' && playheadSeconds !== undefined
+      ? getPianoRollPlaybackBeat({
+          transportSeconds: playheadSeconds,
+          bpm,
+          clipStartBeat,
+          clipDurationBeats,
+        })
+      : null
+  const playheadX =
+    playbackBeat !== null ? getPianoRollPlayheadX(playbackBeat, BEAT_WIDTH) : null
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const selectedNote = notes.find((note) => note.id === selectedNoteId) ?? null
@@ -938,6 +1025,26 @@ const PianoRoll = ({
     }
   }, [hoveredVelocityNoteId, notes])
 
+  useEffect(() => {
+    if (!isPlaying || playheadX === null) return
+    if (editStateRef.current || velocityPaintStateRef.current) return
+
+    const container = containerRef.current
+    if (!container) return
+
+    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+    const nextScrollLeft = getPianoRollFollowScrollLeft({
+      playheadX,
+      viewportWidth: container.clientWidth,
+      scrollLeft: container.scrollLeft,
+      maxScrollLeft,
+    })
+
+    if (Math.abs(nextScrollLeft - container.scrollLeft) > 0.5) {
+      container.scrollLeft = nextScrollLeft
+    }
+  }, [isPlaying, playheadX])
+
   if (!selectedClip) {
     return (
       <div className="piano-roll">
@@ -1204,6 +1311,14 @@ const PianoRoll = ({
               )
             })}
 
+            {playheadX !== null && (
+              <div
+                className={`piano-roll__playhead${isPlaying ? ' piano-roll__playhead--playing' : ''}`}
+                style={{ left: playheadX }}
+                aria-hidden="true"
+              />
+            )}
+
             {notes.map((note) => {
               const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
               if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
@@ -1293,6 +1408,13 @@ const PianoRoll = ({
                 />
               )
             })}
+            {playheadX !== null && (
+              <div
+                className={`piano-roll__velocity-playhead${isPlaying ? ' piano-roll__velocity-playhead--playing' : ''}`}
+                style={{ left: playheadX }}
+                aria-hidden="true"
+              />
+            )}
             <div
               ref={velocityTooltipRef}
               className="piano-roll__velocity-tooltip"
