@@ -23,6 +23,7 @@ export interface AppHeaderProps {
   onOpenSavedProjects?: () => void
   onExportProjectFile?: () => void
   onExportWAV?: () => void
+  onExportStems?: () => void
   onProjectNameChange?: (name: string) => void
   onShowTimeline?: () => void
   onShowPianoRoll?: () => void
@@ -93,6 +94,7 @@ export function AppHeader({
   onOpenSavedProjects,
   onExportProjectFile,
   onExportWAV,
+  onExportStems,
   onProjectNameChange,
   onShowTimeline,
   onShowPianoRoll,
@@ -236,6 +238,11 @@ export function AppHeader({
                 <DropdownItem
                   label={isExporting ? 'Exporting…' : 'Export WAV'}
                   onClick={() => handleItem(onExportWAV)}
+                  disabled={isExporting}
+                />
+                <DropdownItem
+                  label={isExporting ? 'Exporting…' : 'Export Stems'}
+                  onClick={() => handleItem(onExportStems)}
                   disabled={isExporting}
                 />
               </div>

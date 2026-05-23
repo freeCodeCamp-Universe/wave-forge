@@ -10,6 +10,7 @@ import {
 
 const exportMocks = vi.hoisted(() => ({
   exportWAV: vi.fn(),
+  exportStems: vi.fn(),
   clearError: vi.fn(),
   resetExport: vi.fn(),
 }))
@@ -23,6 +24,7 @@ vi.mock('./features/ui/hooks/useExport', () => ({
     clearError: exportMocks.clearError,
     resetExport: exportMocks.resetExport,
     exportWAV: exportMocks.exportWAV,
+    exportStems: exportMocks.exportStems,
   }),
 }))
 
@@ -88,6 +90,8 @@ describe('App WAV export with MIDI rendering support', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     exportMocks.exportWAV.mockReset()
     exportMocks.exportWAV.mockResolvedValue(true)
+    exportMocks.exportStems.mockReset()
+    exportMocks.exportStems.mockResolvedValue(true)
     exportMocks.clearError.mockReset()
     exportMocks.resetExport.mockReset()
   })
@@ -95,6 +99,11 @@ describe('App WAV export with MIDI rendering support', () => {
   const clickExportWav = () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export WAV' }))
+  }
+
+  const clickExportStems = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export Stems' }))
   }
 
   it('exports audio-only timelines', async () => {
@@ -122,5 +131,15 @@ describe('App WAV export with MIDI rendering support', () => {
     clickExportWav()
 
     await waitFor(() => expect(exportMocks.exportWAV).toHaveBeenCalledTimes(1))
+  })
+
+  it('exports stems from the file menu', async () => {
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Use Mixed Timeline' }))
+
+    clickExportStems()
+
+    await waitFor(() => expect(exportMocks.exportStems).toHaveBeenCalledTimes(1))
+    expect(exportMocks.exportStems.mock.calls[0][2]).toBe('Untitled Project')
   })
 })

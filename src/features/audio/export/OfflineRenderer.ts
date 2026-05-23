@@ -1,5 +1,6 @@
 import type { TimelineState } from '../../timeline/types'
 import { createTimePosition } from '../../timeline/types'
+import { findAutomationLane, interpolateAutomationValue, sortAutomationPoints } from '../../timeline/automation'
 import { midiClipToScheduledNotes } from '../scheduler'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
@@ -103,6 +104,7 @@ export class OfflineRenderer {
     for (const track of activeTracks) {
       const trackGain = context.createGain()
       trackGain.gain.value = this.resolveTrackGain(track.volume)
+      this.applyVolumeAutomation(trackGain.gain, timeline, track, config)
       trackGain.connect(context.destination)
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
@@ -211,6 +213,31 @@ export class OfflineRenderer {
     }
 
     return Math.pow(10, volume / 20)
+  }
+
+  private applyVolumeAutomation(
+    audioParam: AudioParam,
+    timeline: TimelineState,
+    track: TimelineState['tracks'][number],
+    config: RenderConfig
+  ): void {
+    const lane = findAutomationLane(timeline, { type: 'track-volume', trackId: track.id })
+    const points = sortAutomationPoints(lane?.points ?? [])
+    if (points.length === 0) return
+
+    const baseGain = this.resolveTrackGain(track.volume)
+    const startBeat = (config.startTime * timeline.bpm) / 60
+    const endBeat = ((config.startTime + config.duration) * timeline.bpm) / 60
+    const startValue = baseGain * interpolateAutomationValue(points, startBeat, track.volume)
+
+    audioParam.setValueAtTime(startValue, 0)
+
+    points
+      .filter((point) => point.beat >= startBeat && point.beat <= endBeat)
+      .forEach((point) => {
+        const time = Math.max(0, ((point.beat - startBeat) * 60) / timeline.bpm)
+        audioParam.linearRampToValueAtTime(baseGain * point.value, time)
+      })
   }
 }
 

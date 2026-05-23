@@ -1269,6 +1269,7 @@ function App() {
     clearError: clearExportError,
     resetExport,
     exportWAV,
+    exportStems,
   } = useExport()
 
   const resetProjectState = useCallback(
@@ -1529,6 +1530,12 @@ function App() {
 
     return blobMap
   }, [])
+
+  const handleExportStems = useCallback(async () => {
+    setPlaybackMessage(null)
+    const audioBlobs = await collectTimelineAudioBlobs(timeline)
+    await exportStems(timeline, audioBlobs, projectName, mixerState)
+  }, [collectTimelineAudioBlobs, exportStems, mixerState, projectName, timeline])
 
   const renderTrackToAudio = useCallback(
     async (trackId: string): Promise<{ audioBufferId: string; waveformData: number[] } | null> => {
@@ -3011,6 +3018,9 @@ function App() {
         onExportProjectFile={handleExportProjectFile}
         onExportWAV={() => {
           void handleExport()
+        }}
+        onExportStems={() => {
+          void handleExportStems()
         }}
         onShowTimeline={showTimelineTab}
         onShowPianoRoll={showPianoRollTab}

@@ -359,6 +359,54 @@ describe('OfflineRenderer', () => {
     expect(createdGainNodes[0].gain.value).toBe(0.5)
   })
 
+  it('schedules volume automation during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        automationLanes: [
+          {
+            id: 'track-volume:track-1',
+            target: { type: 'track-volume', trackId: 'track-1' },
+            points: [
+              { id: 'point-a', beat: 0, value: 0.25 },
+              { id: 'point-b', beat: 4, value: 0.75 },
+            ],
+          },
+        ],
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig()
+    )
+
+    expect(createdGainNodes[0].gain.setValueAtTime).toHaveBeenCalledWith(0.25, 0)
+    expect(createdGainNodes[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.75, 2)
+  })
+
   it('does not schedule clips for muted tracks', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()
