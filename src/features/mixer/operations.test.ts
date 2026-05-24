@@ -20,8 +20,10 @@ import {
   setInsertEffect,
   setInsertParams,
   setMasterVolume,
+  setSendDestination,
   setSendLevel,
   setSendMode,
+  removeMixerSendFromChannel,
   toggleChannelArm,
   toggleChannelMute,
   toggleChannelSolo,
@@ -319,6 +321,32 @@ describe('mixer operations', () => {
     })
     expect(withPreMode.trackChannels[0].sends[0].mode).toBe('pre')
     expect(withSend.trackChannels[0].sends[0].mode).toBe('post')
+  })
+
+  it('updates and removes track sends immutably', () => {
+    const state = {
+      ...createState(),
+      trackChannels: [
+        {
+          ...createState().trackChannels[0],
+          sends: [createMixerSend('send-1', 'aux-reverb'), createMixerSend('send-2', 'aux-delay')],
+        },
+      ],
+      auxBusChannels: [
+        createMixerAuxBusChannel('aux-reverb', 'Reverb'),
+        createMixerAuxBusChannel('aux-delay', 'Delay'),
+        createMixerAuxBusChannel('aux-room', 'Room'),
+      ],
+    }
+
+    const retargeted = setSendDestination(state, 'track-1', 'send-1', 'aux-room')
+    const rejectedDuplicate = setSendDestination(retargeted, 'track-1', 'send-1', 'aux-delay')
+    const removed = removeMixerSendFromChannel(retargeted, 'track-1', 'send-2')
+
+    expect(retargeted.trackChannels[0].sends[0].destinationChannelId).toBe('aux-room')
+    expect(state.trackChannels[0].sends[0].destinationChannelId).toBe('aux-reverb')
+    expect(rejectedDuplicate.trackChannels[0].sends[0].destinationChannelId).toBe('aux-room')
+    expect(removed.trackChannels[0].sends.map((send) => send.id)).toEqual(['send-1'])
   })
 
   it('updates output routing and disables feedback loop destinations', () => {

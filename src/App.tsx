@@ -44,12 +44,14 @@ import {
   addMixerBusChannel,
   getMixerOutputDestinations,
   reconcileMixerStateWithTracks,
+  removeMixerSendFromChannel,
   removeInsertEffect,
   setChannelPan,
   setChannelOutput,
   setChannelVolume,
   setInsertEffect,
   setInsertParams,
+  setSendDestination,
   setMasterVolume as setMixerMasterVolume,
   setSendLevel,
   setSendMode,
@@ -2973,6 +2975,32 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
+  const handleSendDestinationChange = useCallback(
+    (trackId: string, sendId: string, destinationChannelId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel
+          ? setSendDestination(current, channel.id, sendId, destinationChannelId)
+          : current
+      })
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleRemoveSend = useCallback(
+    (trackId: string, sendId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => {
+        const channel = current.trackChannels.find((item) => item.trackId === trackId)
+        return channel ? removeMixerSendFromChannel(current, channel.id, sendId) : current
+      })
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleCreateSend = useCallback(
     (trackId: string, destinationChannelId: string) => {
       recordUndoSnapshot()
@@ -3144,6 +3172,12 @@ function App() {
         (() => {
           const track = timeline.tracks.find((t) => t.id === selectedTrackId)
           if (!track) return null
+          const mixerChannel = mixerState.trackChannels.find(
+            (channel) => channel.trackId === track.id
+          )
+          const auxBusNames = new Map(
+            mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])
+          )
           return (
             <TrackInspector
               track={{
@@ -3152,9 +3186,24 @@ function App() {
                 eqLow: track.eqLow,
                 eqMid: track.eqMid,
                 eqHigh: track.eqHigh,
-                inserts:
-                  mixerState.trackChannels.find((channel) => channel.trackId === track.id)
-                    ?.inserts ?? [],
+                inserts: mixerChannel?.inserts ?? [],
+                sends:
+                  mixerChannel?.sends.map((send) => ({
+                    ...send,
+                    destinationName: auxBusNames.get(send.destinationChannelId),
+                  })) ?? [],
+                outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
+                outputDestinations: mixerChannel
+                  ? getMixerOutputDestinations(mixerState, mixerChannel.id)
+                  : [],
+                availableSendDestinations: mixerState.auxBusChannels
+                  .filter(
+                    (bus) =>
+                      !(mixerChannel?.sends ?? []).some(
+                        (send) => send.destinationChannelId === bus.id
+                      )
+                  )
+                  .map((bus) => ({ id: bus.id, name: bus.name })),
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
@@ -3171,6 +3220,18 @@ function App() {
               onRemoveDevice={(insertId) => handleRemoveInsertEffect(track.id, insertId)}
               onDeviceParamChange={(insertId, params) =>
                 handleTrackInsertParamsChange(track.id, insertId, params)
+              }
+              onCreateSend={(destinationChannelId) =>
+                handleCreateSend(track.id, destinationChannelId)
+              }
+              onRemoveSend={(sendId) => handleRemoveSend(track.id, sendId)}
+              onSendDestinationChange={(sendId, destinationChannelId) =>
+                handleSendDestinationChange(track.id, sendId, destinationChannelId)
+              }
+              onSendLevelChange={(sendId, level) => handleSendLevelChange(track.id, sendId, level)}
+              onSendModeChange={(sendId, mode) => handleSendModeChange(track.id, sendId, mode)}
+              onOutputChange={(destinationChannelId) =>
+                mixerChannel && handleChannelOutputChange(mixerChannel.id, destinationChannelId)
               }
             />
           )

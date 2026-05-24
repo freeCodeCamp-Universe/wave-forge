@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import TrackInspector from './TrackInspector'
-import { createMixerInsertSlot } from '../../mixer/types'
+import { createMixerInsertSlot, createMixerSend } from '../../mixer/types'
 
 const createInspectorTrack = () => ({
   id: 'track-1',
@@ -175,10 +175,7 @@ describe('TrackInspector', () => {
 
     fireEvent.click(deviceChainSection)
 
-    expect(deviceChainSection).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(deviceChainSection).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByLabelText('Add device')).toBeInTheDocument()
   })
 
@@ -271,5 +268,64 @@ describe('TrackInspector', () => {
     expect(options).toContain('Reverb')
     expect(options).not.toContain('Gain')
     expect(options).not.toContain('Delay')
+  })
+
+  it('displays and edits sends and output routing', () => {
+    const onCreateSend = vi.fn()
+    const onRemoveSend = vi.fn()
+    const onSendDestinationChange = vi.fn()
+    const onSendLevelChange = vi.fn()
+    const onSendModeChange = vi.fn()
+    const onOutputChange = vi.fn()
+
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          sends: [
+            {
+              ...createMixerSend('send-1', 'aux-reverb'),
+              destinationName: 'Reverb',
+              level: 0.35,
+            },
+          ],
+          outputChannelId: 'master',
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false },
+            { id: 'aux-delay', name: 'Delay', disabled: false },
+          ],
+          availableSendDestinations: [{ id: 'aux-delay', name: 'Delay' }],
+        }}
+        onCreateSend={onCreateSend}
+        onRemoveSend={onRemoveSend}
+        onSendDestinationChange={onSendDestinationChange}
+        onSendLevelChange={onSendLevelChange}
+        onSendModeChange={onSendModeChange}
+        onOutputChange={onOutputChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+
+    const routingGraph = screen.getByLabelText('Routing graph')
+    expect(routingGraph).toHaveTextContent('Track 1->Master')
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Track 1->Reverb')
+
+    fireEvent.change(screen.getByLabelText('Track 1 output routing'), {
+      target: { value: 'aux-reverb' },
+    })
+    fireEvent.change(screen.getByLabelText('Send 1 target'), { target: { value: 'aux-delay' } })
+    fireEvent.change(screen.getByLabelText('Send 1 level'), { target: { value: '0.7' } })
+    fireEvent.change(screen.getByLabelText('Send 1 mode'), { target: { value: 'pre' } })
+    fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete send to Reverb' }))
+
+    expect(onOutputChange).toHaveBeenCalledWith('aux-reverb')
+    expect(onSendDestinationChange).toHaveBeenCalledWith('send-1', 'aux-delay')
+    expect(onSendLevelChange).toHaveBeenCalledWith('send-1', 0.7)
+    expect(onSendModeChange).toHaveBeenCalledWith('send-1', 'pre')
+    expect(onCreateSend).toHaveBeenCalledWith('aux-delay')
+    expect(onRemoveSend).toHaveBeenCalledWith('send-1')
   })
 })

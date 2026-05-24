@@ -481,6 +481,53 @@ export const setSendMode = (
   ),
 })
 
+export const setSendDestination = (
+  state: MixerState,
+  channelId: string,
+  sendId: string,
+  destinationChannelId: string
+): MixerState => {
+  const destination = state.auxBusChannels.find((channel) => channel.id === destinationChannelId)
+  if (!destination) return state
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) => {
+      if (channel.id !== channelId) return channel
+      if (
+        channel.sends.some(
+          (send) => send.id !== sendId && send.destinationChannelId === destination.id
+        )
+      ) {
+        return channel
+      }
+
+      return {
+        ...channel,
+        sends: channel.sends.map((send) =>
+          send.id === sendId ? { ...send, destinationChannelId: destination.id } : send
+        ),
+      }
+    }),
+  }
+}
+
+export const removeMixerSendFromChannel = (
+  state: MixerState,
+  channelId: string,
+  sendId: string
+): MixerState => ({
+  ...state,
+  trackChannels: state.trackChannels.map((channel) =>
+    channel.id === channelId
+      ? {
+          ...channel,
+          sends: channel.sends.filter((send) => send.id !== sendId),
+        }
+      : channel
+  ),
+})
+
 export const addMixerSendToChannel = (
   state: MixerState,
   channelId: string,

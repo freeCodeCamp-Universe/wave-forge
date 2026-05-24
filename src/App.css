@@ -2994,9 +2994,132 @@ button.mixer-slot {
 }
 
 .routing-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
   border: 1px dashed rgba(133, 133, 145, 0.32);
   border-radius: 6px;
   padding: 0.75rem;
+}
+
+.routing-panel__graph,
+.routing-send__graph {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+}
+
+.routing-panel__node,
+.routing-send__graph span,
+.routing-send__graph strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.routing-panel__node--output,
+.routing-send__graph strong {
+  color: var(--accent-blue);
+  font-weight: 600;
+}
+
+.routing-panel__arrow {
+  color: var(--muted-color);
+}
+
+.routing-panel__output,
+.routing-panel__add,
+.routing-send__target,
+.routing-send__level,
+.routing-send__mode {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+}
+
+.routing-panel select,
+.routing-panel input[type='range'] {
+  min-width: 0;
+}
+
+.routing-panel select {
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--primary-background);
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  padding: 0.25rem 0.35rem;
+}
+
+.routing-panel__sends {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.routing-send {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.55rem;
+  border: 1px solid rgba(59, 59, 79, 0.82);
+  border-radius: 6px;
+  background: rgba(10, 10, 35, 0.26);
+  padding: 0.6rem;
+}
+
+.routing-send__graph {
+  grid-column: 1 / -1;
+}
+
+.routing-send__target,
+.routing-send__level,
+.routing-send__mode {
+  grid-column: 1 / -1;
+}
+
+.routing-send__level {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.routing-send__level span {
+  grid-column: 1 / -1;
+}
+
+.routing-send__level em {
+  color: var(--muted-color);
+  font-style: normal;
+  text-transform: none;
+}
+
+.routing-send__remove {
+  grid-column: 2;
+  grid-row: 1;
+  width: 1.45rem;
+  height: 1.45rem;
+  border: 1px solid rgba(255, 173, 173, 0.35);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent-red);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+}
+
+.routing-send__remove:hover,
+.routing-send__remove:focus-visible {
+  background: rgba(255, 173, 173, 0.1);
 }
 
 .routing-panel__empty {

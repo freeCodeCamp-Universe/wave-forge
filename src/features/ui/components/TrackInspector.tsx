@@ -3,7 +3,12 @@ import { useEffect, useState, type ReactNode } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { EffectType } from '../../audio/effects/types'
-import type { MixerInsertParams, MixerInsertSlot } from '../../mixer/types'
+import type {
+  MixerInsertParams,
+  MixerInsertSlot,
+  MixerSend,
+  MixerSendMode,
+} from '../../mixer/types'
 
 const DEVICE_OPTIONS: Array<{ value: EffectType; label: string }> = [
   { value: 'gain', label: 'Gain' },
@@ -18,6 +23,10 @@ type InspectorTrack = {
   eqMid: number
   eqHigh: number
   inserts: MixerInsertSlot[]
+  sends?: Array<MixerSend & { destinationName?: string }>
+  outputChannelId?: string
+  outputDestinations?: Array<{ id: string; name: string; disabled: boolean }>
+  availableSendDestinations?: Array<{ id: string; name: string }>
   instrument?: TrackInstrumentSettings
 }
 
@@ -34,6 +43,12 @@ type TrackInspectorProps = {
   onToggleDevice?: (insertId: string) => void
   onRemoveDevice?: (insertId: string) => void
   onDeviceParamChange?: (insertId: string, params: MixerInsertParams) => void
+  onCreateSend?: (destinationChannelId: string) => void
+  onRemoveSend?: (sendId: string) => void
+  onSendDestinationChange?: (sendId: string, destinationChannelId: string) => void
+  onSendLevelChange?: (sendId: string, level: number) => void
+  onSendModeChange?: (sendId: string, mode: MixerSendMode) => void
+  onOutputChange?: (destinationChannelId: string) => void
 }
 
 type InspectorSectionId = 'track' | 'instrument' | 'eq' | 'devices' | 'routing'
@@ -60,13 +75,7 @@ const getNumberParam = (
   return typeof value === 'number' ? value : fallback
 }
 
-const InspectorSection = ({
-  id,
-  title,
-  expanded,
-  onToggle,
-  children,
-}: InspectorSectionProps) => (
+const InspectorSection = ({ id, title, expanded, onToggle, children }: InspectorSectionProps) => (
   <section className="inspector-section" aria-labelledby={`track-inspector-section-${id}`}>
     <button
       id={`track-inspector-section-${id}`}
@@ -107,6 +116,12 @@ const TrackInspector = ({
   onToggleDevice,
   onRemoveDevice,
   onDeviceParamChange,
+  onCreateSend,
+  onRemoveSend,
+  onSendDestinationChange,
+  onSendLevelChange,
+  onSendModeChange,
+  onOutputChange,
 }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
   const [expandedSections, setExpandedSections] = useState<Record<InspectorSectionId, boolean>>({
@@ -127,6 +142,22 @@ const TrackInspector = ({
     (option) => !activeDeviceTypes.has(option.value)
   )
   const availableInsert = track.inserts.find((insert) => !insert.effectType)
+  const sends = track.sends ?? []
+  const outputDestinations = track.outputDestinations ?? []
+  const outputDestination =
+    outputDestinations.find((destination) => destination.id === track.outputChannelId) ?? null
+  const usedSendDestinationIds = new Set(sends.map((send) => send.destinationChannelId))
+  const sendCreateDestinations =
+    track.availableSendDestinations ??
+    outputDestinations.filter(
+      (destination) =>
+        destination.id !== 'master' &&
+        destination.id !== track.outputChannelId &&
+        !destination.disabled
+    )
+  const availableSendCreateDestinations = sendCreateDestinations.filter(
+    (destination) => !usedSendDestinationIds.has(destination.id)
+  )
 
   useEffect(() => {
     setDraftName(track.name)
@@ -501,7 +532,9 @@ const TrackInspector = ({
                       step="0.001"
                       value={instrument.releaseSeconds ?? 0.03}
                       aria-label="Sampler release"
-                      onChange={(event) => updateNumberSetting('releaseSeconds', event.target.value)}
+                      onChange={(event) =>
+                        updateNumberSetting('releaseSeconds', event.target.value)
+                      }
                     />
                     <span className="instrument-control__value">
                       {(instrument.releaseSeconds ?? 0.03).toFixed(3)}s
@@ -535,7 +568,9 @@ const TrackInspector = ({
                       step="0.001"
                       value={instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0}
                       aria-label="Sample end offset"
-                      onChange={(event) => updateNumberSetting('trimEndSeconds', event.target.value)}
+                      onChange={(event) =>
+                        updateNumberSetting('trimEndSeconds', event.target.value)
+                      }
                     />
                     <span className="instrument-control__value">
                       {(instrument.trimEndSeconds ?? instrument.sampleDuration ?? 0).toFixed(3)}s
@@ -659,8 +694,7 @@ const TrackInspector = ({
                       </button>
                     </div>
 
-                    {expandedDevices[device.id] &&
-                      renderDeviceControls(device, label, effectType)}
+                    {expandedDevices[device.id] && renderDeviceControls(device, label, effectType)}
                   </div>
                 )
               })}
@@ -701,7 +735,140 @@ const TrackInspector = ({
           onToggle={toggleSection}
         >
           <div className="routing-panel">
-            <span className="routing-panel__empty">No sends assigned</span>
+            <div className="routing-panel__graph" aria-label="Routing graph">
+              <span className="routing-panel__node">{track.name}</span>
+              <span className="routing-panel__arrow" aria-hidden="true">
+                -&gt;
+              </span>
+              <span className="routing-panel__node routing-panel__node--output">
+                {outputDestination?.name ?? track.outputChannelId ?? 'No output'}
+              </span>
+            </div>
+
+            <label className="routing-panel__output">
+              <span>Output</span>
+              <select
+                value={track.outputChannelId ?? ''}
+                aria-label={`${track.name} output routing`}
+                onChange={(event) => onOutputChange?.(event.target.value)}
+              >
+                {outputDestinations.map((destination) => (
+                  <option
+                    key={destination.id}
+                    value={destination.id}
+                    disabled={destination.disabled}
+                  >
+                    {destination.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div className="routing-panel__sends" aria-label="Track sends">
+              {sends.length > 0 ? (
+                sends.map((send, index) => {
+                  const destinationName = send.destinationName ?? send.destinationChannelId
+                  const destinationOptions = outputDestinations.filter(
+                    (destination) =>
+                      destination.id === send.destinationChannelId ||
+                      (destination.id !== 'master' &&
+                        destination.id !== track.outputChannelId &&
+                        !destination.disabled &&
+                        !usedSendDestinationIds.has(destination.id))
+                  )
+
+                  return (
+                    <div className="routing-send" key={send.id}>
+                      <div className="routing-send__graph">
+                        <span>{track.name}</span>
+                        <span aria-hidden="true">-&gt;</span>
+                        <strong>{destinationName}</strong>
+                      </div>
+                      <label className="routing-send__target">
+                        <span>Target</span>
+                        <select
+                          value={send.destinationChannelId}
+                          aria-label={`Send ${index + 1} target`}
+                          onChange={(event) =>
+                            onSendDestinationChange?.(send.id, event.target.value)
+                          }
+                        >
+                          {destinationOptions.map((destination) => (
+                            <option
+                              key={destination.id}
+                              value={destination.id}
+                              disabled={destination.disabled}
+                            >
+                              {destination.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="routing-send__level">
+                        <span>Level</span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.01"
+                          value={send.level}
+                          aria-label={`Send ${index + 1} level`}
+                          onChange={(event) =>
+                            onSendLevelChange?.(send.id, parseFloat(event.target.value))
+                          }
+                        />
+                        <em>{Math.round(send.level * 100)}%</em>
+                      </label>
+                      <label className="routing-send__mode">
+                        <span>Mode</span>
+                        <select
+                          value={send.mode ?? 'post'}
+                          aria-label={`Send ${index + 1} mode`}
+                          onChange={(event) =>
+                            onSendModeChange?.(send.id, event.target.value as MixerSendMode)
+                          }
+                        >
+                          <option value="post">Post</option>
+                          <option value="pre">Pre</option>
+                        </select>
+                      </label>
+                      <button
+                        className="routing-send__remove"
+                        type="button"
+                        aria-label={`Delete send to ${destinationName}`}
+                        onClick={() => onRemoveSend?.(send.id)}
+                      >
+                        x
+                      </button>
+                    </div>
+                  )
+                })
+              ) : (
+                <span className="routing-panel__empty">No sends assigned</span>
+              )}
+            </div>
+
+            {availableSendCreateDestinations.length > 0 && (
+              <label className="routing-panel__add">
+                <span>+ Add Send</span>
+                <select
+                  value=""
+                  aria-label="Create send"
+                  onChange={(event) => {
+                    if (event.target.value) {
+                      onCreateSend?.(event.target.value)
+                    }
+                  }}
+                >
+                  <option value="">Choose bus</option>
+                  {availableSendCreateDestinations.map((destination) => (
+                    <option key={destination.id} value={destination.id}>
+                      {destination.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
           </div>
         </InspectorSection>
       </div>

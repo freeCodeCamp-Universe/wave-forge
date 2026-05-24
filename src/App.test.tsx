@@ -996,6 +996,34 @@ describe('App track menu actions', () => {
     })
   })
 
+  it('edits track inspector sends and keeps the mixer synchronized', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+
+    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Track 1->Master')
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Track 1->Bus 1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete send to Delay' }))
+    fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
+    fireEvent.change(screen.getByLabelText('Send 2 level'), { target: { value: '0.65' } })
+    fireEvent.change(screen.getByLabelText('Send 2 mode'), { target: { value: 'pre' } })
+    fireEvent.change(screen.getByLabelText('Track 1 output routing'), {
+      target: { value: 'aux-bus-1' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    const mixerChannels = screen.getByLabelText('Mixer channels')
+
+    expect(within(mixerChannels).getByLabelText('Track 1 send to Bus 1')).toHaveValue('0.65')
+    expect(within(mixerChannels).getByLabelText('Track 1 Bus 1 send mode')).toHaveValue('pre')
+    expect(within(mixerChannels).getByLabelText('Track 1 output routing')).toHaveValue('aux-bus-1')
+  })
+
   it('undoes track inspector device changes', () => {
     render(<App />)
 
