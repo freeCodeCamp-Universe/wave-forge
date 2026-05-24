@@ -398,6 +398,7 @@ export const isMidiNoteInPianoRollViewport = ({
   pitchHeight = PITCH_HEIGHT,
   pitchCount = PITCH_COUNT,
   minPitch = MIN_PITCH,
+  visiblePitches,
   horizontalOverscanBeats = PIANO_ROLL_NOTE_RENDER_OVERSCAN_BEATS,
   verticalOverscanPx = PIANO_ROLL_NOTE_RENDER_OVERSCAN_PX,
 }: {
@@ -409,6 +410,7 @@ export const isMidiNoteInPianoRollViewport = ({
   pitchHeight?: number
   pitchCount?: number
   minPitch?: number
+  visiblePitches?: number[]
   horizontalOverscanBeats?: number
   verticalOverscanPx?: number
 }): boolean => {
@@ -424,8 +426,11 @@ export const isMidiNoteInPianoRollViewport = ({
     return isHorizontallyVisible
   }
 
-  const pitchIndex = pitchCount - 1 - (note.pitch - minPitch)
-  if (pitchIndex < 0 || pitchIndex >= pitchCount) return false
+  const pitchIndex = visiblePitches
+    ? getPitchIndex(note.pitch, visiblePitches)
+    : pitchCount - 1 - (note.pitch - minPitch)
+  const rowCount = visiblePitches?.length ?? pitchCount
+  if (pitchIndex < 0 || pitchIndex >= rowCount) return false
 
   const viewportBottom = viewport.scrollTop + Math.max(0, viewport.height)
   const noteTop = pitchIndex * pitchHeight
@@ -440,13 +445,14 @@ export const isMidiNoteInPianoRollViewport = ({
 export const getVisiblePianoRollNotes = (
   notes: MidiNote[],
   viewport: PianoRollViewport,
-  options: { includePitch?: boolean } = {}
+  options: { includePitch?: boolean; visiblePitches?: number[] } = {}
 ): MidiNote[] =>
   notes.filter((note) =>
     isMidiNoteInPianoRollViewport({
       note,
       viewport,
       includePitch: options.includePitch ?? true,
+      visiblePitches: options.visiblePitches,
     })
   )
 
@@ -588,6 +594,29 @@ export const isPitchInScale = (
   return SCALE_INTERVALS[scale].includes(interval)
 }
 
+export const getPianoRollPitchRows = ({
+  root,
+  scale,
+  foldToScale,
+  minPitch = MIN_PITCH,
+  pitchCount = PITCH_COUNT,
+}: {
+  root: string | number
+  scale: PianoRollScale
+  foldToScale: boolean
+  minPitch?: number
+  pitchCount?: number
+}): number[] => {
+  const pitches = Array.from(
+    { length: pitchCount },
+    (_, index) => minPitch + pitchCount - 1 - index
+  )
+  return foldToScale ? pitches.filter((pitch) => isPitchInScale(pitch, root, scale)) : pitches
+}
+
+const getPitchIndex = (pitch: number, visiblePitches: number[]): number =>
+  visiblePitches.indexOf(pitch)
+
 const snapPitchToScale = (pitch: number, root: string | number, scale: PianoRollScale): number => {
   if (isPitchInScale(pitch, root, scale)) {
     return pitch
@@ -637,6 +666,7 @@ const PianoRoll = ({
   const [scaleRoot, setScaleRoot] = useState('C')
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
+  const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewport, setViewport] = useState<PianoRollViewport>(DEFAULT_PIANO_ROLL_VIEWPORT)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
@@ -674,6 +704,22 @@ const PianoRoll = ({
       : null
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
+  const visiblePitches = useMemo(
+    () =>
+      getPianoRollPitchRows({
+        root: scaleRoot,
+        scale: scaleType,
+        foldToScale: isFoldToScaleEnabled,
+      }),
+    [isFoldToScaleEnabled, scaleRoot, scaleType]
+  )
+  const pitchIndexByPitch = useMemo(
+    () => new Map(visiblePitches.map((pitch, index) => [pitch, index])),
+    [visiblePitches]
+  )
+  const visiblePitchSet = useMemo(() => new Set(visiblePitches), [visiblePitches])
+  const pitchRowCount = visiblePitches.length
+  const gridHeight = pitchRowCount * PITCH_HEIGHT
   const noteIds = useMemo(() => new Set(notes.map((note) => note.id)), [notes])
   const selectedNote = useMemo(
     () => notes.find((note) => note.id === selectedNoteId) ?? null,
@@ -694,9 +740,14 @@ const PianoRoll = ({
   )
   // Profiling target: note and velocity rendering should scale with visible notes, not clip size.
   // In local React render benchmarks, this is the hot path for 1k+ note MIDI clips.
-  const visibleNotes = useMemo(() => getVisiblePianoRollNotes(notes, viewport), [notes, viewport])
+  const visibleNotes = useMemo(
+    () => getVisiblePianoRollNotes(notes, viewport, { visiblePitches }),
+    [notes, viewport, visiblePitches]
+  )
   const velocityLaneNotes = useMemo(() => {
-    const visibleVelocityNotes = getVisiblePianoRollNotes(notes, viewport, { includePitch: false })
+    const visibleVelocityNotes = getVisiblePianoRollNotes(notes, viewport, {
+      includePitch: false,
+    }).filter((note) => !isFoldToScaleEnabled || visiblePitchSet.has(note.pitch))
     const visibleVelocityNoteIds = new Set(visibleVelocityNotes.map((note) => note.id))
     const startCounts = new Map<number, number>()
 
@@ -717,7 +768,14 @@ const PianoRoll = ({
         if (aIsHovered !== bIsHovered) return aIsHovered ? 1 : -1
         return a.index - b.index
       })
-  }, [hoveredVelocityNoteId, notes, targetSelectedNoteIds, viewport])
+  }, [
+    hoveredVelocityNoteId,
+    isFoldToScaleEnabled,
+    notes,
+    targetSelectedNoteIds,
+    viewport,
+    visiblePitchSet,
+  ])
 
   const updateNotes = useCallback(
     (nextNotes: MidiNote[]) => {
@@ -781,15 +839,15 @@ const PianoRoll = ({
         snapIncrement
       )
       const pitchIndex = Math.floor(y / PITCH_HEIGHT)
-      const pitch = MIN_PITCH + (PITCH_COUNT - 1 - pitchIndex)
+      const pitch = visiblePitches[pitchIndex]
 
-      if (beat < 0 || beat >= TOTAL_BEATS || pitchIndex < 0 || pitchIndex >= PITCH_COUNT) {
+      if (beat < 0 || beat >= TOTAL_BEATS || pitch === undefined) {
         return null
       }
 
       return { pitch, beat }
     },
-    [snapIncrement]
+    [snapIncrement, visiblePitches]
   )
 
   const getGridPoint = useCallback((event: React.MouseEvent): { x: number; y: number } | null => {
@@ -818,8 +876,8 @@ const PianoRoll = ({
 
       return notesRef.current
         .filter((note) => {
-          const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
-          if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return false
+          const pitchIndex = pitchIndexByPitch.get(note.pitch) ?? -1
+          if (pitchIndex < 0 || pitchIndex >= pitchRowCount) return false
 
           const left = PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH
           const right = left + note.durationBeats * BEAT_WIDTH
@@ -832,7 +890,7 @@ const PianoRoll = ({
         })
         .map((note) => note.id)
     },
-    [getNormalizedMarqueeRect]
+    [getNormalizedMarqueeRect, pitchIndexByPitch, pitchRowCount]
   )
 
   const updateSelectedNotes = useCallback(
@@ -1287,7 +1345,7 @@ const PianoRoll = ({
         const nextMarqueeState = {
           ...marquee,
           currentX: Math.max(PIANO_ROLL_GUTTER_WIDTH, point.x),
-          currentY: clamp(point.y, 0, PITCH_COUNT * PITCH_HEIGHT),
+          currentY: clamp(point.y, 0, gridHeight),
           didDrag:
             marquee.didDrag ||
             Math.abs(e.clientX - (pendingGridNoteRef.current?.startClientX ?? e.clientX)) > 4 ||
@@ -1352,6 +1410,15 @@ const PianoRoll = ({
             if (!originalNote) return note
 
             const maxStartBeat = Math.max(0, clipDurationBeats - originalNote.durationBeats)
+            const originalPitchIndex = pitchIndexByPitch.get(originalNote.pitch)
+            const movedPitch =
+              originalPitchIndex === undefined
+                ? originalNote.pitch + deltaPitches
+                : (visiblePitches[clamp(originalPitchIndex - deltaPitches, 0, pitchRowCount - 1)] ??
+                  originalNote.pitch)
+            const snappedMovedPitch = isScaleSnapEnabled
+              ? snapPitchToScale(movedPitch, scaleRoot, scaleType)
+              : movedPitch
             return {
               ...note,
               startBeat: clamp(
@@ -1359,11 +1426,7 @@ const PianoRoll = ({
                 0,
                 maxStartBeat
               ),
-              pitch: clamp(
-                originalNote.pitch + deltaPitches,
-                MIN_PITCH,
-                MIN_PITCH + PITCH_COUNT - 1
-              ),
+              pitch: clamp(snappedMovedPitch, MIN_PITCH, MIN_PITCH + PITCH_COUNT - 1),
             }
           })
         )
@@ -1391,10 +1454,17 @@ const PianoRoll = ({
       clipDurationBeats,
       getGridPoint,
       getVelocityPaintPoint,
+      gridHeight,
+      isScaleSnapEnabled,
       onBeginMidiEdit,
+      pitchIndexByPitch,
+      pitchRowCount,
+      scaleRoot,
+      scaleType,
       snapIncrement,
       updateNotes,
       updateVelocityTooltip,
+      visiblePitches,
     ]
   )
 
@@ -1545,6 +1615,36 @@ const PianoRoll = ({
     [getKeyboardTargetNoteIds, onBeginMidiEdit, updateNotes]
   )
 
+  const getKeyboardPitch = useCallback(
+    (pitch: number, direction: -1 | 1, isOctaveMove: boolean): number => {
+      const pitchDelta = direction * (isOctaveMove ? 12 : 1)
+
+      if (isOctaveMove) {
+        const nextPitch = clamp(pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH)
+        return isScaleSnapEnabled ? snapPitchToScale(nextPitch, scaleRoot, scaleType) : nextPitch
+      }
+
+      if (isFoldToScaleEnabled) {
+        const pitchIndex = pitchIndexByPitch.get(pitch)
+        if (pitchIndex === undefined) return pitch
+
+        return visiblePitches[clamp(pitchIndex - direction, 0, pitchRowCount - 1)] ?? pitch
+      }
+
+      const nextPitch = clamp(pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH)
+      return isScaleSnapEnabled ? snapPitchToScale(nextPitch, scaleRoot, scaleType) : nextPitch
+    },
+    [
+      isFoldToScaleEnabled,
+      isScaleSnapEnabled,
+      pitchIndexByPitch,
+      pitchRowCount,
+      scaleRoot,
+      scaleType,
+      visiblePitches,
+    ]
+  )
+
   const handleClearNotes = useCallback(() => {
     if (notesRef.current.length === 0) return
     setIsClearConfirmOpen(true)
@@ -1607,10 +1707,9 @@ const PianoRoll = ({
         event.preventDefault()
         event.stopPropagation()
         const direction = event.key === 'ArrowUp' ? 1 : -1
-        const pitchDelta = direction * (event.shiftKey ? 12 : 1)
         patchKeyboardSelectedNotes((note) => ({
           ...note,
-          pitch: clamp(note.pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH),
+          pitch: getKeyboardPitch(note.pitch, direction, event.shiftKey),
         }))
         return
       }
@@ -1645,6 +1744,7 @@ const PianoRoll = ({
     },
     [
       clipDurationBeats,
+      getKeyboardPitch,
       getKeyboardTargetNoteIds,
       handleDeleteNote,
       handleDuplicateSelectedNotes,
@@ -1905,6 +2005,14 @@ const PianoRoll = ({
             />
             Scale Snap
           </label>
+          <label className="piano-roll__scale-snap">
+            <input
+              type="checkbox"
+              checked={isFoldToScaleEnabled}
+              onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
+            />
+            Fold To Scale
+          </label>
           <button
             type="button"
             className="piano-roll__clear-btn"
@@ -1992,15 +2100,14 @@ const PianoRoll = ({
         >
           <div
             className="piano-roll__grid"
-            style={{ height: PITCH_COUNT * PITCH_HEIGHT }}
+            style={{ height: gridHeight }}
             onMouseDown={handleMouseDown}
             onMouseMove={handleMouseMove}
             onMouseUp={handleMouseUp}
             onMouseLeave={handleMouseUp}
           >
             <div className="piano-roll__gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }} />
-            {Array.from({ length: PITCH_COUNT }, (_, i) => {
-              const pitch = MIN_PITCH + (PITCH_COUNT - 1 - i)
+            {visiblePitches.map((pitch, i) => {
               const isBlack = PITCH_NAMES[pitch % 12].includes('#')
               const isInScale = isPitchInScale(pitch, scaleRoot, scaleType)
               const isRoot = normalizeRootNote(pitch) === normalizeRootNote(scaleRoot)
@@ -2060,8 +2167,8 @@ const PianoRoll = ({
             )}
 
             {visibleNotes.map((note) => {
-              const pitchIndex = PITCH_COUNT - 1 - (note.pitch - MIN_PITCH)
-              if (pitchIndex < 0 || pitchIndex >= PITCH_COUNT) return null
+              const pitchIndex = pitchIndexByPitch.get(note.pitch) ?? -1
+              if (pitchIndex < 0 || pitchIndex >= pitchRowCount) return null
               const isSelected = targetSelectedNoteIds.includes(note.id)
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               return (

@@ -9,6 +9,7 @@ import PianoRoll, {
   getPianoRollFollowScrollLeft,
   getPianoRollGridLines,
   getPianoRollPlaybackBeat,
+  getPianoRollPitchRows,
   getPianoRollPlayheadContentX,
   getPianoRollPlayheadX,
   getVisiblePianoRollNotes,
@@ -709,6 +710,55 @@ describe('PianoRoll', () => {
 
     expect(document.querySelectorAll('.piano-roll__pitch-row--in-scale')).toHaveLength(24)
     expect(document.querySelectorAll('.piano-roll__pitch-row--out-of-scale')).toHaveLength(0)
+  })
+
+  it('folds the pitch grid to rows in the active scale', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.click(screen.getByLabelText('Fold To Scale'))
+
+    expect(screen.getByText('C4')).toBeInTheDocument()
+    expect(screen.getByText('E4')).toBeInTheDocument()
+    expect(screen.queryByText('C#4')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(
+      getPianoRollPitchRows({ root: 'C', scale: 'major', foldToScale: true }).length
+    )
+  })
+
+  it('keeps folded note positions aligned to visible scale rows', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-c5', pitch: 72, startBeat: 2, durationBeats: 1, velocity: 64 },
+            { id: 'note-c-sharp', pitch: 61, startBeat: 4, durationBeats: 1, velocity: 64 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Fold To Scale'))
+
+    const note = document.querySelector('.piano-roll__note') as HTMLElement
+    const cMajorRows = getPianoRollPitchRows({ root: 'C', scale: 'major', foldToScale: true })
+
+    expect(document.querySelectorAll('.piano-roll__note')).toHaveLength(1)
+    expect(note).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH + 2 * PIANO_ROLL_BEAT_WIDTH}px`,
+      top: `${cMajorRows.indexOf(72) * 20}px`,
+    })
+  })
+
+  it('restores the full pitch grid when Fold To Scale is disabled', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.click(screen.getByLabelText('Fold To Scale'))
+    fireEvent.click(screen.getByLabelText('Fold To Scale'))
+
+    expect(screen.getByText('C#4')).toBeInTheDocument()
+    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(24)
   })
 
   it('does not add notes when clicking in the pitch-label gutter', () => {
