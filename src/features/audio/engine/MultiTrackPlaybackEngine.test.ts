@@ -230,6 +230,83 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
+  it('applies EQ and insert parameter automation to live effects', () => {
+    let timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'filter')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', {
+      filterType: 'lowpass',
+      cutoff: 1200,
+      resonance: 1,
+    })
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'compressor')
+
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'eq-band', trackId: 'track-1', band: 'low' },
+      { id: 'eq-a', beat: 0, value: -6 }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'eq-band', trackId: 'track-1', band: 'low' },
+      { id: 'eq-b', beat: 4, value: 2 }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'track-1-insert-1',
+        parameterId: 'cutoff',
+      },
+      { id: 'cutoff-a', beat: 0, value: 800 }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'track-1-insert-1',
+        parameterId: 'cutoff',
+      },
+      { id: 'cutoff-b', beat: 4, value: 2400 }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'track-1-insert-2',
+        parameterId: 'threshold',
+      },
+      { id: 'threshold-a', beat: 0, value: -36 }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'track-1-insert-2',
+        parameterId: 'threshold',
+      },
+      { id: 'threshold-b', beat: 4, value: -12 }
+    )
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+    engine.applyAutomation(timeline, 2)
+
+    const effects = engine.getTrackChain('track-1')?.effectsChain.getEffects() ?? []
+    expect(effects.find((effect) => effect.id === 'track-1-insert-1')?.params).toMatchObject({
+      cutoff: 1600,
+    })
+    expect(effects.find((effect) => effect.id === 'track-1-insert-2')?.params).toMatchObject({
+      threshold: -24,
+    })
+
+    engine.dispose()
+  })
+
   it('schedules only soloed mixer tracks when any track is soloed', async () => {
     const timeline = createTimeline()
     let mixerState = createMixerStateFromTracks(timeline.tracks)

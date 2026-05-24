@@ -1,5 +1,5 @@
 import * as Tone from 'tone'
-import type { TimelineState, Track } from '../../timeline/types'
+import type { AutomationTarget, TimelineState, Track } from '../../timeline/types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import {
   beatsToSeconds,
@@ -246,6 +246,18 @@ export class MultiTrackPlaybackEngine {
         )
         sendGain.gain.rampTo(send.muted ? 0 : level, 0.03)
       }
+
+      for (const lane of track.automationLanes ?? []) {
+        if (lane.target.type !== 'eq-band' && lane.target.type !== 'effect-param') continue
+        if (!lane.points.length) continue
+
+        const value = interpolateAutomationValue(
+          lane.points,
+          safeBeat,
+          this.getAutomationTargetDefaultValue(track, lane.target)
+        )
+        this.applyTrackAutomationTarget(chain, lane.target, value)
+      }
     }
   }
 
@@ -321,6 +333,19 @@ export class MultiTrackPlaybackEngine {
               audioTime,
               rampDuration
             )
+          }
+        )
+      }
+
+      for (const lane of track.automationLanes ?? []) {
+        if (lane.target.type !== 'eq-band' && lane.target.type !== 'effect-param') continue
+        scheduledCount += this.scheduleAutomationLane(
+          lane.points ?? [],
+          playheadBeat,
+          endBeat,
+          timeline.bpm,
+          (value) => {
+            this.applyTrackAutomationTarget(chain, lane.target, value)
           }
         )
       }
@@ -1005,6 +1030,38 @@ export class MultiTrackPlaybackEngine {
     }
 
     param.value = value
+  }
+
+  private getAutomationTargetDefaultValue(track: Track, target: AutomationTarget): number {
+    if (target.type === 'eq-band') {
+      if (target.band === 'low') return track.eqLow
+      if (target.band === 'mid') return track.eqMid
+      return track.eqHigh
+    }
+
+    if (target.type === 'effect-param' && target.effectId && target.parameterId) {
+      const effect = this.trackChains
+        .get(target.trackId ?? '')
+        ?.effectsChain.getEffect(target.effectId)
+      const value = (effect?.params as Record<string, unknown> | undefined)?.[target.parameterId]
+      return typeof value === 'number' ? value : 0
+    }
+
+    return 0
+  }
+
+  private applyTrackAutomationTarget(
+    chain: TrackSignalChain,
+    target: AutomationTarget,
+    value: number
+  ): void {
+    if (target.type === 'eq-band') {
+      chain.effectsChain.setEqBand(target.band, value)
+      return
+    }
+
+    if (target.type !== 'effect-param' || !target.effectId || !target.parameterId) return
+    chain.effectsChain.updateEffectParams(target.effectId, { [target.parameterId]: value })
   }
 
   private syncInsertSlots(

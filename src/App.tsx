@@ -86,11 +86,46 @@ import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
-import { findAutomationLane, setAutomationLaneCollapsed } from './features/timeline/automation'
+import {
+  findAutomationLane,
+  setAutomationLaneCollapsed,
+  updateAutomationLane,
+} from './features/timeline/automation'
 import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
+
+const AUTOMATABLE_INSERT_PARAMS: Partial<
+  Record<EffectType, Array<{ parameterId: string; parameterName: string }>>
+> = {
+  filter: [{ parameterId: 'cutoff', parameterName: 'Cutoff' }],
+  reverb: [{ parameterId: 'wet', parameterName: 'Mix' }],
+  delay: [
+    { parameterId: 'delayTime', parameterName: 'Time' },
+    { parameterId: 'feedback', parameterName: 'Feedback' },
+  ],
+  compressor: [{ parameterId: 'threshold', parameterName: 'Threshold' }],
+}
+
+const getAutomationTargetKey = (target: AutomationTarget): string => {
+  if (target.type === 'track-volume' || target.type === 'track-pan')
+    return `${target.type}:${target.trackId}`
+  if (target.type === 'eq-band') return `eq-band:${target.trackId}:${target.band}`
+  if (target.type === 'send-level') return `send-level:${target.trackId}:${target.sendId}`
+  if (target.type === 'master-volume') return 'master-volume'
+  return `effect-param:${target.trackId ?? 'master'}:${target.effectId ?? 'unknown'}:${target.parameterId ?? 'value'}`
+}
+
+const dedupeAutomationTargets = (targets: AutomationTarget[]): AutomationTarget[] => {
+  const seen = new Set<string>()
+  return targets.filter((target) => {
+    const key = getAutomationTargetKey(target)
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 
 const initialTimeline: TimelineState = {
   tracks: [
@@ -414,12 +449,49 @@ function App() {
     const targets: Record<string, AutomationTarget[]> = {}
 
     for (const channel of mixerState.trackChannels) {
-      targets[channel.trackId] = channel.sends.map((send, index) => ({
-        type: 'send-level',
-        trackId: channel.trackId,
-        sendId: send.id,
-        sendName: `Send ${index + 1}`,
-      }))
+      const existingTargets =
+        timeline.tracks
+          .find((track) => track.id === channel.trackId)
+          ?.automationLanes?.map((lane) => lane.target)
+          .filter((target) => target.type === 'eq-band' || target.type === 'effect-param') ?? []
+
+      targets[channel.trackId] = dedupeAutomationTargets([
+        ...channel.sends.map((send, index) => ({
+          type: 'send-level' as const,
+          trackId: channel.trackId,
+          sendId: send.id,
+          sendName: `Send ${index + 1}`,
+        })),
+        ...existingTargets,
+      ])
+    }
+
+    return targets
+  }, [mixerState.trackChannels, timeline.tracks])
+
+  const automationParameterTargetsByTrack = useMemo<Record<string, AutomationTarget[]>>(() => {
+    const targets: Record<string, AutomationTarget[]> = {}
+
+    for (const channel of mixerState.trackChannels) {
+      const eqTargets: AutomationTarget[] = [
+        { type: 'eq-band', trackId: channel.trackId, band: 'low', label: 'EQ Low' },
+        { type: 'eq-band', trackId: channel.trackId, band: 'mid', label: 'EQ Mid' },
+        { type: 'eq-band', trackId: channel.trackId, band: 'high', label: 'EQ High' },
+      ]
+      const insertTargets = channel.inserts.flatMap((insert) => {
+        const effectType = insert.effectType
+        if (!effectType) return []
+        return (AUTOMATABLE_INSERT_PARAMS[effectType] ?? []).map((parameter) => ({
+          type: 'effect-param' as const,
+          trackId: channel.trackId,
+          effectId: insert.id,
+          effectName: effectType,
+          parameterId: parameter.parameterId,
+          parameterName: parameter.parameterName,
+        }))
+      })
+
+      targets[channel.trackId] = [...eqTargets, ...insertTargets]
     }
 
     return targets
@@ -1990,6 +2062,15 @@ function App() {
       setTimeline((current) =>
         setAutomationLaneCollapsed(current, target, !findAutomationLane(current, target)?.collapsed)
       )
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleAutomationTargetAdd = useCallback(
+    (target: AutomationTarget) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => updateAutomationLane(current, target, (lane) => lane))
     },
     [markProjectDirty, recordUndoSnapshot]
   )
@@ -3919,11 +4000,13 @@ function App() {
                 playheadFollowResetKey={playheadFollowResetKey}
                 automationVisible={isAutomationVisible}
                 automationLaneTargetsByTrack={automationLaneTargetsByTrack}
+                automationParameterTargetsByTrack={automationParameterTargetsByTrack}
                 onAutomationToggle={() => setIsAutomationVisible((current) => !current)}
                 onAutomationChange={handleAutomationChange}
                 onAutomationEditStart={handleAutomationEditStart}
                 onAutomationEditEnd={handleAutomationEditEnd}
                 onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
+                onAutomationTargetAdd={handleAutomationTargetAdd}
                 onSampleDrop={assignSampleFileToTrack}
                 snapEnabled={isTimelineSnapEnabled}
               />

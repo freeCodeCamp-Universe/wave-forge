@@ -30,9 +30,17 @@ export interface AutomationPoint {
 export type AutomationTarget =
   | { type: 'track-volume'; trackId: TrackId }
   | { type: 'track-pan'; trackId: TrackId }
+  | { type: 'eq-band'; trackId: TrackId; band: 'low' | 'mid' | 'high'; label?: string }
   | { type: 'send-level'; trackId: TrackId; sendId: string; sendName?: string }
   | { type: 'master-volume' }
-  | { type: 'effect-param'; trackId?: TrackId; effectId?: string; parameterId?: string }
+  | {
+      type: 'effect-param'
+      trackId?: TrackId
+      effectId?: string
+      effectName?: string
+      parameterId?: string
+      parameterName?: string
+    }
 
 export interface AutomationLane {
   id: string

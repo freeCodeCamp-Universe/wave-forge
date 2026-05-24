@@ -86,8 +86,26 @@ describe('OfflineRenderer', () => {
   }> = []
   const createdFilters: Array<{
     type: BiquadFilterType
-    frequency: { value: number }
+    frequency: {
+      value: number
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
+    gain: {
+      value: number
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
     Q: { value: number }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  const createdDelays: Array<{
+    delayTime: {
+      value: number
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
     connect: ReturnType<typeof vi.fn>
     disconnect: ReturnType<typeof vi.fn>
   }> = []
@@ -143,13 +161,23 @@ describe('OfflineRenderer', () => {
   const createBiquadFilterMock = vi.fn(() => {
     const filter = {
       type: 'lowpass' as BiquadFilterType,
-      frequency: { value: 1200 },
+      frequency: { value: 1200, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      gain: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
       Q: { value: 1 },
       connect: vi.fn(),
       disconnect: vi.fn(),
     }
     createdFilters.push(filter)
     return filter
+  })
+  const createDelayMock = vi.fn(() => {
+    const delay = {
+      delayTime: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdDelays.push(delay)
+    return delay
   })
   const startRenderingMock = vi.fn(async () => renderedBuffer)
 
@@ -161,6 +189,7 @@ describe('OfflineRenderer', () => {
     createOscillator: createOscillatorMock,
     createDynamicsCompressor: createDynamicsCompressorMock,
     createBiquadFilter: createBiquadFilterMock,
+    createDelay: createDelayMock,
     startRendering: startRenderingMock,
   }))
 
@@ -171,6 +200,7 @@ describe('OfflineRenderer', () => {
     createdOscillators.length = 0
     createdCompressors.length = 0
     createdFilters.length = 0
+    createdDelays.length = 0
 
     Object.defineProperty(globalThis, 'OfflineAudioContext', {
       writable: true,
@@ -461,14 +491,83 @@ describe('OfflineRenderer', () => {
       attack: { value: 0.02 },
       release: { value: 0.6 },
     })
-    expect(createBiquadFilterMock).toHaveBeenCalledTimes(1)
-    expect(createdFilters[0]).toMatchObject({
+    expect(createBiquadFilterMock).toHaveBeenCalledTimes(4)
+    expect(createdFilters.find((filter) => filter.type === 'bandpass')).toMatchObject({
       type: 'bandpass',
       frequency: { value: 2400 },
       Q: { value: 5 },
     })
-    expect(createdGainNodes[0].connect).toHaveBeenCalledWith(createdCompressors[0])
-    expect(createdCompressors[0].connect).toHaveBeenCalledWith(createdFilters[0])
+    expect(createdCompressors[0].connect).toHaveBeenCalledWith(
+      createdFilters.find((filter) => filter.type === 'bandpass')
+    )
+  })
+
+  it('renders EQ and insert parameter automation offline', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        automationLanes: [
+          {
+            id: 'eq-band:track-1:low',
+            target: { type: 'eq-band', trackId: 'track-1', band: 'low' },
+            points: [
+              { id: 'eq-a', beat: 0, value: -6 },
+              { id: 'eq-b', beat: 4, value: 3 },
+            ],
+          },
+          {
+            id: 'effect-param:track-1:track-1-insert-1:cutoff',
+            target: {
+              type: 'effect-param',
+              trackId: 'track-1',
+              effectId: 'track-1-insert-1',
+              parameterId: 'cutoff',
+            },
+            points: [
+              { id: 'cutoff-a', beat: 0, value: 800 },
+              { id: 'cutoff-b', beat: 4, value: 3600 },
+            ],
+          },
+        ],
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'filter')
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ mixerState })
+    )
+
+    const lowShelf = createdFilters.find((filter) => filter.type === 'lowshelf')
+    const insertFilter = createdFilters.find((filter) => filter.type === 'lowpass')
+
+    expect(lowShelf?.gain.setValueAtTime).toHaveBeenCalledWith(-6, 0)
+    expect(lowShelf?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(3, 2)
+    expect(insertFilter?.frequency.setValueAtTime).toHaveBeenCalledWith(800, 0)
+    expect(insertFilter?.frequency.linearRampToValueAtTime).toHaveBeenCalledWith(3600, 2)
   })
 
   it('schedules volume automation during offline rendering', async () => {

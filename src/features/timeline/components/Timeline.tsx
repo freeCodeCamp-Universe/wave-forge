@@ -4,6 +4,7 @@ import {
   TRACK_HEIGHT,
   getAutomationLaneHeight,
   getAutomationLaneLabel,
+  getAutomationLaneTargetKey,
   getAutomationTargetsForTrack,
   useTimelineScroll,
   getDefaultViewport,
@@ -55,11 +56,13 @@ interface TimelineProps {
   playheadFollowResetKey?: number
   automationVisible?: boolean
   automationLaneTargetsByTrack?: Record<string, AutomationTarget[]>
+  automationParameterTargetsByTrack?: Record<string, AutomationTarget[]>
   onAutomationToggle?: () => void
   onAutomationChange?: (timeline: TimelineState) => void
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
+  onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
   snapEnabled?: boolean
 }
@@ -90,11 +93,13 @@ export const Timeline = ({
   playheadFollowResetKey = 0,
   automationVisible = false,
   automationLaneTargetsByTrack = {},
+  automationParameterTargetsByTrack = {},
   onAutomationToggle,
   onAutomationChange,
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
+  onAutomationTargetAdd,
   onSampleDrop,
   snapEnabled = true,
 }: TimelineProps) => {
@@ -449,6 +454,43 @@ export const Timeline = ({
                     onToggleMute={onToggleMute}
                     onToggleSolo={onToggleSolo}
                   />
+                  {automationVisible ? (
+                    <select
+                      className="timeline-track-controls__automation-picker"
+                      aria-label={`Add automation parameter for ${track.name}`}
+                      value=""
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={(event) => {
+                        event.stopPropagation()
+                        const target = automationParameterTargetsByTrack[track.id]?.find(
+                          (item) => getAutomationLaneTargetKey(item) === event.target.value
+                        )
+                        if (target) {
+                          onAutomationTargetAdd?.(target)
+                        }
+                        event.currentTarget.value = ''
+                      }}
+                    >
+                      <option value="">Param...</option>
+                      {(automationParameterTargetsByTrack[track.id] ?? [])
+                        .filter(
+                          (target) =>
+                            !targets.some(
+                              (activeTarget) =>
+                                getAutomationLaneTargetKey(activeTarget) ===
+                                getAutomationLaneTargetKey(target)
+                            )
+                        )
+                        .map((target) => (
+                          <option
+                            key={getAutomationLaneTargetKey(target)}
+                            value={getAutomationLaneTargetKey(target)}
+                          >
+                            {getAutomationLaneLabel(target)}
+                          </option>
+                        ))}
+                    </select>
+                  ) : null}
                 </div>
                 {automationVisible
                   ? targets.map((target) => {

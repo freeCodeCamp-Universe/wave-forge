@@ -1038,6 +1038,28 @@ describe('App track menu actions', () => {
     expect(screen.queryByRole('button', { name: 'Disable Gain' })).not.toBeInTheDocument()
   })
 
+  it('undoes and redoes adding an automation parameter lane', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
+    fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'filter' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
+    fireEvent.change(screen.getByLabelText('Add automation parameter for Track 1'), {
+      target: { value: 'effect-param:track-1:track-1-insert-1:cutoff' },
+    })
+
+    expect(screen.getByRole('button', { name: /filter Cutoff/ })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
+    expect(screen.queryByRole('button', { name: /filter Cutoff/ })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Redo ⌘⇧Z' }))
+    expect(screen.getByRole('button', { name: /filter Cutoff/ })).toBeInTheDocument()
+  })
+
   it('creates MIDI clips on MIDI tracks and not audio tracks', async () => {
     render(<App />)
 

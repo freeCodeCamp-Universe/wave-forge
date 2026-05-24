@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   TRACK_HEADER_WIDTH,
   getAutomationLaneRects,
+  getAutomationLaneLabel,
+  getAutomationLaneValueRange,
   getAutomationTargetsForTrack,
   getAutomationValueFromY,
   getAutomationYFromValue,
@@ -246,6 +248,34 @@ describe('automation lane geometry', () => {
       'track-pan',
       'send-level',
     ])
+  })
+
+  it('includes compact EQ and effect automation targets with parameter ranges', () => {
+    const track = createTrack('track-1', 'Track 1')
+    const targets = getAutomationTargetsForTrack(track, [
+      { type: 'eq-band', trackId: 'track-1', band: 'mid', label: 'EQ Mid' },
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'insert-filter',
+        effectName: 'filter',
+        parameterId: 'cutoff',
+        parameterName: 'Cutoff',
+      },
+    ])
+
+    expect(targets.map(getAutomationLaneLabel)).toEqual([
+      'Volume',
+      'Pan',
+      'EQ Mid',
+      'filter Cutoff',
+    ])
+    expect(getAutomationLaneValueRange(targets[2])).toEqual({ min: -12, max: 12, defaultValue: 0 })
+    expect(getAutomationLaneValueRange(targets[3])).toEqual({
+      min: 20,
+      max: 20000,
+      defaultValue: 1200,
+    })
   })
 })
 

@@ -32,11 +32,13 @@ export interface TimelineContainerProps {
   playheadFollowResetKey?: number
   automationVisible?: boolean
   automationLaneTargetsByTrack?: Record<string, AutomationTarget[]>
+  automationParameterTargetsByTrack?: Record<string, AutomationTarget[]>
   onAutomationToggle?: () => void
   onAutomationChange?: (timeline: TimelineState) => void
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
+  onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
   snapEnabled?: boolean
 }
@@ -68,11 +70,13 @@ export const TimelineContainer = memo(function TimelineContainer({
   playheadFollowResetKey,
   automationVisible,
   automationLaneTargetsByTrack,
+  automationParameterTargetsByTrack,
   onAutomationToggle,
   onAutomationChange,
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
+  onAutomationTargetAdd,
   onSampleDrop,
   snapEnabled,
 }: TimelineContainerProps) {
@@ -117,11 +121,13 @@ export const TimelineContainer = memo(function TimelineContainer({
         playheadFollowResetKey={playheadFollowResetKey}
         automationVisible={automationVisible}
         automationLaneTargetsByTrack={automationLaneTargetsByTrack}
+        automationParameterTargetsByTrack={automationParameterTargetsByTrack}
         onAutomationToggle={onAutomationToggle}
         onAutomationChange={onAutomationChange}
         onAutomationEditStart={onAutomationEditStart}
         onAutomationEditEnd={onAutomationEditEnd}
         onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
+        onAutomationTargetAdd={onAutomationTargetAdd}
         onSampleDrop={onSampleDrop}
         snapEnabled={snapEnabled}
       />

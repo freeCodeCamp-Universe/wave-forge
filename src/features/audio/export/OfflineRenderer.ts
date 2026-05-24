@@ -117,12 +117,17 @@ export class OfflineRenderer {
       const mixerChannel = config.mixerState?.trackChannels.find(
         (channel) => channel.trackId === track.id
       )
+      const insertNodes = new Map<string, AudioNode>()
       const trackOutput = this.createOfflineInsertChain(
         context,
         mixerChannel?.inserts ?? [],
-        masterInput
+        masterInput,
+        insertNodes
       )
-      trackGain.connect(trackOutput)
+      const eqChain = this.createOfflineEqChain(context, track, trackOutput)
+      trackGain.connect(eqChain.input)
+      this.applyEqAutomation(context, timeline, track, config, eqChain)
+      this.applyInsertAutomation(context, timeline, track, config, insertNodes)
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
@@ -168,11 +173,16 @@ export class OfflineRenderer {
   private createOfflineInsertChain(
     context: OfflineAudioContext,
     inserts: MixerInsertSlot[],
-    destination: AudioNode
+    destination: AudioNode,
+    nodeMap: Map<string, AudioNode> = new Map()
   ): AudioNode {
     const nodes = inserts
       .filter((insert) => insert.enabled && insert.effectType)
-      .map((insert) => this.createOfflineInsertNode(context, insert))
+      .map((insert) => {
+        const node = this.createOfflineInsertNode(context, insert)
+        if (node) nodeMap.set(insert.id, node)
+        return node
+      })
       .filter((node): node is AudioNode => Boolean(node))
 
     if (nodes.length === 0) return destination
@@ -210,9 +220,148 @@ export class OfflineRenderer {
         node.Q.value = Number(insert.params.resonance ?? 1)
         return node
       }
+      case 'delay': {
+        const node = context.createDelay(1)
+        const feedback = context.createGain()
+        node.delayTime.value = Number(insert.params.delayTime ?? 0.25)
+        feedback.gain.value = Number(insert.params.feedback ?? 0.3)
+        node.connect(feedback)
+        feedback.connect(node)
+        ;(node as DelayNode & { feedback: AudioParam }).feedback = feedback.gain
+        return node
+      }
+      case 'reverb': {
+        const node = context.createGain()
+        node.gain.value = Number(insert.params.wet ?? 0.5)
+        return node
+      }
       default:
         return null
     }
+  }
+
+  private createOfflineEqChain(
+    context: OfflineAudioContext,
+    track: TimelineState['tracks'][number],
+    destination: AudioNode
+  ): { input: AudioNode; low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode } {
+    const low = context.createBiquadFilter()
+    low.type = 'lowshelf'
+    low.frequency.value = 200
+    low.gain.value = track.eqLow
+
+    const mid = context.createBiquadFilter()
+    mid.type = 'peaking'
+    mid.frequency.value = 1000
+    mid.gain.value = track.eqMid
+
+    const high = context.createBiquadFilter()
+    high.type = 'highshelf'
+    high.frequency.value = 5000
+    high.gain.value = track.eqHigh
+
+    low.connect(mid)
+    mid.connect(high)
+    high.connect(destination)
+
+    return { input: low, low, mid, high }
+  }
+
+  private applyEqAutomation(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    track: TimelineState['tracks'][number],
+    config: RenderConfig,
+    eqChain: { low: BiquadFilterNode; mid: BiquadFilterNode; high: BiquadFilterNode }
+  ): void {
+    for (const band of ['low', 'mid', 'high'] as const) {
+      const lane = findAutomationLane(timeline, { type: 'eq-band', trackId: track.id, band })
+      const audioParam = eqChain[band].gain
+      const defaultValue =
+        band === 'low' ? track.eqLow : band === 'mid' ? track.eqMid : track.eqHigh
+      this.applyAutomationToAudioParam(
+        context,
+        timeline,
+        config,
+        audioParam,
+        lane?.points,
+        defaultValue
+      )
+    }
+  }
+
+  private applyInsertAutomation(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    track: TimelineState['tracks'][number],
+    config: RenderConfig,
+    insertNodes: Map<string, AudioNode>
+  ): void {
+    for (const lane of track.automationLanes ?? []) {
+      if (
+        lane.target.type !== 'effect-param' ||
+        !lane.target.effectId ||
+        !lane.target.parameterId
+      ) {
+        continue
+      }
+
+      const node = insertNodes.get(lane.target.effectId)
+      const audioParam = this.getOfflineInsertAudioParam(node, lane.target.parameterId)
+      if (!audioParam) continue
+
+      this.applyAutomationToAudioParam(
+        context,
+        timeline,
+        config,
+        audioParam,
+        lane.points,
+        audioParam.value
+      )
+    }
+  }
+
+  private getOfflineInsertAudioParam(
+    node: AudioNode | undefined,
+    parameterId: string
+  ): AudioParam | null {
+    if (!node) return null
+    if (parameterId === 'cutoff' && 'frequency' in node) return node.frequency as AudioParam
+    if (parameterId === 'feedback' && 'feedback' in node) return node.feedback as AudioParam
+    if (parameterId === 'delayTime' && 'delayTime' in node) return node.delayTime as AudioParam
+    if (parameterId === 'threshold' && 'threshold' in node) return node.threshold as AudioParam
+    if (parameterId === 'wet' && 'gain' in node) return node.gain as AudioParam
+    return null
+  }
+
+  private applyAutomationToAudioParam(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    config: RenderConfig,
+    audioParam: AudioParam,
+    points: Array<{ beat: number; value: number }> | undefined,
+    defaultValue: number
+  ): void {
+    const sortedPoints = [...(points ?? [])].sort((a, b) => a.beat - b.beat)
+    if (sortedPoints.length === 0) return
+
+    const startBeat = (config.startTime * timeline.bpm) / 60
+    const endBeat = ((config.startTime + config.duration) * timeline.bpm) / 60
+    audioParam.setValueAtTime(
+      interpolateAutomationValue(
+        sortedPoints as Array<{ id: string; beat: number; value: number }>,
+        startBeat,
+        defaultValue
+      ),
+      context.currentTime
+    )
+
+    sortedPoints
+      .filter((point) => point.beat >= startBeat && point.beat <= endBeat)
+      .forEach((point) => {
+        const time = Math.max(0, ((point.beat - startBeat) * 60) / timeline.bpm)
+        audioParam.linearRampToValueAtTime(point.value, time)
+      })
   }
 
   private scheduleMidiClip(

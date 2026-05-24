@@ -206,6 +206,18 @@ export class EffectsChain {
     this.eqHigh.gain.value = value
   }
 
+  setEqBand(band: 'low' | 'mid' | 'high', value: number): void {
+    if (band === 'low') {
+      this.setEqLow(value)
+      return
+    }
+    if (band === 'mid') {
+      this.setEqMid(value)
+      return
+    }
+    this.setEqHigh(value)
+  }
+
   serialize(): Array<Record<string, unknown>> {
     return this.getEffects().map((e) => {
       // Each effect has a toJSON method that returns its config

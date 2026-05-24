@@ -19,6 +19,10 @@ export const getAutomationLaneId = (target: AutomationTarget): string => {
     return `send-level:${target.trackId}:${target.sendId}`
   }
 
+  if (target.type === 'eq-band') {
+    return `eq-band:${target.trackId}:${target.band}`
+  }
+
   if (target.type === 'master-volume') {
     return 'master-volume'
   }

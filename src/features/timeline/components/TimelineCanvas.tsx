@@ -90,17 +90,31 @@ export const visibleGridLeft = TRACK_HEADER_WIDTH
 export const getAutomationLaneLabel = (target: AutomationTarget): string => {
   if (target.type === 'track-volume') return 'Volume'
   if (target.type === 'track-pan') return 'Pan'
+  if (target.type === 'eq-band') return target.label ?? `EQ ${target.band}`
   if (target.type === 'send-level') return target.sendName ?? 'Send'
   if (target.type === 'master-volume') return 'Master'
+  if (target.type === 'effect-param') {
+    const effect = target.effectName ?? 'Effect'
+    const parameter = target.parameterName ?? target.parameterId ?? 'Parameter'
+    return `${effect} ${parameter}`
+  }
   return 'Parameter'
 }
 
 export const getAutomationLaneValueRange = (
   target: AutomationTarget
-): { min: number; max: number; defaultValue: number } =>
-  target.type === 'track-pan'
-    ? { min: -1, max: 1, defaultValue: 0 }
-    : { min: 0, max: 1, defaultValue: 1 }
+): { min: number; max: number; defaultValue: number } => {
+  if (target.type === 'track-pan') return { min: -1, max: 1, defaultValue: 0 }
+  if (target.type === 'eq-band') return { min: -12, max: 12, defaultValue: 0 }
+  if (target.type === 'effect-param') {
+    if (target.parameterId === 'cutoff') return { min: 20, max: 20000, defaultValue: 1200 }
+    if (target.parameterId === 'feedback') return { min: 0, max: 0.95, defaultValue: 0.3 }
+    if (target.parameterId === 'delayTime') return { min: 0, max: 1, defaultValue: 0.25 }
+    if (target.parameterId === 'threshold') return { min: -60, max: 0, defaultValue: -24 }
+    return { min: 0, max: 1, defaultValue: 0.5 }
+  }
+  return { min: 0, max: 1, defaultValue: 1 }
+}
 
 export const getAutomationTargetsForTrack = (
   track: Track,
@@ -108,12 +122,21 @@ export const getAutomationTargetsForTrack = (
 ): AutomationTarget[] => [
   { type: 'track-volume', trackId: track.id },
   { type: 'track-pan', trackId: track.id },
-  ...extraTargets.filter((target) => target.type === 'send-level' && target.trackId === track.id),
+  ...extraTargets.filter(
+    (target) =>
+      (target.type === 'eq-band' ||
+        target.type === 'send-level' ||
+        target.type === 'effect-param') &&
+      target.trackId === track.id
+  ),
 ]
 
-const getAutomationLaneTargetKey = (target: AutomationTarget): string => {
+export const getAutomationLaneTargetKey = (target: AutomationTarget): string => {
   if (target.type === 'track-volume' || target.type === 'track-pan') {
     return `${target.type}:${target.trackId}`
+  }
+  if (target.type === 'eq-band') {
+    return `eq-band:${target.trackId}:${target.band}`
   }
   if (target.type === 'send-level') {
     return `send-level:${target.trackId}:${target.sendId}`
@@ -1288,6 +1311,11 @@ export const getAutomationLaneRects = (
 export const getAutomationDefaultValue = (track: Track, target: AutomationTarget): number => {
   if (target.type === 'track-volume') return track.volume
   if (target.type === 'track-pan') return track.pan
+  if (target.type === 'eq-band') {
+    if (target.band === 'low') return track.eqLow
+    if (target.band === 'mid') return track.eqMid
+    return track.eqHigh
+  }
   return getAutomationLaneValueRange(target).defaultValue
 }
 
