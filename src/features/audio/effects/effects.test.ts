@@ -1,6 +1,13 @@
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
 import * as Tone from 'tone'
-import { EffectsChain, GainEffect, ReverbEffect, DelayEffect } from './index'
+import {
+  CompressorEffect,
+  DelayEffect,
+  EffectsChain,
+  FilterEffect,
+  GainEffect,
+  ReverbEffect,
+} from './index'
 
 describe('GainEffect', () => {
   let effect: GainEffect
@@ -128,6 +135,137 @@ describe('DelayEffect', () => {
   })
 })
 
+describe('CompressorEffect', () => {
+  let effect: CompressorEffect
+
+  beforeEach(async () => {
+    await Tone.start()
+    effect = new CompressorEffect()
+  })
+
+  afterEach(() => {
+    effect.dispose()
+  })
+
+  it('creates with default params', () => {
+    expect(effect.type).toBe('compressor')
+    expect(effect.node).toBeDefined()
+    expect(effect.params).toEqual({
+      threshold: -24,
+      ratio: 4,
+      attack: 0.003,
+      release: 0.25,
+    })
+  })
+
+  it('updates and clamps compressor parameters', () => {
+    effect.setThreshold(-72)
+    effect.setRatio(30)
+    effect.setAttack(0)
+    effect.setRelease(4)
+
+    expect(effect.params).toEqual({
+      threshold: -60,
+      ratio: 20,
+      attack: 0.001,
+      release: 2,
+    })
+
+    effect.setThreshold(-18)
+    effect.setRatio(8)
+    effect.setAttack(0.02)
+    effect.setRelease(0.4)
+
+    expect(effect.params).toEqual({
+      threshold: -18,
+      ratio: 8,
+      attack: 0.02,
+      release: 0.4,
+    })
+  })
+
+  it('serializes and deserializes compressor params', () => {
+    const restored = CompressorEffect.fromJSON({
+      id: 'compressor-1',
+      threshold: -30,
+      ratio: 6,
+      attack: 0.01,
+      release: 0.5,
+    })
+
+    expect(restored.toJSON()).toEqual({
+      id: 'compressor-1',
+      threshold: -30,
+      ratio: 6,
+      attack: 0.01,
+      release: 0.5,
+    })
+    restored.dispose()
+  })
+})
+
+describe('FilterEffect', () => {
+  let effect: FilterEffect
+
+  beforeEach(async () => {
+    await Tone.start()
+    effect = new FilterEffect()
+  })
+
+  afterEach(() => {
+    effect.dispose()
+  })
+
+  it('creates with default params', () => {
+    expect(effect.type).toBe('filter')
+    expect(effect.node).toBeDefined()
+    expect(effect.params).toEqual({
+      filterType: 'lowpass',
+      cutoff: 1200,
+      resonance: 1,
+    })
+  })
+
+  it('updates and clamps filter parameters', () => {
+    effect.setFilterType('highpass')
+    effect.setCutoff(30000)
+    effect.setResonance(0)
+
+    expect(effect.params).toEqual({
+      filterType: 'highpass',
+      cutoff: 20000,
+      resonance: 0.1,
+    })
+
+    effect.setFilterType('invalid')
+    effect.setCutoff(640)
+    effect.setResonance(2.5)
+
+    expect(effect.params).toEqual({
+      filterType: 'lowpass',
+      cutoff: 640,
+      resonance: 2.5,
+    })
+  })
+
+  it('serializes and deserializes filter params', () => {
+    const restored = FilterEffect.fromJSON({
+      id: 'filter-1',
+      filterType: 'bandpass',
+      cutoff: 2200,
+      resonance: 4,
+    })
+
+    expect(restored.toJSON()).toEqual({
+      id: 'filter-1',
+      filterType: 'bandpass',
+      cutoff: 2200,
+      resonance: 4,
+    })
+    restored.dispose()
+  })
+})
+
 describe('EffectsChain', () => {
   let chain: EffectsChain
 
@@ -161,6 +299,34 @@ describe('EffectsChain', () => {
     const effect = chain.addEffect('delay')
     expect(effect.type).toBe('delay')
     expect(chain.length).toBe(1)
+  })
+
+  it('adds and updates compressor and filter effects', () => {
+    const compressor = chain.addEffect('compressor', {
+      threshold: -32,
+      ratio: 6,
+      attack: 0.02,
+      release: 0.5,
+    })
+    const filter = chain.addEffect('filter', {
+      filterType: 'notch',
+      cutoff: 900,
+      resonance: 3,
+    })
+
+    expect(chain.getEffects().map((effect) => effect.type)).toEqual(['compressor', 'filter'])
+    expect(compressor.params).toMatchObject({ threshold: -32, ratio: 6 })
+    expect(filter.params).toMatchObject({ filterType: 'notch', cutoff: 900, resonance: 3 })
+
+    chain.updateEffectParams(compressor.id, { threshold: -12, ratio: 10 })
+    chain.updateEffectParams(filter.id, { filterType: 'highpass', cutoff: 440, resonance: 6 })
+
+    expect(chain.getEffect(compressor.id)?.params).toMatchObject({ threshold: -12, ratio: 10 })
+    expect(chain.getEffect(filter.id)?.params).toMatchObject({
+      filterType: 'highpass',
+      cutoff: 440,
+      resonance: 6,
+    })
   })
 
   it('removes effect by id', () => {
@@ -209,13 +375,21 @@ describe('EffectsChain', () => {
   it('serializes and deserializes', () => {
     chain.addEffect('gain', { gain: 0.8 })
     chain.addEffect('delay', { delayTime: 0.5 })
+    chain.addEffect('compressor', { threshold: -18, ratio: 3 })
+    chain.addEffect('filter', { filterType: 'bandpass', cutoff: 1600, resonance: 2 })
 
     const data = chain.serialize()
-    expect(data).toHaveLength(2)
+    expect(data).toHaveLength(4)
 
     chain.dispose()
     const restored = EffectsChain.deserialize(data)
-    expect(restored.length).toBe(2)
+    expect(restored.length).toBe(4)
+    expect(restored.getEffects().map((effect) => effect.type)).toEqual([
+      'gain',
+      'delay',
+      'compressor',
+      'filter',
+    ])
     restored.dispose()
   })
 })

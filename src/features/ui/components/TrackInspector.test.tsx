@@ -152,6 +152,70 @@ describe('TrackInspector', () => {
     expect(onAddDevice).toHaveBeenCalledWith('track-1-insert-2', 'reverb')
   })
 
+  it('edits compressor and filter insert device controls', () => {
+    const onDeviceParamChange = vi.fn()
+    const onAddDevice = vi.fn()
+    const track = {
+      ...createInspectorTrack(),
+      inserts: [
+        {
+          ...createMixerInsertSlot('track-1-insert-1', 'compressor'),
+          params: { threshold: -24, ratio: 4, attack: 0.003, release: 0.25 },
+        },
+        {
+          ...createMixerInsertSlot('track-1-insert-2', 'filter'),
+          params: { filterType: 'lowpass' as const, cutoff: 1200, resonance: 1 },
+        },
+        createMixerInsertSlot('track-1-insert-3'),
+      ],
+    }
+
+    render(
+      <TrackInspector
+        track={track}
+        onAddDevice={onAddDevice}
+        onDeviceParamChange={onDeviceParamChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Compressor device' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Filter device' }))
+
+    fireEvent.change(screen.getByLabelText('Compressor threshold'), {
+      target: { value: '-18' },
+    })
+    fireEvent.change(screen.getByLabelText('Compressor ratio'), { target: { value: '8' } })
+    fireEvent.change(screen.getByLabelText('Compressor attack'), { target: { value: '0.02' } })
+    fireEvent.change(screen.getByLabelText('Compressor release'), { target: { value: '0.6' } })
+    fireEvent.change(screen.getByLabelText('Filter type'), { target: { value: 'bandpass' } })
+    fireEvent.change(screen.getByLabelText('Filter cutoff'), { target: { value: '2400' } })
+    fireEvent.change(screen.getByLabelText('Filter resonance'), { target: { value: '5' } })
+
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-1', { threshold: -18 })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-1', { ratio: 8 })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-1', { attack: 0.02 })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-1', { release: 0.6 })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-2', {
+      filterType: 'bandpass',
+    })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-2', { cutoff: 2400 })
+    expect(onDeviceParamChange).toHaveBeenCalledWith('track-1-insert-2', { resonance: 5 })
+    expect(onAddDevice).not.toHaveBeenCalled()
+  })
+
+  it('offers compressor and filter as addable insert devices', () => {
+    render(<TrackInspector track={createInspectorTrack()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
+
+    const options = Array.from(screen.getByLabelText('Add device').querySelectorAll('option')).map(
+      (option) => option.textContent
+    )
+
+    expect(options).toEqual(expect.arrayContaining(['Compressor', 'Filter']))
+  })
+
   it('keeps device chain and add device reachable after opening the collapsed section', () => {
     render(
       <TrackInspector

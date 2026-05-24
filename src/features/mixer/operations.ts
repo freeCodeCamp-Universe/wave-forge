@@ -43,6 +43,10 @@ const getDefaultInsertParams = (effectType: EffectType): MixerInsertParams => {
       return { delayTime: 0.25, feedback: 0.3, wet: 0.5 }
     case 'reverb':
       return { decay: 1.5, wet: 0.5 }
+    case 'compressor':
+      return { threshold: -24, ratio: 4, attack: 0.003, release: 0.25 }
+    case 'filter':
+      return { filterType: 'lowpass', cutoff: 1200, resonance: 1 }
   }
 }
 

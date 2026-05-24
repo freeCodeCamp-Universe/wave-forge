@@ -1,6 +1,6 @@
 import * as Tone from 'tone'
-import { GainEffect, ReverbEffect, DelayEffect } from './index'
-import type { EffectType, EffectInstance } from './types'
+import { CompressorEffect, FilterEffect, GainEffect, ReverbEffect, DelayEffect } from './index'
+import type { EffectType, EffectInstance, FilterEffectType } from './types'
 import { debug } from '../../logging/logger'
 
 export interface TrackEffects {
@@ -85,6 +85,33 @@ export class EffectsChain {
         effect.setWet(Number(values.wet))
       }
     }
+
+    if (effect instanceof CompressorEffect) {
+      if ('threshold' in values) {
+        effect.setThreshold(Number(values.threshold))
+      }
+      if ('ratio' in values) {
+        effect.setRatio(Number(values.ratio))
+      }
+      if ('attack' in values) {
+        effect.setAttack(Number(values.attack))
+      }
+      if ('release' in values) {
+        effect.setRelease(Number(values.release))
+      }
+    }
+
+    if (effect instanceof FilterEffect) {
+      if ('filterType' in values) {
+        effect.setFilterType(String(values.filterType))
+      }
+      if ('cutoff' in values) {
+        effect.setCutoff(Number(values.cutoff))
+      }
+      if ('resonance' in values) {
+        effect.setResonance(Number(values.resonance))
+      }
+    }
   }
 
   addEffect(type: EffectType, params?: Record<string, unknown>): EffectInstance {
@@ -99,6 +126,20 @@ export class EffectsChain {
         break
       case 'delay':
         effect = new DelayEffect(params as { delayTime?: number; wet?: number; feedback?: number })
+        break
+      case 'compressor':
+        effect = new CompressorEffect(
+          params as { threshold?: number; ratio?: number; attack?: number; release?: number }
+        )
+        break
+      case 'filter':
+        effect = new FilterEffect(
+          params as {
+            filterType?: FilterEffectType
+            cutoff?: number
+            resonance?: number
+          }
+        )
         break
       default:
         throw new Error(`Unknown effect type: ${type}`)

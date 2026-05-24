@@ -14,6 +14,15 @@ const DEVICE_OPTIONS: Array<{ value: EffectType; label: string }> = [
   { value: 'gain', label: 'Gain' },
   { value: 'delay', label: 'Delay' },
   { value: 'reverb', label: 'Reverb' },
+  { value: 'compressor', label: 'Compressor' },
+  { value: 'filter', label: 'Filter' },
+]
+
+const FILTER_TYPE_OPTIONS: NonNullable<MixerInsertParams['filterType']>[] = [
+  'lowpass',
+  'highpass',
+  'bandpass',
+  'notch',
 ]
 
 type InspectorTrack = {
@@ -299,6 +308,131 @@ const TrackInspector = ({
               onChange={(event) =>
                 onDeviceParamChange?.(device.id, {
                   wet: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+
+      {effectType === 'compressor' && (
+        <>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Threshold</span>
+            <input
+              type="range"
+              min="-60"
+              max="0"
+              step="1"
+              value={getNumberParam(device.params, 'threshold', -24)}
+              aria-label={`${label} threshold`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  threshold: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Ratio</span>
+            <input
+              type="range"
+              min="1"
+              max="20"
+              step="0.1"
+              value={getNumberParam(device.params, 'ratio', 4)}
+              aria-label={`${label} ratio`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  ratio: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Attack</span>
+            <input
+              type="range"
+              min="0.001"
+              max="1"
+              step="0.001"
+              value={getNumberParam(device.params, 'attack', 0.003)}
+              aria-label={`${label} attack`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  attack: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Release</span>
+            <input
+              type="range"
+              min="0.01"
+              max="2"
+              step="0.01"
+              value={getNumberParam(device.params, 'release', 0.25)}
+              aria-label={`${label} release`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  release: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+        </>
+      )}
+
+      {effectType === 'filter' && (
+        <>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Type</span>
+            <select
+              className="instrument-control__select"
+              value={device.params.filterType ?? 'lowpass'}
+              aria-label={`${label} type`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  filterType: event.target.value as MixerInsertParams['filterType'],
+                })
+              }
+            >
+              {FILTER_TYPE_OPTIONS.map((filterType) => (
+                <option key={filterType} value={filterType}>
+                  {filterType}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Cutoff</span>
+            <input
+              type="range"
+              min="20"
+              max="20000"
+              step="1"
+              value={getNumberParam(device.params, 'cutoff', 1200)}
+              aria-label={`${label} cutoff`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  cutoff: parseFloat(event.target.value),
+                })
+              }
+            />
+          </label>
+          <label className="device__slider-group">
+            <span className="device__slider-label">Q</span>
+            <input
+              type="range"
+              min="0.1"
+              max="20"
+              step="0.1"
+              value={getNumberParam(device.params, 'resonance', 1)}
+              aria-label={`${label} resonance`}
+              onChange={(event) =>
+                onDeviceParamChange?.(device.id, {
+                  resonance: parseFloat(event.target.value),
                 })
               }
             />

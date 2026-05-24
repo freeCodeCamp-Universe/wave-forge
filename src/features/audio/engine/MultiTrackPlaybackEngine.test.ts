@@ -754,11 +754,21 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     let mixerState = createMixerStateFromTracks(timeline.tracks)
     mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'gain')
     mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', { gain: 0.65 })
-    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'delay')
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'compressor')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-2', {
+      threshold: -18,
+      ratio: 8,
+    })
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-3', 'filter')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-3', {
+      filterType: 'highpass',
+      cutoff: 440,
+      resonance: 2,
+    })
     mixerState = toggleChannelMute(mixerState, 'track-2')
     mixerState = toggleChannelSolo(mixerState, 'track-2')
 
-    const disabledInsert = mixerState.trackChannels[0].inserts[1].id
+    const disabledInsert = mixerState.trackChannels[0].inserts[2].id
     mixerState = {
       ...mixerState,
       trackChannels: mixerState.trackChannels.map((channel) =>
@@ -782,9 +792,13 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
         .getTrackChain('track-1')
         ?.effectsChain.getEffects()
         .map((effect) => effect.type)
-    ).toEqual(['gain'])
+    ).toEqual(['gain', 'compressor'])
     expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0].params).toMatchObject({
       gain: 0.65,
+    })
+    expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[1].params).toMatchObject({
+      threshold: -18,
+      ratio: 8,
     })
     const gainEffect = engine.getTrackChain('track-1')?.effectsChain.getEffects()[0]
     mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', { gain: 0.3 })
@@ -792,6 +806,34 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0]).toBe(gainEffect)
     expect(engine.getTrackChain('track-1')?.effectsChain.getEffects()[0].params).toMatchObject({
       gain: 0.3,
+    })
+
+    mixerState = {
+      ...mixerState,
+      trackChannels: mixerState.trackChannels.map((channel) =>
+        channel.id === 'track-1'
+          ? {
+              ...channel,
+              inserts: channel.inserts.map((insert) =>
+                insert.id === disabledInsert ? { ...insert, enabled: true } : insert
+              ),
+            }
+          : channel
+      ),
+    }
+    engine.updateMixerState(mixerState)
+    const updatedTrackEffects = engine.getTrackChain('track-1')?.effectsChain.getEffects() ?? []
+    expect(updatedTrackEffects.map((effect) => effect.type)).toEqual([
+      'gain',
+      'compressor',
+      'filter',
+    ])
+    expect(updatedTrackEffects[0].params).toMatchObject({ gain: 0.3 })
+    expect(updatedTrackEffects[1].params).toMatchObject({ threshold: -18, ratio: 8 })
+    expect(updatedTrackEffects[2].params).toMatchObject({
+      filterType: 'highpass',
+      cutoff: 440,
+      resonance: 2,
     })
     expect(
       engine

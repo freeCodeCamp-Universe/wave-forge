@@ -1,7 +1,10 @@
+import type { MixerState } from '../../mixer/types'
+
 export interface RenderConfig {
   sampleRate: number
   startTime: number
   duration: number
+  mixerState?: MixerState
 }
 
 export interface RenderProgress {

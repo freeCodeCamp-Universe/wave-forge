@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TimelineState } from '../../timeline/types'
 import type { RenderConfig } from './types'
+import {
+  createMixerStateFromTracks,
+  setInsertEffect,
+  setInsertParams,
+} from '../../mixer/operations'
 
 const { loadFromBlobMock, encodeWAVMock } = vi.hoisted(() => ({
   loadFromBlobMock: vi.fn(),
@@ -71,6 +76,21 @@ describe('OfflineRenderer', () => {
     stop: ReturnType<typeof vi.fn>
     onended: (() => void) | null
   }> = []
+  const createdCompressors: Array<{
+    threshold: { value: number }
+    ratio: { value: number }
+    attack: { value: number }
+    release: { value: number }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  const createdFilters: Array<{
+    type: BiquadFilterType
+    frequency: { value: number }
+    Q: { value: number }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
 
   const createGainMock = vi.fn(() => {
     const gainNode = {
@@ -108,6 +128,29 @@ describe('OfflineRenderer', () => {
     createdOscillators.push(oscillator)
     return oscillator
   })
+  const createDynamicsCompressorMock = vi.fn(() => {
+    const compressor = {
+      threshold: { value: -24 },
+      ratio: { value: 4 },
+      attack: { value: 0.003 },
+      release: { value: 0.25 },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdCompressors.push(compressor)
+    return compressor
+  })
+  const createBiquadFilterMock = vi.fn(() => {
+    const filter = {
+      type: 'lowpass' as BiquadFilterType,
+      frequency: { value: 1200 },
+      Q: { value: 1 },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdFilters.push(filter)
+    return filter
+  })
   const startRenderingMock = vi.fn(async () => renderedBuffer)
 
   const offlineAudioContextCtor = vi.fn(() => ({
@@ -116,6 +159,8 @@ describe('OfflineRenderer', () => {
     createGain: createGainMock,
     createBufferSource: createBufferSourceMock,
     createOscillator: createOscillatorMock,
+    createDynamicsCompressor: createDynamicsCompressorMock,
+    createBiquadFilter: createBiquadFilterMock,
     startRendering: startRenderingMock,
   }))
 
@@ -124,6 +169,8 @@ describe('OfflineRenderer', () => {
     createdGainNodes.length = 0
     createdSourceNodes.length = 0
     createdOscillators.length = 0
+    createdCompressors.length = 0
+    createdFilters.length = 0
 
     Object.defineProperty(globalThis, 'OfflineAudioContext', {
       writable: true,
@@ -357,6 +404,71 @@ describe('OfflineRenderer', () => {
     )
 
     expect(createdGainNodes[0].gain.value).toBe(0.5)
+  })
+
+  it('applies compressor and filter mixer inserts during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-1', 'compressor')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-1', {
+      threshold: -18,
+      ratio: 8,
+      attack: 0.02,
+      release: 0.6,
+    })
+    mixerState = setInsertEffect(mixerState, 'track-1', 'track-1-insert-2', 'filter')
+    mixerState = setInsertParams(mixerState, 'track-1', 'track-1-insert-2', {
+      filterType: 'bandpass',
+      cutoff: 2400,
+      resonance: 5,
+    })
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ mixerState })
+    )
+
+    expect(createDynamicsCompressorMock).toHaveBeenCalledTimes(1)
+    expect(createdCompressors[0]).toMatchObject({
+      threshold: { value: -18 },
+      ratio: { value: 8 },
+      attack: { value: 0.02 },
+      release: { value: 0.6 },
+    })
+    expect(createBiquadFilterMock).toHaveBeenCalledTimes(1)
+    expect(createdFilters[0]).toMatchObject({
+      type: 'bandpass',
+      frequency: { value: 2400 },
+      Q: { value: 5 },
+    })
+    expect(createdGainNodes[0].connect).toHaveBeenCalledWith(createdCompressors[0])
+    expect(createdCompressors[0].connect).toHaveBeenCalledWith(createdFilters[0])
   })
 
   it('schedules volume automation during offline rendering', async () => {

@@ -124,6 +124,17 @@ const mockFilter = vi.fn((frequency = 350, type = 'lowpass') => ({
   connect: vi.fn(),
   disconnect: vi.fn(),
 }))
+const mockCompressor = vi.fn(
+  (options?: { threshold?: number; ratio?: number; attack?: number; release?: number }) => ({
+    threshold: { value: options?.threshold ?? -24 },
+    ratio: { value: options?.ratio ?? 4 },
+    attack: { value: options?.attack ?? 0.003 },
+    release: { value: options?.release ?? 0.25 },
+    dispose: vi.fn(),
+    connect: vi.fn(),
+    disconnect: vi.fn(),
+  })
+)
 const mockReverb = vi.fn(() => ({
   decay: 1.5,
   generate: vi.fn().mockResolvedValue(undefined),
@@ -178,6 +189,7 @@ vi.mock('tone', () => {
       Panner: mockPanner,
       Analyser: mockAnalyser,
       Filter: mockFilter,
+      Compressor: mockCompressor,
       Reverb: mockReverb,
       FeedbackDelay: mockFeedbackDelay,
       CrossFade: mockCrossFade,
@@ -197,6 +209,7 @@ vi.mock('tone', () => {
     Panner: mockPanner,
     Analyser: mockAnalyser,
     Filter: mockFilter,
+    Compressor: mockCompressor,
     Reverb: mockReverb,
     FeedbackDelay: mockFeedbackDelay,
     CrossFade: mockCrossFade,

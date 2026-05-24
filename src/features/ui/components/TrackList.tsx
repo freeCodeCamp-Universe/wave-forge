@@ -8,6 +8,8 @@ const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
   { value: 'gain', label: 'GainEffect' },
   { value: 'delay', label: 'DelayEffect' },
   { value: 'reverb', label: 'ReverbEffect' },
+  { value: 'compressor', label: 'CompressorEffect' },
+  { value: 'filter', label: 'FilterEffect' },
 ]
 
 const TRACK_COLORS = [

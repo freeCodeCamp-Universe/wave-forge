@@ -397,6 +397,13 @@ describe('mixer operations', () => {
 
     const withTrackInsert = setInsertEffect(state, 'track-1', 'track-1-insert-1', 'reverb')
     const withMasterInsert = setInsertEffect(withTrackInsert, 'master', 'master-insert-1', 'delay')
+    const withCompressor = setInsertEffect(
+      withMasterInsert,
+      'track-1',
+      'track-1-insert-2',
+      'compressor'
+    )
+    const withFilter = setInsertEffect(withCompressor, 'master', 'master-insert-2', 'filter')
     const removed = removeInsertEffect(withMasterInsert, 'track-1', 'track-1-insert-1')
 
     expect(withTrackInsert.trackChannels[0].inserts[0]).toMatchObject({
@@ -405,6 +412,16 @@ describe('mixer operations', () => {
       enabled: true,
     })
     expect(withMasterInsert.masterChannel.inserts[0].effectType).toBe('delay')
+    expect(withCompressor.trackChannels[0].inserts[1]).toMatchObject({
+      effectType: 'compressor',
+      params: { threshold: -24, ratio: 4, attack: 0.003, release: 0.25 },
+      enabled: true,
+    })
+    expect(withFilter.masterChannel.inserts[1]).toMatchObject({
+      effectType: 'filter',
+      params: { filterType: 'lowpass', cutoff: 1200, resonance: 1 },
+      enabled: true,
+    })
     expect(removed.trackChannels[0].inserts[0]).toMatchObject({
       effectType: null,
       params: {},
@@ -431,6 +448,45 @@ describe('mixer operations', () => {
       delayTime: 0.25,
       feedback: 0.3,
       wet: 0.5,
+    })
+  })
+
+  it('persists compressor and filter insert params in mixer state updates', () => {
+    const state = createState()
+    const withCompressor = setInsertEffect(state, 'track-1', 'insert-1', 'compressor')
+    const withCompressorParams = setInsertParams(withCompressor, 'track-1', 'insert-1', {
+      threshold: -18,
+      ratio: 8,
+      attack: 0.02,
+      release: 0.6,
+    })
+    const withFilter = setInsertEffect(
+      withCompressorParams,
+      'aux-reverb',
+      'aux-reverb-insert-1',
+      'filter'
+    )
+    const next = setInsertParams(withFilter, 'aux-reverb', 'aux-reverb-insert-1', {
+      filterType: 'bandpass',
+      cutoff: 2400,
+      resonance: 5,
+    })
+
+    expect(next.trackChannels[0].inserts[0].params).toEqual({
+      threshold: -18,
+      ratio: 8,
+      attack: 0.02,
+      release: 0.6,
+    })
+    expect(next.auxBusChannels[0].inserts[0].params).toEqual({
+      filterType: 'bandpass',
+      cutoff: 2400,
+      resonance: 5,
+    })
+    expect(withFilter.auxBusChannels[0].inserts[0].params).toEqual({
+      filterType: 'lowpass',
+      cutoff: 1200,
+      resonance: 1,
     })
   })
 })

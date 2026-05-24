@@ -5,6 +5,7 @@ import {
   interpolateAutomationValue,
   sortAutomationPoints,
 } from '../../timeline/automation'
+import type { MixerInsertSlot } from '../../mixer/types'
 import { midiClipToScheduledNotes } from '../scheduler'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
@@ -102,12 +103,26 @@ export class OfflineRenderer {
     const activeTracks = timeline.tracks.filter(
       (track) => !track.muted && (!hasSoloTracks || track.solo)
     )
+    const masterInput = this.createOfflineInsertChain(
+      context,
+      config.mixerState?.masterChannel.inserts ?? [],
+      context.destination
+    )
 
     for (const track of activeTracks) {
       const trackGain = context.createGain()
       trackGain.gain.value = this.resolveTrackGain(track.volume)
       this.applyVolumeAutomation(trackGain.gain, timeline, track, config)
-      trackGain.connect(context.destination)
+
+      const mixerChannel = config.mixerState?.trackChannels.find(
+        (channel) => channel.trackId === track.id
+      )
+      const trackOutput = this.createOfflineInsertChain(
+        context,
+        mixerChannel?.inserts ?? [],
+        masterInput
+      )
+      trackGain.connect(trackOutput)
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
@@ -147,6 +162,56 @@ export class OfflineRenderer {
         clipSource.connect(trackGain)
         clipSource.start(scheduledStartSeconds, offsetSeconds, scheduledDurationSeconds)
       }
+    }
+  }
+
+  private createOfflineInsertChain(
+    context: OfflineAudioContext,
+    inserts: MixerInsertSlot[],
+    destination: AudioNode
+  ): AudioNode {
+    const nodes = inserts
+      .filter((insert) => insert.enabled && insert.effectType)
+      .map((insert) => this.createOfflineInsertNode(context, insert))
+      .filter((node): node is AudioNode => Boolean(node))
+
+    if (nodes.length === 0) return destination
+
+    for (let index = 0; index < nodes.length - 1; index++) {
+      nodes[index].connect(nodes[index + 1])
+    }
+    nodes[nodes.length - 1].connect(destination)
+
+    return nodes[0]
+  }
+
+  private createOfflineInsertNode(
+    context: OfflineAudioContext,
+    insert: MixerInsertSlot
+  ): AudioNode | null {
+    switch (insert.effectType) {
+      case 'gain': {
+        const node = context.createGain()
+        node.gain.value = Number(insert.params.gain ?? 1)
+        return node
+      }
+      case 'compressor': {
+        const node = context.createDynamicsCompressor()
+        node.threshold.value = Number(insert.params.threshold ?? -24)
+        node.ratio.value = Number(insert.params.ratio ?? 4)
+        node.attack.value = Number(insert.params.attack ?? 0.003)
+        node.release.value = Number(insert.params.release ?? 0.25)
+        return node
+      }
+      case 'filter': {
+        const node = context.createBiquadFilter()
+        node.type = insert.params.filterType ?? 'lowpass'
+        node.frequency.value = Number(insert.params.cutoff ?? 1200)
+        node.Q.value = Number(insert.params.resonance ?? 1)
+        return node
+      }
+      default:
+        return null
     }
   }
 

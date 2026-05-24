@@ -20,7 +20,8 @@ interface UseExportReturn {
   exportWAV: (
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
-    filename?: string
+    filename?: string,
+    mixerState?: MixerState
   ) => Promise<boolean>
   exportStems: (
     timeline: TimelineState,
@@ -56,7 +57,8 @@ export const useExport = (): UseExportReturn => {
     async (
       timeline: TimelineState,
       audioBlobs: Map<string, Blob>,
-      filename = 'export.wav'
+      filename = 'export.wav',
+      mixerState?: MixerState
     ): Promise<boolean> => {
       if (status === 'exporting') return false
 
@@ -85,6 +87,7 @@ export const useExport = (): UseExportReturn => {
             sampleRate: 44100,
             startTime: 0,
             duration,
+            mixerState,
           },
           (p: RenderProgress) => {
             setPhase(p.phase)
@@ -164,6 +167,7 @@ export const useExport = (): UseExportReturn => {
               sampleRate: 44100,
               startTime: 0,
               duration,
+              mixerState,
             },
             (p: RenderProgress) => {
               setPhase(p.phase)

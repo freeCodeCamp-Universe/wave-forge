@@ -1599,8 +1599,8 @@ function App() {
         // Skip buffers that can't be fetched (e.g. expired object URLs)
       }
     }
-    await exportWAV(timeline, blobMap, getProjectWavFilename(projectName))
-  }, [exportWAV, projectName, timeline])
+    await exportWAV(timeline, blobMap, getProjectWavFilename(projectName), mixerState)
+  }, [exportWAV, mixerState, projectName, timeline])
 
   const collectTimelineAudioBlobs = useCallback(async (sourceTimeline: TimelineState) => {
     const blobMap = new Map<string, Blob>()
@@ -1648,6 +1648,7 @@ function App() {
           sampleRate: 44100,
           startTime: 0,
           duration,
+          mixerState,
         })
         const audioBufferId = URL.createObjectURL(result.blob)
         const waveformData = await extractWaveformData(result.blob).catch(() => [])
@@ -1657,7 +1658,7 @@ function App() {
         renderer.dispose()
       }
     },
-    [collectTimelineAudioBlobs, timeline]
+    [collectTimelineAudioBlobs, mixerState, timeline]
   )
 
   const finishRecording = useCallback(async () => {

@@ -28,6 +28,13 @@ export interface MixerInsertParams {
   wet?: number
   decay?: number
   preDelay?: number
+  threshold?: number
+  ratio?: number
+  attack?: number
+  release?: number
+  filterType?: 'lowpass' | 'highpass' | 'bandpass' | 'notch'
+  cutoff?: number
+  resonance?: number
 }
 
 export interface MixerTrackChannel {
