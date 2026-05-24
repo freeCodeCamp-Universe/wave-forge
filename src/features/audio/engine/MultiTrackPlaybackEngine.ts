@@ -72,6 +72,9 @@ export class MultiTrackPlaybackEngine {
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
   private midiSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
+  private midiSynthSignatures: Map<string, string> = new Map()
+  private midiAuditionSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
+  private midiAuditionSynthSignatures: Map<string, string> = new Map()
   private midiEventIds: number[] = []
   private automationEventIds: number[] = []
   private isPlaying = false
@@ -83,6 +86,7 @@ export class MultiTrackPlaybackEngine {
   private lastScheduleStats: PlaybackScheduleStats = createEmptyScheduleStats()
 
   initializeTracks(tracks: Track[], mixerState?: MixerState): void {
+    this.disposeMidiAudition()
     this.disposeTrackChains()
     this.disposeAuxBusChains()
     this.disposeMasterBus()
@@ -339,6 +343,48 @@ export class MultiTrackPlaybackEngine {
 
   getLastScheduleStats(): PlaybackScheduleStats {
     return { ...this.lastScheduleStats }
+  }
+
+  async auditionNote(
+    trackId: string,
+    pitch: number,
+    velocity = 100,
+    durationSeconds = 0.75
+  ): Promise<boolean> {
+    const chain = this.trackChains.get(trackId)
+    if (!chain || chain.track.type !== 'midi' || !this.shouldAuditionTrack(chain.track)) {
+      return false
+    }
+
+    const synth = await this.getOrCreateMidiInstrument(
+      trackId,
+      chain,
+      this.midiAuditionSynths,
+      this.midiAuditionSynthSignatures
+    )
+    if (!synth) {
+      return false
+    }
+
+    synth.auditionNote(pitch, velocity, durationSeconds)
+    return true
+  }
+
+  releaseAuditionNotes(trackId?: string): void {
+    const time = this.getAudioContextTime()
+    const synths = trackId
+      ? [this.midiAuditionSynths.get(trackId)].filter(
+          (synth): synth is SimpleSynth | SamplerInstrument => Boolean(synth)
+        )
+      : Array.from(this.midiAuditionSynths.values())
+
+    for (const synth of synths) {
+      synth.releaseAll(time)
+    }
+
+    if (trackId) {
+      return
+    }
   }
 
   configureTransportLoop(loopRegion: { startSeconds: number; endSeconds: number } | null): void {
@@ -624,6 +670,21 @@ export class MultiTrackPlaybackEngine {
     return hasSolo ? mixerChannel.soloed : !mixerChannel.muted
   }
 
+  private shouldAuditionTrack(track: Track): boolean {
+    if (this.mixerState?.masterChannel.muted) {
+      return false
+    }
+
+    if (this.mixerState) {
+      const mixerChannel = this.getMixerChannelForTrack(track.id)
+      const hasSolo = this.mixerState.trackChannels.some((channel) => channel.soloed)
+      return hasSolo ? Boolean(mixerChannel?.soloed) : !mixerChannel?.muted
+    }
+
+    const hasSolo = Array.from(this.trackChains.values()).some((chain) => chain.track.solo)
+    return hasSolo ? track.solo : !track.muted
+  }
+
   private dbToGain(volumeDb: number): number {
     if (volumeDb <= -60) {
       return 0
@@ -755,12 +816,37 @@ export class MultiTrackPlaybackEngine {
     return this.masterEffectsChain?.inputNode ?? null
   }
 
+  private getInstrumentSignature(track: Track): string {
+    const instrument = track.instrument
+    return JSON.stringify({
+      kind: instrument?.kind ?? 'simple-synth',
+      waveform: instrument?.waveform ?? 'triangle',
+      volume: instrument?.volume ?? 0.8,
+      sampleBufferId: instrument?.sampleBufferId ?? '',
+      rootPitch: instrument?.rootPitch ?? 60,
+      attackSeconds: instrument?.attackSeconds ?? null,
+      decaySeconds: instrument?.decaySeconds ?? null,
+      sustainLevel: instrument?.sustainLevel ?? null,
+      releaseSeconds: instrument?.releaseSeconds ?? null,
+      trimStartSeconds: instrument?.trimStartSeconds ?? null,
+      trimEndSeconds: instrument?.trimEndSeconds ?? null,
+    })
+  }
+
   private async getOrCreateMidiInstrument(
     trackId: string,
-    chain: TrackSignalChain
+    chain: TrackSignalChain,
+    synthCache = this.midiSynths,
+    signatureCache = this.midiSynthSignatures
   ): Promise<SimpleSynth | SamplerInstrument | null> {
-    const existing = this.midiSynths.get(trackId)
-    if (existing) return existing
+    const signature = this.getInstrumentSignature(chain.track)
+    const existing = synthCache.get(trackId)
+    if (existing && signatureCache.get(trackId) === signature) return existing
+    if (existing) {
+      existing.dispose()
+      synthCache.delete(trackId)
+      signatureCache.delete(trackId)
+    }
 
     const toneContext = Tone.getContext() as unknown as {
       rawContext?: AudioContext
@@ -797,7 +883,8 @@ export class MultiTrackPlaybackEngine {
         trimStartSeconds: chain.track.instrument.trimStartSeconds,
         trimEndSeconds: chain.track.instrument.trimEndSeconds,
       })
-      this.midiSynths.set(trackId, sampler)
+      synthCache.set(trackId, sampler)
+      signatureCache.set(trackId, signature)
       return sampler
     }
 
@@ -806,7 +893,8 @@ export class MultiTrackPlaybackEngine {
       output,
       waveform: chain.track.instrument?.waveform ?? 'triangle',
     })
-    this.midiSynths.set(trackId, simpleSynth)
+    synthCache.set(trackId, simpleSynth)
+    signatureCache.set(trackId, signature)
     return simpleSynth
   }
 
@@ -827,16 +915,20 @@ export class MultiTrackPlaybackEngine {
   }
 
   private releaseMidiVoices(): void {
+    const time = this.getAudioContextTime()
+
+    for (const synth of this.midiSynths.values()) {
+      synth.releaseAll(time)
+    }
+  }
+
+  private getAudioContextTime(): number {
     const toneContext = Tone.getContext() as unknown as {
       rawContext?: AudioContext
       context?: AudioContext
     }
     const audioContext = toneContext.rawContext ?? toneContext.context
-    const time = audioContext?.currentTime ?? 0
-
-    for (const synth of this.midiSynths.values()) {
-      synth.releaseAll(time)
-    }
+    return audioContext?.currentTime ?? 0
   }
 
   private disposeMidiPlayback(): void {
@@ -849,6 +941,16 @@ export class MultiTrackPlaybackEngine {
       synth.dispose()
     }
     this.midiSynths.clear()
+    this.midiSynthSignatures.clear()
+  }
+
+  private disposeMidiAudition(): void {
+    this.releaseAuditionNotes()
+    for (const synth of this.midiAuditionSynths.values()) {
+      synth.dispose()
+    }
+    this.midiAuditionSynths.clear()
+    this.midiAuditionSynthSignatures.clear()
   }
 
   private disposeScheduledAutomation(): void {
@@ -1013,6 +1115,7 @@ export class MultiTrackPlaybackEngine {
 
   dispose(): void {
     this.stop()
+    this.disposeMidiAudition()
     this.disposePlayers()
     this.disposeTrackChains()
     this.disposeAuxBusChains()

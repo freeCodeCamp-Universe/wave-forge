@@ -3488,16 +3488,26 @@ button.mixer-slot {
 }
 
 .piano-roll__pitch-label {
+  border: 0;
   font-family: var(--font-mono);
   font-size: 0.55rem;
   color: var(--muted-color);
   padding: 0 0.5rem;
   width: 64px;
+  height: 100%;
+  text-align: left;
   flex-shrink: 0;
   position: sticky;
   left: 0;
   z-index: 4;
   background: transparent;
+  cursor: pointer;
+}
+
+.piano-roll__pitch-label:hover,
+.piano-roll__pitch-label:focus-visible {
+  color: var(--accent-blue, #99c9ff);
+  outline: none;
 }
 
 .piano-roll__beat-line {

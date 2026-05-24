@@ -25,6 +25,9 @@ const DEFAULT_RELEASE_SECONDS = 0.2
 const DEFAULT_EMERGENCY_RELEASE_SECONDS = 0.03
 const DEFAULT_WAVEFORM: SimpleSynthWaveform = 'triangle'
 const DEFAULT_MIDI_VELOCITY = 100
+const DEFAULT_AUDITION_DURATION_SECONDS = 0.75
+const MIN_AUDITION_DURATION_SECONDS = 0.05
+const MAX_AUDITION_DURATION_SECONDS = 2
 const MIN_VELOCITY_GAIN = 0.02
 const MAX_VELOCITY_GAIN = 0.9
 const VELOCITY_CURVE_POWER = 2
@@ -63,6 +66,7 @@ export class SimpleSynth {
   private readonly releaseSeconds: number
   private readonly emergencyReleaseSeconds: number
   private readonly voices = new Map<number, ActiveVoice>()
+  private readonly auditionVoices = new Set<ActiveVoice>()
   private disposed = false
 
   constructor(options: SimpleSynthOptions = {}) {
@@ -91,6 +95,131 @@ export class SimpleSynth {
     this.noteOff(pitch, time)
 
     const startTime = Math.max(this.context.currentTime, time)
+    const voice = this.createVoice(pitch, startTime, velocity, () => {
+      if (this.voices.get(pitch) === voice) {
+        this.voices.delete(pitch)
+      }
+    })
+
+    this.voices.set(pitch, voice)
+  }
+
+  noteOff(pitch: number, time = this.context.currentTime): void {
+    const voice = this.voices.get(pitch)
+    if (!voice) return
+    if (Number.isFinite(voice.stopTime)) return
+
+    this.releaseVoice(voice, Math.max(this.context.currentTime, time), this.releaseSeconds)
+  }
+
+  releaseAll(time = this.context.currentTime): void {
+    const releaseStartTime = Math.max(this.context.currentTime, time)
+    for (const voice of this.voices.values()) {
+      if (!Number.isFinite(voice.stopTime)) {
+        this.releaseVoice(voice, releaseStartTime, this.emergencyReleaseSeconds)
+      }
+    }
+    for (const voice of this.auditionVoices) {
+      if (voice.stopTime > releaseStartTime) {
+        this.releaseVoice(voice, releaseStartTime, this.emergencyReleaseSeconds)
+      }
+    }
+  }
+
+  triggerNote(
+    pitch: number,
+    startTime: number,
+    duration: number,
+    velocity = DEFAULT_MIDI_VELOCITY
+  ): void {
+    this.noteOn(pitch, startTime, velocity)
+    this.noteOff(pitch, startTime + Math.max(0, duration))
+  }
+
+  auditionNote(
+    pitch: number,
+    velocity = DEFAULT_MIDI_VELOCITY,
+    durationSeconds = DEFAULT_AUDITION_DURATION_SECONDS
+  ): void {
+    this.assertNotDisposed()
+
+    const startTime = this.context.currentTime
+    const duration = clamp(
+      Number.isFinite(durationSeconds) ? durationSeconds : DEFAULT_AUDITION_DURATION_SECONDS,
+      MIN_AUDITION_DURATION_SECONDS,
+      MAX_AUDITION_DURATION_SECONDS
+    )
+    const voice = this.createVoice(pitch, startTime, velocity, () => {
+      this.auditionVoices.delete(voice)
+    })
+
+    this.auditionVoices.add(voice)
+    this.releaseVoice(voice, startTime + duration, this.releaseSeconds)
+  }
+
+  connect(destination: AudioNode): void {
+    this.output.connect(destination)
+  }
+
+  disconnect(): void {
+    this.output.disconnect()
+  }
+
+  getActiveVoiceCount(): number {
+    return this.voices.size + this.auditionVoices.size
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+
+    for (const [pitch, voice] of this.voices) {
+      const stopTime = Math.max(this.context.currentTime, voice.stopTime)
+      try {
+        voice.oscillator.stop(stopTime)
+      } catch {
+        // Oscillators may already be stopped by a scheduled noteOff.
+      }
+      voice.oscillator.disconnect()
+      voice.gain.disconnect()
+      this.voices.delete(pitch)
+    }
+
+    for (const voice of this.auditionVoices) {
+      const stopTime = Math.max(this.context.currentTime, voice.stopTime)
+      try {
+        voice.oscillator.stop(stopTime)
+      } catch {
+        // Oscillators may already be stopped by a scheduled release.
+      }
+      voice.oscillator.disconnect()
+      voice.gain.disconnect()
+    }
+    this.auditionVoices.clear()
+
+    if (this.ownsOutput) {
+      this.output.disconnect()
+    }
+
+    this.disposed = true
+  }
+
+  private assertNotDisposed(): void {
+    if (this.disposed) {
+      throw new Error('SimpleSynth has been disposed')
+    }
+  }
+
+  private getVelocityAttackSeconds(normalizedVelocity: number): number {
+    const velocityAttackScale = 1.6 - normalizedVelocity * 0.8
+    return clamp(this.attackSeconds * velocityAttackScale, 0.003, this.attackSeconds * 2.5)
+  }
+
+  private createVoice(
+    pitch: number,
+    startTime: number,
+    velocity: number,
+    onEnded: () => void
+  ): ActiveVoice {
     const velocityRatio = normalizeVelocityRatio(velocity)
     const gainPeak = normalizeVelocity(velocity)
     const sustainGain = gainPeak * this.sustainLevel
@@ -118,86 +247,12 @@ export class SimpleSynth {
       sustainGain,
     }
     oscillator.onended = () => {
-      if (this.voices.get(pitch) === voice) {
-        this.voices.delete(pitch)
-      }
+      onEnded()
       oscillator.disconnect()
       gain.disconnect()
     }
 
-    this.voices.set(pitch, voice)
-  }
-
-  noteOff(pitch: number, time = this.context.currentTime): void {
-    const voice = this.voices.get(pitch)
-    if (!voice) return
-    if (Number.isFinite(voice.stopTime)) return
-
-    this.releaseVoice(voice, Math.max(this.context.currentTime, time), this.releaseSeconds)
-  }
-
-  releaseAll(time = this.context.currentTime): void {
-    const releaseStartTime = Math.max(this.context.currentTime, time)
-    for (const voice of this.voices.values()) {
-      if (!Number.isFinite(voice.stopTime)) {
-        this.releaseVoice(voice, releaseStartTime, this.emergencyReleaseSeconds)
-      }
-    }
-  }
-
-  triggerNote(
-    pitch: number,
-    startTime: number,
-    duration: number,
-    velocity = DEFAULT_MIDI_VELOCITY
-  ): void {
-    this.noteOn(pitch, startTime, velocity)
-    this.noteOff(pitch, startTime + Math.max(0, duration))
-  }
-
-  connect(destination: AudioNode): void {
-    this.output.connect(destination)
-  }
-
-  disconnect(): void {
-    this.output.disconnect()
-  }
-
-  getActiveVoiceCount(): number {
-    return this.voices.size
-  }
-
-  dispose(): void {
-    if (this.disposed) return
-
-    for (const [pitch, voice] of this.voices) {
-      const stopTime = Math.max(this.context.currentTime, voice.stopTime)
-      try {
-        voice.oscillator.stop(stopTime)
-      } catch {
-        // Oscillators may already be stopped by a scheduled noteOff.
-      }
-      voice.oscillator.disconnect()
-      voice.gain.disconnect()
-      this.voices.delete(pitch)
-    }
-
-    if (this.ownsOutput) {
-      this.output.disconnect()
-    }
-
-    this.disposed = true
-  }
-
-  private assertNotDisposed(): void {
-    if (this.disposed) {
-      throw new Error('SimpleSynth has been disposed')
-    }
-  }
-
-  private getVelocityAttackSeconds(normalizedVelocity: number): number {
-    const velocityAttackScale = 1.6 - normalizedVelocity * 0.8
-    return clamp(this.attackSeconds * velocityAttackScale, 0.003, this.attackSeconds * 2.5)
+    return voice
   }
 
   private releaseVoice(voice: ActiveVoice, releaseStartTime: number, releaseSeconds: number): void {

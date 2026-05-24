@@ -153,6 +153,46 @@ describe('SimpleSynth', () => {
     expect(oscillator.stop).toHaveBeenCalledWith(3.7)
   })
 
+  it('auditions a one-shot note with automatic release timing', () => {
+    const context = new FakeAudioContext()
+    const synth = new SimpleSynth({
+      context: context as unknown as AudioContext,
+      releaseSeconds: 0.2,
+    })
+
+    context.currentTime = 4
+    synth.auditionNote(72, 90)
+
+    const oscillator = context.oscillators[0]
+    const gain = context.gains[1]
+
+    expect(oscillator.frequency.setValueAtTime).toHaveBeenCalledWith(midiPitchToFrequency(72), 4)
+    expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(4.75)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 4.95)
+    expect(oscillator.stop).toHaveBeenCalledWith(4.95)
+  })
+
+  it('clamps audition note duration and cleans up the preview voice when it ends', () => {
+    const context = new FakeAudioContext()
+    const synth = new SimpleSynth({
+      context: context as unknown as AudioContext,
+      releaseSeconds: 0.1,
+    })
+
+    synth.auditionNote(72, 90, 10)
+    expect(context.oscillators[0].stop).toHaveBeenCalledWith(2.1)
+    expect(synth.getActiveVoiceCount()).toBe(1)
+
+    context.oscillators[0].onended?.()
+
+    expect(synth.getActiveVoiceCount()).toBe(0)
+    expect(context.oscillators[0].disconnect).toHaveBeenCalled()
+    expect(context.gains[1].disconnect).toHaveBeenCalled()
+
+    synth.auditionNote(74, 90, 0)
+    expect(context.oscillators[1].stop.mock.calls[0][0]).toBeCloseTo(0.15)
+  })
+
   it('uses MIDI velocity values to change gain', () => {
     const context = new FakeAudioContext()
     const synth = new SimpleSynth({

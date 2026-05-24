@@ -17,6 +17,7 @@ interface PianoRollProps {
   isPlaying?: boolean
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
+  onAuditionNote?: (pitch: number, velocity: number) => void
 }
 
 const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -49,6 +50,7 @@ const DEFAULT_MIDI_VELOCITY = 100
 const MIN_MIDI_PITCH = MIN_PITCH
 const MAX_MIDI_PITCH = MAX_PITCH
 const MIN_NOTE_DURATION_BEATS = 0.01
+const AUDITION_RETRIGGER_INTERVAL_MS = 120
 export const PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH = 64
 export const PIANO_ROLL_GUTTER_WIDTH = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH
 export const PIANO_ROLL_BEAT_WIDTH = BEAT_WIDTH
@@ -669,6 +671,7 @@ const PianoRoll = ({
   isPlaying = false,
   onUpdateMidiNotes,
   onBeginMidiEdit,
+  onAuditionNote,
 }: PianoRollProps) => {
   const rootRef = useRef<HTMLDivElement>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -685,6 +688,7 @@ const PianoRoll = ({
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
+  const [isNoteAuditionEnabled, setIsNoteAuditionEnabled] = useState(true)
   const [pitchHeight, setPitchHeight] = useState(DEFAULT_PITCH_HEIGHT)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewport, setViewport] = useState<PianoRollViewport>(DEFAULT_PIANO_ROLL_VIEWPORT)
@@ -705,6 +709,7 @@ const PianoRoll = ({
   const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
   const hasRecordedEditHistoryRef = useRef(false)
   const hasInitializedVerticalScrollRef = useRef(false)
+  const lastAuditionRef = useRef<{ pitch: number; timestamp: number } | null>(null)
   notesRef.current = notes
   const rawClipDurationBeats =
     selectedClip?.type === 'midi'
@@ -803,6 +808,25 @@ const PianoRoll = ({
       onUpdateMidiNotes(nextNotes)
     },
     [onUpdateMidiNotes]
+  )
+
+  const auditionNote = useCallback(
+    (pitch: number, velocity = DEFAULT_MIDI_VELOCITY) => {
+      if (!isNoteAuditionEnabled || !onAuditionNote) return
+
+      const timestamp = performance.now()
+      const lastAudition = lastAuditionRef.current
+      if (
+        lastAudition?.pitch === pitch &&
+        timestamp - lastAudition.timestamp < AUDITION_RETRIGGER_INTERVAL_MS
+      ) {
+        return
+      }
+
+      lastAuditionRef.current = { pitch, timestamp }
+      onAuditionNote(pitch, velocity)
+    },
+    [isNoteAuditionEnabled, onAuditionNote]
   )
 
   const updateViewportFromContainer = useCallback(
@@ -958,7 +982,7 @@ const PianoRoll = ({
 
       return { pitch, beat }
     },
-    [snapIncrement, visiblePitches]
+    [pitchHeight, snapIncrement, visiblePitches]
   )
 
   const getGridPoint = useCallback((event: React.MouseEvent): { x: number; y: number } | null => {
@@ -1252,6 +1276,16 @@ const PianoRoll = ({
     updateNotes,
   ])
 
+  const handlePianoKeyMouseDown = useCallback(
+    (pitch: number) => (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.preventDefault()
+      event.stopPropagation()
+      rootRef.current?.focus()
+      auditionNote(pitch)
+    },
+    [auditionNote]
+  )
+
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
       const pos = getGridPosition(e)
@@ -1281,6 +1315,7 @@ const PianoRoll = ({
         createdNoteId = newNote.id
         updateNotes([...notesRef.current, newNote])
         selectNoteIds([newNote.id])
+        auditionNote(pitch, newNote.velocity)
       }
       pendingGridNoteRef.current = {
         startClientX: e.clientX,
@@ -1311,6 +1346,7 @@ const PianoRoll = ({
       scaleType,
       selectNoteIds,
       snapIncrement,
+      auditionNote,
       targetSelectedNoteIds,
       updateNotes,
     ]
@@ -1345,6 +1381,7 @@ const PianoRoll = ({
       }
 
       selectNoteIds(nextSelection)
+      auditionNote(note.pitch, getMidiVelocityValue(note.velocity))
       if (isToggleSelection && !nextSelection.includes(note.id)) {
         editStateRef.current = null
         return
@@ -1365,7 +1402,7 @@ const PianoRoll = ({
         originalNotes: getOriginalNotesForEdit(editedNoteIds),
       }
     },
-    [getOriginalNotesForEdit, selectNoteIds, selectedNoteId, targetSelectedNoteIds]
+    [getOriginalNotesForEdit, auditionNote, selectNoteIds, selectedNoteId, targetSelectedNoteIds]
   )
 
   const handleVelocityMouseDown = useCallback(
@@ -1512,6 +1549,8 @@ const PianoRoll = ({
 
       if (editState.mode === 'move') {
         const editedNoteIdSet = new Set(editState.editedNoteIds)
+        let nextAuditionPitch: number | null = null
+        let nextAuditionVelocity = DEFAULT_MIDI_VELOCITY
         updateNotes(
           currentNotes.map((note) => {
             if (!editedNoteIdSet.has(note.id)) return note
@@ -1530,6 +1569,11 @@ const PianoRoll = ({
             const snappedMovedPitch = isScaleSnapEnabled
               ? snapPitchToScale(movedPitch, scaleRoot, scaleType)
               : movedPitch
+            const nextPitch = clamp(snappedMovedPitch, MIN_PITCH, MAX_PITCH)
+            if (note.id === editState.noteId) {
+              nextAuditionPitch = nextPitch
+              nextAuditionVelocity = getMidiVelocityValue(note.velocity)
+            }
             return {
               ...note,
               startBeat: clamp(
@@ -1537,10 +1581,13 @@ const PianoRoll = ({
                 0,
                 maxStartBeat
               ),
-              pitch: clamp(snappedMovedPitch, MIN_PITCH, MAX_PITCH),
+              pitch: nextPitch,
             }
           })
         )
+        if (nextAuditionPitch !== null) {
+          auditionNote(nextAuditionPitch, nextAuditionVelocity)
+        }
         return
       }
 
@@ -1573,6 +1620,7 @@ const PianoRoll = ({
       scaleRoot,
       scaleType,
       snapIncrement,
+      auditionNote,
       updateNotes,
       updateVelocityTooltip,
       visiblePitches,
@@ -2182,6 +2230,14 @@ const PianoRoll = ({
             />
             Fold To Scale
           </label>
+          <label className="piano-roll__scale-snap">
+            <input
+              type="checkbox"
+              checked={isNoteAuditionEnabled}
+              onChange={(event) => setIsNoteAuditionEnabled(event.currentTarget.checked)}
+            />
+            Audition
+          </label>
           <button
             type="button"
             className="piano-roll__clear-btn"
@@ -2288,7 +2344,13 @@ const PianoRoll = ({
                   className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
                   style={{ top: i * pitchHeight, height: pitchHeight }}
                 >
-                  <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>
+                  <button
+                    type="button"
+                    className="piano-roll__pitch-label"
+                    onMouseDown={handlePianoKeyMouseDown(pitch)}
+                  >
+                    {getPitchName(pitch)}
+                  </button>
                 </div>
               )
             })}

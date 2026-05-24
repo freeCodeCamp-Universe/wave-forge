@@ -23,6 +23,7 @@ import {
   toggleChannelSolo,
 } from '../../mixer/operations'
 import { setAutomationPoint } from '../../timeline/automation'
+import { SimpleSynth, SamplerInstrument } from '../synth'
 
 const createTimeline = (): TimelineState => {
   const track1 = {
@@ -102,6 +103,81 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(track2?.gain.gain.value).toBe(0)
 
     engine.dispose()
+  })
+
+  it('auditions MIDI notes through the current SimpleSynth track instrument', async () => {
+    const auditionSpy = vi.spyOn(SimpleSynth.prototype, 'auditionNote')
+    const noteOnSpy = vi.spyOn(SimpleSynth.prototype, 'noteOn')
+    const track = {
+      ...createTrack('track-1', 'Keys', 'midi'),
+      instrument: { waveform: 'square' as const, volume: 0.5 },
+    }
+    const timeline: TimelineState = { ...createTimelineState(), tracks: [track] }
+    const mixerState = createMixerStateFromTracks(timeline.tracks)
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, mixerState)
+
+      await expect(engine.auditionNote('track-1', 64, 90)).resolves.toBe(true)
+
+      expect(auditionSpy).toHaveBeenCalledWith(64, 90, 0.75)
+      expect(noteOnSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      auditionSpy.mockRestore()
+      noteOnSpy.mockRestore()
+    }
+  })
+
+  it('auditions MIDI notes through SamplerInstrument when a sample is assigned', async () => {
+    const auditionSpy = vi.spyOn(SamplerInstrument.prototype, 'auditionNote')
+    const noteOnSpy = vi.spyOn(SamplerInstrument.prototype, 'noteOn')
+    const track = {
+      ...createTrack('track-1', 'Sampler', 'midi'),
+      instrument: {
+        kind: 'sampler' as const,
+        waveform: 'triangle' as const,
+        volume: 0.8,
+        sampleBufferId: 'sample-buffer',
+        rootPitch: 60,
+      },
+    }
+    const timeline: TimelineState = { ...createTimelineState(), tracks: [track] }
+    const mixerState = createMixerStateFromTracks(timeline.tracks)
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, mixerState)
+
+      await expect(engine.auditionNote('track-1', 67, 88)).resolves.toBe(true)
+
+      expect(auditionSpy).toHaveBeenCalledWith(67, 88, 0.75)
+      expect(noteOnSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      auditionSpy.mockRestore()
+      noteOnSpy.mockRestore()
+    }
+  })
+
+  it('does not audition muted MIDI tracks', async () => {
+    const auditionSpy = vi.spyOn(SimpleSynth.prototype, 'auditionNote')
+    const track = createTrack('track-1', 'Muted Keys', 'midi')
+    const timeline: TimelineState = { ...createTimelineState(), tracks: [track] }
+    const mixerState = toggleChannelMute(createMixerStateFromTracks(timeline.tracks), 'track-1')
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, mixerState)
+
+      await expect(engine.auditionNote('track-1', 60, 100)).resolves.toBe(false)
+
+      expect(auditionSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      auditionSpy.mockRestore()
+    }
   })
 
   it('applies interpolated volume and pan automation to track playback', () => {

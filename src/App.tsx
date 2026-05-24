@@ -467,6 +467,7 @@ function App() {
     ensureAudioReady,
     updateTrackVolume,
     updateTrackPan,
+    auditionMidiNote,
     engine,
     seekToSeconds,
   } = useTransport({
@@ -2078,6 +2079,14 @@ function App() {
     if (!selectedClipId) return
     recordUndoSnapshot()
   }, [recordUndoSnapshot, selectedClipId])
+
+  const handleAuditionMidiNote = useCallback(
+    (pitch: number, velocity: number) => {
+      if (!selectedClipTrack || selectedClipTrack.type !== 'midi') return
+      void auditionMidiNote(selectedClipTrack.id, pitch, velocity)
+    },
+    [auditionMidiNote, selectedClipTrack]
+  )
 
   const handleClipMetadataChange = useCallback(
     (patch: Partial<Clip>) => {
@@ -3928,6 +3937,7 @@ function App() {
                   isPlaying={isPlaying}
                   onUpdateMidiNotes={handleUpdateMidiNotes}
                   onBeginMidiEdit={handleBeginMidiEdit}
+                  onAuditionNote={handleAuditionMidiNote}
                 />
               </Suspense>
             ) : (

@@ -36,6 +36,12 @@ interface UseTransportReturn {
   updateTrackPan: (trackId: string, pan: number) => void
   updateMixerState: (mixerState: MixerState) => void
   getTrackChain: (trackId: string) => TrackSignalChain | undefined
+  auditionMidiNote: (
+    trackId: string,
+    pitch: number,
+    velocity?: number,
+    durationSeconds?: number
+  ) => Promise<boolean>
 }
 
 interface UseTransportOptions {
@@ -319,6 +325,26 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     return engineRef.current?.getTrackChain(trackId)
   }, [])
 
+  const auditionMidiNote = useCallback(
+    async (trackId: string, pitch: number, velocity?: number, durationSeconds?: number) => {
+      await ensureAudioReady('play')
+      const engine = engineRef.current
+      if (!engine) return false
+
+      if (!engine.getTrackChain(trackId) || !isPlaying) {
+        engine.initializeTracks(timeline.tracks, mixerState)
+      } else {
+        const track = timeline.tracks.find((item) => item.id === trackId)
+        if (track) {
+          engine.updateTrack(track)
+        }
+      }
+
+      return engine.auditionNote(trackId, pitch, velocity, durationSeconds)
+    },
+    [ensureAudioReady, isPlaying, mixerState, timeline.tracks]
+  )
+
   return {
     isPlaying,
     currentTime,
@@ -340,6 +366,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     updateTrackPan,
     updateMixerState,
     getTrackChain,
+    auditionMidiNote,
   }
 }
 

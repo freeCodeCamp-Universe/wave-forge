@@ -24,6 +24,9 @@ const DEFAULT_ATTACK_SECONDS = 0.005
 const DEFAULT_DECAY_SECONDS = 0.03
 const DEFAULT_SUSTAIN_LEVEL = 1
 const DEFAULT_RELEASE_SECONDS = 0.03
+const DEFAULT_AUDITION_DURATION_SECONDS = 0.75
+const MIN_AUDITION_DURATION_SECONDS = 0.05
+const MAX_AUDITION_DURATION_SECONDS = 2
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
@@ -43,6 +46,7 @@ export class SamplerInstrument {
   private readonly trimEndSeconds?: number
   private sampleBuffer: AudioBuffer | null
   private readonly voices = new Map<number, ActiveSampleVoice[]>()
+  private readonly auditionVoices = new Set<ActiveSampleVoice>()
   private disposed = false
 
   constructor(options: SamplerInstrumentOptions) {
@@ -69,9 +73,111 @@ export class SamplerInstrument {
     if (!this.sampleBuffer) return
 
     const startTime = Math.max(this.context.currentTime, time)
+    const voice = this.createVoice(pitch, startTime, velocity, () => {
+      this.removeVoice(pitch, voice)
+    })
+
+    const voicesForPitch = this.voices.get(pitch) ?? []
+    voicesForPitch.push(voice)
+    this.voices.set(pitch, voicesForPitch)
+  }
+
+  noteOff(pitch: number, time = this.context.currentTime): void {
+    const voices = this.voices.get(pitch)
+    if (!voices) return
+
+    for (const voice of voices) {
+      if (Number.isFinite(voice.stopTime)) continue
+      this.releaseVoice(voice, Math.max(this.context.currentTime, time))
+    }
+  }
+
+  triggerNote(pitch: number, startTime: number, duration: number, velocity = 100): void {
+    this.noteOn(pitch, startTime, velocity)
+    this.noteOff(pitch, startTime + Math.max(0, duration))
+  }
+
+  auditionNote(
+    pitch: number,
+    velocity = 100,
+    durationSeconds = DEFAULT_AUDITION_DURATION_SECONDS
+  ): void {
+    this.assertNotDisposed()
+    if (!this.sampleBuffer) return
+
+    const startTime = this.context.currentTime
+    const duration = clamp(
+      Number.isFinite(durationSeconds) ? durationSeconds : DEFAULT_AUDITION_DURATION_SECONDS,
+      MIN_AUDITION_DURATION_SECONDS,
+      MAX_AUDITION_DURATION_SECONDS
+    )
+    const voice = this.createVoice(pitch, startTime, velocity, () => {
+      this.auditionVoices.delete(voice)
+    })
+
+    this.auditionVoices.add(voice)
+    this.releaseVoice(voice, startTime + duration)
+  }
+
+  releaseAll(time = this.context.currentTime): void {
+    const releaseStartTime = Math.max(this.context.currentTime, time)
+
+    for (const voices of this.voices.values()) {
+      for (const voice of voices) {
+        if (!Number.isFinite(voice.stopTime)) {
+          this.releaseVoice(voice, releaseStartTime)
+        }
+      }
+    }
+    for (const voice of this.auditionVoices) {
+      if (voice.stopTime > releaseStartTime) {
+        this.releaseVoice(voice, releaseStartTime)
+      }
+    }
+  }
+
+  getActiveVoiceCount(): number {
+    return (
+      Array.from(this.voices.values()).reduce((sum, voices) => sum + voices.length, 0) +
+      this.auditionVoices.size
+    )
+  }
+
+  dispose(): void {
+    if (this.disposed) return
+
+    this.releaseAll()
+    for (const voices of this.voices.values()) {
+      for (const voice of voices) {
+        voice.source.disconnect()
+        voice.gain.disconnect()
+      }
+    }
+    this.voices.clear()
+    for (const voice of this.auditionVoices) {
+      voice.source.disconnect()
+      voice.gain.disconnect()
+    }
+    this.auditionVoices.clear()
+    this.disposed = true
+  }
+
+  private createVoice(
+    pitch: number,
+    startTime: number,
+    velocity: number,
+    onEnded: () => void
+  ): ActiveSampleVoice {
+    if (!this.sampleBuffer) {
+      throw new Error('SamplerInstrument sample buffer is required to create a voice')
+    }
+
     const source = this.context.createBufferSource()
     const gain = this.context.createGain()
-    const trimStart = Math.min(this.trimStartSeconds, Math.max(0, this.sampleBuffer.duration - 0.001))
+    const trimStart = Math.min(
+      this.trimStartSeconds,
+      Math.max(0, this.sampleBuffer.duration - 0.001)
+    )
     const trimEnd =
       this.trimEndSeconds !== undefined
         ? clamp(this.trimEndSeconds, trimStart + 0.001, this.sampleBuffer.duration)
@@ -98,59 +204,12 @@ export class SamplerInstrument {
     }
 
     source.onended = () => {
-      this.removeVoice(pitch, voice)
+      onEnded()
       source.disconnect()
       gain.disconnect()
     }
 
-    const voicesForPitch = this.voices.get(pitch) ?? []
-    voicesForPitch.push(voice)
-    this.voices.set(pitch, voicesForPitch)
-  }
-
-  noteOff(pitch: number, time = this.context.currentTime): void {
-    const voices = this.voices.get(pitch)
-    if (!voices) return
-
-    for (const voice of voices) {
-      if (Number.isFinite(voice.stopTime)) continue
-      this.releaseVoice(voice, Math.max(this.context.currentTime, time))
-    }
-  }
-
-  triggerNote(pitch: number, startTime: number, duration: number, velocity = 100): void {
-    this.noteOn(pitch, startTime, velocity)
-    this.noteOff(pitch, startTime + Math.max(0, duration))
-  }
-
-  releaseAll(time = this.context.currentTime): void {
-    const releaseStartTime = Math.max(this.context.currentTime, time)
-
-    for (const voices of this.voices.values()) {
-      for (const voice of voices) {
-        if (!Number.isFinite(voice.stopTime)) {
-          this.releaseVoice(voice, releaseStartTime)
-        }
-      }
-    }
-  }
-
-  getActiveVoiceCount(): number {
-    return Array.from(this.voices.values()).reduce((sum, voices) => sum + voices.length, 0)
-  }
-
-  dispose(): void {
-    if (this.disposed) return
-
-    this.releaseAll()
-    for (const voices of this.voices.values()) {
-      for (const voice of voices) {
-        voice.source.disconnect()
-        voice.gain.disconnect()
-      }
-    }
-    this.voices.clear()
-    this.disposed = true
+    return voice
   }
 
   private releaseVoice(voice: ActiveSampleVoice, releaseStartTime: number): void {

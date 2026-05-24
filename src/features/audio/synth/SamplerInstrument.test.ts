@@ -85,6 +85,53 @@ describe('SamplerInstrument', () => {
     expect(source.stop).toHaveBeenCalledWith(2.3)
   })
 
+  it('auditions a one-shot sample with automatic release timing', () => {
+    const context = new FakeAudioContext()
+    const output = new FakeAudioNode()
+    const sampleBuffer = { duration: 1 } as AudioBuffer
+    const sampler = new SamplerInstrument({
+      context: context as unknown as AudioContext,
+      output: output as unknown as AudioNode,
+      sampleBuffer,
+      rootPitch: 60,
+      releaseSeconds: 0.05,
+    })
+
+    context.currentTime = 3
+    sampler.auditionNote(72, 64)
+
+    const source = context.sources[0]
+    const gain = context.gains[0]
+
+    expect(source.playbackRate.setValueAtTime).toHaveBeenCalledWith(2, 3)
+    expect(source.start).toHaveBeenCalledWith(3, 0, 1)
+    expect(gain.gain.cancelScheduledValues).toHaveBeenCalledWith(3.75)
+    expect(gain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 3.8)
+    expect(source.stop).toHaveBeenCalledWith(3.8)
+  })
+
+  it('clamps audition sample duration and cleans up the preview voice when it ends', () => {
+    const context = new FakeAudioContext()
+    const sampler = new SamplerInstrument({
+      context: context as unknown as AudioContext,
+      sampleBuffer: { duration: 3 } as AudioBuffer,
+      releaseSeconds: 0.1,
+    })
+
+    sampler.auditionNote(60, 100, 9)
+    expect(context.sources[0].stop).toHaveBeenCalledWith(2.1)
+    expect(sampler.getActiveVoiceCount()).toBe(1)
+
+    context.sources[0].onended?.()
+
+    expect(sampler.getActiveVoiceCount()).toBe(0)
+    expect(context.sources[0].disconnect).toHaveBeenCalled()
+    expect(context.gains[0].disconnect).toHaveBeenCalled()
+
+    sampler.auditionNote(60, 100, 0)
+    expect(context.sources[1].stop.mock.calls[0][0]).toBeCloseTo(0.15)
+  })
+
   it('applies ADSR settings to sample playback', () => {
     const context = new FakeAudioContext()
     const sampler = new SamplerInstrument({

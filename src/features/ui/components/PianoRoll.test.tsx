@@ -689,6 +689,99 @@ describe('PianoRoll', () => {
     expect(screen.getByLabelText('Snap')).toHaveValue('1/4')
   })
 
+  it('auditions piano key presses through the one-shot audition callback', () => {
+    const onAuditionNote = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        onUpdateMidiNotes={vi.fn()}
+        onAuditionNote={onAuditionNote}
+      />
+    )
+
+    const middleCKey = screen.getByRole('button', { name: 'C4' })
+    fireEvent.mouseDown(middleCKey)
+    fireEvent.mouseUp(middleCKey)
+
+    expect(onAuditionNote).toHaveBeenCalledWith(60, 100)
+  })
+
+  it('auditions created notes through the one-shot audition callback', () => {
+    const onAuditionNote = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(
+        <PianoRoll
+          selectedClip={{ ...midiClip, duration: { bars: 5, beats: 0, sixteenths: 0 } }}
+          onUpdateMidiNotes={vi.fn()}
+          onAuditionNote={onAuditionNote}
+        />
+      )
+
+      const grid = document.querySelector('.piano-roll__grid')!
+      fireEvent.mouseDown(grid, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
+        clientY: 10,
+      })
+      fireEvent.mouseUp(grid)
+
+      expect(onAuditionNote).toHaveBeenCalledWith(74, 100)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
+  it('auditions note pitch changes while dragging notes', () => {
+    const onAuditionNote = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        onUpdateMidiNotes={vi.fn()}
+        onAuditionNote={onAuditionNote}
+      />
+    )
+
+    const note = screen.getByTitle('Double-click to delete')
+    const grid = document.querySelector('.piano-roll__grid')!
+    fireEvent.mouseDown(note, { clientX: 80, clientY: 100 })
+    fireEvent.mouseMove(grid, { clientX: 80, clientY: 80 })
+    fireEvent.mouseUp(grid)
+
+    expect(onAuditionNote).toHaveBeenNthCalledWith(1, 60, 102)
+    expect(onAuditionNote).toHaveBeenNthCalledWith(2, 61, 102)
+  })
+
+  it('suppresses previews when auditioning is disabled', () => {
+    const onAuditionNote = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        onUpdateMidiNotes={vi.fn()}
+        onAuditionNote={onAuditionNote}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Audition'))
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'C4' }))
+
+    expect(onAuditionNote).not.toHaveBeenCalled()
+  })
+
   it('highlights pitch rows that belong to the selected scale', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
