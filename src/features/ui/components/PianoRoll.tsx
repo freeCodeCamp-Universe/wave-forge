@@ -27,10 +27,14 @@ const getPitchName = (midiNote: number): string => {
   return `${PITCH_NAMES[noteIndex]}${octave}`
 }
 
-const PITCH_COUNT = 24
-const MIN_PITCH = 60 // C4
+const MIN_PITCH = 21
+const MAX_PITCH = 108
+const PITCH_COUNT = MAX_PITCH - MIN_PITCH + 1
 const BEAT_WIDTH = 60
-const PITCH_HEIGHT = 20
+const DEFAULT_PITCH_HEIGHT = 20
+const MIN_PITCH_HEIGHT = 12
+const MAX_PITCH_HEIGHT = 36
+const MIDDLE_C_PITCH = 60
 const TOTAL_BEATS = 32
 const RESIZE_HANDLE_WIDTH = 8
 const VELOCITY_LANE_HEIGHT = 92
@@ -42,14 +46,14 @@ const VELOCITY_TOOLTIP_OFFSET = 10
 const MIN_MIDI_VELOCITY = 1
 const MAX_MIDI_VELOCITY = 127
 const DEFAULT_MIDI_VELOCITY = 100
-const MIN_MIDI_PITCH = 0
-const MAX_MIDI_PITCH = 127
+const MIN_MIDI_PITCH = MIN_PITCH
+const MAX_MIDI_PITCH = MAX_PITCH
 const MIN_NOTE_DURATION_BEATS = 0.01
 export const PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH = 64
 export const PIANO_ROLL_GUTTER_WIDTH = PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH
 export const PIANO_ROLL_BEAT_WIDTH = BEAT_WIDTH
 const PIANO_ROLL_NOTE_RENDER_OVERSCAN_BEATS = 1
-const PIANO_ROLL_NOTE_RENDER_OVERSCAN_PX = PITCH_HEIGHT * 2
+const PIANO_ROLL_NOTE_RENDER_OVERSCAN_PX = DEFAULT_PITCH_HEIGHT * 2
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
@@ -84,6 +88,9 @@ const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
 const clamp = (value: number, min: number, max: number): number =>
   Math.max(min, Math.min(max, value))
 
+const getPitchRowIndex = (pitch: number, minPitch = MIN_PITCH, pitchCount = PITCH_COUNT): number =>
+  pitchCount - 1 - (pitch - minPitch)
+
 export interface PianoRollLayout {
   pitchLabelGutterWidth: number
   gridLeft: number
@@ -97,6 +104,14 @@ export const clampPianoRollScrollLeft = (
 ): number => {
   if (!Number.isFinite(scrollLeft)) return 0
   return clamp(scrollLeft, 0, Math.max(0, maxScrollLeft))
+}
+
+export const clampPianoRollScrollTop = (
+  scrollTop: number,
+  maxScrollTop = Number.POSITIVE_INFINITY
+): number => {
+  if (!Number.isFinite(scrollTop)) return 0
+  return clamp(scrollTop, 0, Math.max(0, maxScrollTop))
 }
 
 export const getPianoRollLayout = ({
@@ -384,9 +399,12 @@ export interface PianoRollViewport {
 
 const DEFAULT_PIANO_ROLL_VIEWPORT: PianoRollViewport = {
   scrollLeft: 0,
-  scrollTop: 0,
+  scrollTop: Math.max(
+    0,
+    getPitchRowIndex(MIDDLE_C_PITCH) * DEFAULT_PITCH_HEIGHT - (24 * DEFAULT_PITCH_HEIGHT) / 2
+  ),
   width: PIANO_ROLL_GUTTER_WIDTH + TOTAL_BEATS * BEAT_WIDTH,
-  height: PITCH_COUNT * PITCH_HEIGHT + VELOCITY_LANE_HEIGHT,
+  height: 24 * DEFAULT_PITCH_HEIGHT + VELOCITY_LANE_HEIGHT,
 }
 
 export const isMidiNoteInPianoRollViewport = ({
@@ -395,7 +413,7 @@ export const isMidiNoteInPianoRollViewport = ({
   includePitch = true,
   beatWidth = BEAT_WIDTH,
   gutterWidth = PIANO_ROLL_GUTTER_WIDTH,
-  pitchHeight = PITCH_HEIGHT,
+  pitchHeight = DEFAULT_PITCH_HEIGHT,
   pitchCount = PITCH_COUNT,
   minPitch = MIN_PITCH,
   visiblePitches,
@@ -667,6 +685,7 @@ const PianoRoll = ({
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
+  const [pitchHeight, setPitchHeight] = useState(DEFAULT_PITCH_HEIGHT)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewport, setViewport] = useState<PianoRollViewport>(DEFAULT_PIANO_ROLL_VIEWPORT)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
@@ -685,6 +704,7 @@ const PianoRoll = ({
   const pendingGridNoteRef = useRef<PendingGridNoteState | null>(null)
   const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
   const hasRecordedEditHistoryRef = useRef(false)
+  const hasInitializedVerticalScrollRef = useRef(false)
   notesRef.current = notes
   const rawClipDurationBeats =
     selectedClip?.type === 'midi'
@@ -719,7 +739,7 @@ const PianoRoll = ({
   )
   const visiblePitchSet = useMemo(() => new Set(visiblePitches), [visiblePitches])
   const pitchRowCount = visiblePitches.length
-  const gridHeight = pitchRowCount * PITCH_HEIGHT
+  const gridHeight = pitchRowCount * pitchHeight
   const noteIds = useMemo(() => new Set(notes.map((note) => note.id)), [notes])
   const selectedNote = useMemo(
     () => notes.find((note) => note.id === selectedNoteId) ?? null,
@@ -785,30 +805,121 @@ const PianoRoll = ({
     [onUpdateMidiNotes]
   )
 
-  const updateViewportFromContainer = useCallback((container: HTMLDivElement) => {
-    const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
-    const nextScrollLeft = clampPianoRollScrollLeft(container.scrollLeft, maxScrollLeft)
-    const nextViewport = {
-      scrollLeft: nextScrollLeft,
-      scrollTop: Math.max(0, container.scrollTop),
-      width: container.clientWidth || DEFAULT_PIANO_ROLL_VIEWPORT.width,
-      height: container.clientHeight || DEFAULT_PIANO_ROLL_VIEWPORT.height,
-    }
+  const updateViewportFromContainer = useCallback(
+    (container: HTMLDivElement) => {
+      const maxScrollLeft = Math.max(0, container.scrollWidth - container.clientWidth)
+      const safeClientHeight = container.clientHeight || DEFAULT_PIANO_ROLL_VIEWPORT.height
+      const safeScrollHeight = container.scrollHeight || gridHeight + VELOCITY_LANE_HEIGHT
+      const maxScrollTop = Math.max(0, safeScrollHeight - safeClientHeight)
+      const nextScrollLeft = clampPianoRollScrollLeft(container.scrollLeft, maxScrollLeft)
+      const nextScrollTop = clampPianoRollScrollTop(container.scrollTop, maxScrollTop)
+      const nextViewport = {
+        scrollLeft: nextScrollLeft,
+        scrollTop: nextScrollTop,
+        width: container.clientWidth || DEFAULT_PIANO_ROLL_VIEWPORT.width,
+        height: safeClientHeight,
+      }
 
-    if (container.scrollLeft !== nextScrollLeft) {
-      container.scrollLeft = nextScrollLeft
-    }
+      if (container.scrollLeft !== nextScrollLeft) {
+        container.scrollLeft = nextScrollLeft
+      }
+      if (container.scrollTop !== nextScrollTop) {
+        container.scrollTop = nextScrollTop
+      }
 
-    setScrollLeft(nextScrollLeft)
-    setViewport((current) =>
-      current.scrollLeft === nextViewport.scrollLeft &&
-      current.scrollTop === nextViewport.scrollTop &&
-      current.width === nextViewport.width &&
-      current.height === nextViewport.height
-        ? current
-        : nextViewport
-    )
-  }, [])
+      setScrollLeft(nextScrollLeft)
+      setViewport((current) =>
+        current.scrollLeft === nextViewport.scrollLeft &&
+        current.scrollTop === nextViewport.scrollTop &&
+        current.width === nextViewport.width &&
+        current.height === nextViewport.height
+          ? current
+          : nextViewport
+      )
+    },
+    [gridHeight]
+  )
+
+  const getScrollTopForPitch = useCallback(
+    (pitch: number, rowHeight = pitchHeight): number => {
+      const pitchIndex = pitchIndexByPitch.get(pitch)
+      if (pitchIndex === undefined) return viewport.scrollTop
+
+      const viewportHeight =
+        containerRef.current?.clientHeight || DEFAULT_PIANO_ROLL_VIEWPORT.height
+      const maxScrollTop = Math.max(0, visiblePitches.length * rowHeight - viewportHeight)
+
+      return clampPianoRollScrollTop(
+        pitchIndex * rowHeight + rowHeight / 2 - viewportHeight / 2,
+        maxScrollTop
+      )
+    },
+    [pitchHeight, pitchIndexByPitch, viewport.scrollTop, visiblePitches.length]
+  )
+
+  const scrollToPitch = useCallback(
+    (pitch: number) => {
+      const container = containerRef.current
+      if (!container) return
+
+      container.scrollTop = getScrollTopForPitch(pitch)
+      updateViewportFromContainer(container)
+    },
+    [getScrollTopForPitch, updateViewportFromContainer]
+  )
+
+  const handleCenterMiddleC = useCallback(() => {
+    scrollToPitch(MIDDLE_C_PITCH)
+  }, [scrollToPitch])
+
+  const handleOctaveJump = useCallback(
+    (direction: -1 | 1) => {
+      const container = containerRef.current
+      const viewportHeight = container?.clientHeight || DEFAULT_PIANO_ROLL_VIEWPORT.height
+      const centerY = (container?.scrollTop ?? viewport.scrollTop) + viewportHeight / 2
+      const centerPitchIndex = clamp(
+        Math.round(centerY / pitchHeight),
+        0,
+        Math.max(0, visiblePitches.length - 1)
+      )
+      const centerPitch = visiblePitches[centerPitchIndex] ?? MIDDLE_C_PITCH
+      scrollToPitch(clamp(centerPitch + direction * 12, MIN_MIDI_PITCH, MAX_MIDI_PITCH))
+    },
+    [pitchHeight, scrollToPitch, viewport.scrollTop, visiblePitches]
+  )
+
+  const handlePitchZoom = useCallback(
+    (direction: -1 | 1) => {
+      const container = containerRef.current
+      const viewportHeight = container?.clientHeight || DEFAULT_PIANO_ROLL_VIEWPORT.height
+      const centerY = (container?.scrollTop ?? viewport.scrollTop) + viewportHeight / 2
+      const centerPitchIndex = clamp(
+        Math.round(centerY / pitchHeight),
+        0,
+        Math.max(0, visiblePitches.length - 1)
+      )
+      const centerPitch = visiblePitches[centerPitchIndex] ?? MIDDLE_C_PITCH
+
+      setPitchHeight((current) => {
+        const next = clamp(current + direction * 4, MIN_PITCH_HEIGHT, MAX_PITCH_HEIGHT)
+
+        if (container) {
+          const pitchIndex = pitchIndexByPitch.get(centerPitch)
+          const maxScrollTop = Math.max(0, visiblePitches.length * next - viewportHeight)
+
+          if (pitchIndex !== undefined) {
+            container.scrollTop = clampPianoRollScrollTop(
+              pitchIndex * next + next / 2 - viewportHeight / 2,
+              maxScrollTop
+            )
+          }
+        }
+
+        return next
+      })
+    },
+    [pitchHeight, pitchIndexByPitch, viewport.scrollTop, visiblePitches]
+  )
 
   const selectNoteIds = useCallback((noteIds: string[]) => {
     const uniqueNoteIds = Array.from(new Set(noteIds))
@@ -838,7 +949,7 @@ const PianoRoll = ({
         }),
         snapIncrement
       )
-      const pitchIndex = Math.floor(y / PITCH_HEIGHT)
+      const pitchIndex = Math.floor(y / pitchHeight)
       const pitch = visiblePitches[pitchIndex]
 
       if (beat < 0 || beat >= TOTAL_BEATS || pitch === undefined) {
@@ -881,8 +992,8 @@ const PianoRoll = ({
 
           const left = PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH
           const right = left + note.durationBeats * BEAT_WIDTH
-          const top = pitchIndex * PITCH_HEIGHT
-          const bottom = top + PITCH_HEIGHT
+          const top = pitchIndex * pitchHeight
+          const bottom = top + pitchHeight
 
           return (
             right >= rect.left && left <= rect.right && bottom >= rect.top && top <= rect.bottom
@@ -1369,7 +1480,7 @@ const PianoRoll = ({
       }
 
       const deltaBeats = snapBeat((e.clientX - editState.startClientX) / BEAT_WIDTH, snapIncrement)
-      const deltaPitches = Math.round((editState.startClientY - e.clientY) / PITCH_HEIGHT)
+      const deltaPitches = Math.round((editState.startClientY - e.clientY) / pitchHeight)
 
       if (editState.mode === 'velocity') {
         const deltaVelocity = Math.round(
@@ -1426,7 +1537,7 @@ const PianoRoll = ({
                 0,
                 maxStartBeat
               ),
-              pitch: clamp(snappedMovedPitch, MIN_PITCH, MIN_PITCH + PITCH_COUNT - 1),
+              pitch: clamp(snappedMovedPitch, MIN_PITCH, MAX_PITCH),
             }
           })
         )
@@ -1781,6 +1892,27 @@ const PianoRoll = ({
   )
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!container || hasInitializedVerticalScrollRef.current) return
+
+    hasInitializedVerticalScrollRef.current = true
+    container.scrollTop = getScrollTopForPitch(MIDDLE_C_PITCH)
+    updateViewportFromContainer(container)
+  }, [getScrollTopForPitch, updateViewportFromContainer])
+
+  useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+
+    updateViewportFromContainer(container)
+  }, [pitchHeight, updateViewportFromContainer])
+
+  useEffect(() => {
+    if (!isFoldToScaleEnabled) return
+    scrollToPitch(MIDDLE_C_PITCH)
+  }, [isFoldToScaleEnabled, scaleRoot, scaleType, scrollToPitch])
+
+  useEffect(() => {
     setSelectedNoteIds((current) => {
       const next = current.filter((noteId) => noteIds.has(noteId))
       if (
@@ -1908,6 +2040,43 @@ const PianoRoll = ({
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__nav-btn"
+            onClick={() => handlePitchZoom(-1)}
+            disabled={pitchHeight <= MIN_PITCH_HEIGHT}
+          >
+            Row -
+          </button>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__nav-btn"
+            onClick={() => handlePitchZoom(1)}
+            disabled={pitchHeight >= MAX_PITCH_HEIGHT}
+          >
+            Row +
+          </button>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__nav-btn"
+            onClick={() => handleOctaveJump(1)}
+          >
+            Octave Up
+          </button>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__nav-btn"
+            onClick={() => handleOctaveJump(-1)}
+          >
+            Octave Down
+          </button>
+          <button
+            type="button"
+            className="piano-roll__clear-btn piano-roll__nav-btn"
+            onClick={handleCenterMiddleC}
+          >
+            Middle C
+          </button>
           <label className="piano-roll__snap-label" htmlFor="piano-roll-humanize-velocity">
             Humanize
           </label>
@@ -2117,7 +2286,7 @@ const PianoRoll = ({
                 <div
                   key={pitch}
                   className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
-                  style={{ top: i * PITCH_HEIGHT, height: PITCH_HEIGHT }}
+                  style={{ top: i * pitchHeight, height: pitchHeight }}
                 >
                   <div className="piano-roll__pitch-label">{getPitchName(pitch)}</div>
                 </div>
@@ -2177,9 +2346,9 @@ const PianoRoll = ({
                   className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
                   style={{
                     left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
-                    top: pitchIndex * PITCH_HEIGHT,
+                    top: pitchIndex * pitchHeight,
                     width: note.durationBeats * BEAT_WIDTH,
-                    height: PITCH_HEIGHT,
+                    height: pitchHeight,
                   }}
                   onMouseDown={handleNoteMouseDown(note, 'move')}
                   onDoubleClick={() => handleDeleteNote(note.id)}

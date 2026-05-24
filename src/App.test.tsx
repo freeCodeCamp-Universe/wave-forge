@@ -796,7 +796,7 @@ describe('App undo and redo history', () => {
 
     expect(getFirstSavedClip().notes?.[0]).toMatchObject({
       startBeat: 0,
-      pitch: 83,
+      pitch: 74,
       velocity: 100,
     })
 
@@ -805,7 +805,7 @@ describe('App undo and redo history', () => {
 
     expect(getFirstSavedClip().notes?.[0]).toMatchObject({
       startBeat: 0.3,
-      pitch: 83,
+      pitch: 74,
       velocity: 100,
     })
   })

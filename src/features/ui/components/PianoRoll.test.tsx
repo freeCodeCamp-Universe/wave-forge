@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import PianoRoll, {
   beatToPianoRollPixels,
   clampPianoRollScrollLeft,
+  clampPianoRollScrollTop,
   createSeededRandom,
   getPianoRollLayout,
   getPianoRollFollowScrollLeft,
@@ -158,6 +159,8 @@ describe('PianoRoll', () => {
       visibleGridWidth: 500 - PIANO_ROLL_PITCH_LABEL_GUTTER_WIDTH,
     })
     expect(clampPianoRollScrollLeft(-20, 100)).toBe(0)
+    expect(clampPianoRollScrollTop(-20, 100)).toBe(0)
+    expect(clampPianoRollScrollTop(240, 100)).toBe(100)
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH - 20 })).toBe(0)
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH + 60 })).toBe(1)
     expect(xToPianoRollBeat({ x: PIANO_ROLL_GUTTER_WIDTH, scrollLeft: 120 })).toBe(2)
@@ -174,7 +177,7 @@ describe('PianoRoll', () => {
     expect(
       getVisiblePianoRollNotes(notes, {
         scrollLeft: PIANO_ROLL_GUTTER_WIDTH + 10 * PIANO_ROLL_BEAT_WIDTH,
-        scrollTop: 440,
+        scrollTop: 960,
         width: 240,
         height: 40,
       }).map((note) => note.id)
@@ -616,7 +619,7 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
       expect.objectContaining({
         id: 'note-1',
-        pitch: 0,
+        pitch: 21,
         startBeat: 0,
         durationBeats: 0.01,
         velocity: 127,
@@ -669,7 +672,7 @@ describe('PianoRoll', () => {
       expect(onUpdateMidiNotes).toHaveBeenCalledWith([
         ...midiClip.notes!,
         expect.objectContaining({
-          pitch: 83,
+          pitch: 74,
           startBeat: 1,
           durationBeats: 1,
           velocity: 100,
@@ -708,8 +711,22 @@ describe('PianoRoll', () => {
 
     fireEvent.change(screen.getByLabelText('Scale'), { target: { value: 'chromatic' } })
 
-    expect(document.querySelectorAll('.piano-roll__pitch-row--in-scale')).toHaveLength(24)
+    expect(document.querySelectorAll('.piano-roll__pitch-row--in-scale')).toHaveLength(88)
     expect(document.querySelectorAll('.piano-roll__pitch-row--out-of-scale')).toHaveLength(0)
+  })
+
+  it('renders the standard piano pitch range from C8 down to A0', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const pitchLabels = Array.from(document.querySelectorAll('.piano-roll__pitch-label')).map(
+      (label) => label.textContent
+    )
+
+    expect(pitchLabels).toHaveLength(88)
+    expect(pitchLabels[0]).toBe('C8')
+    expect(pitchLabels[pitchLabels.length - 1]).toBe('A0')
+    expect(pitchLabels).not.toContain('C#8')
+    expect(pitchLabels).not.toContain('G#0')
   })
 
   it('folds the pitch grid to rows in the active scale', () => {
@@ -731,7 +748,7 @@ describe('PianoRoll', () => {
         selectedClip={{
           ...editableMidiClip,
           notes: [
-            { id: 'note-c5', pitch: 72, startBeat: 2, durationBeats: 1, velocity: 64 },
+            { id: 'note-c4', pitch: 60, startBeat: 2, durationBeats: 1, velocity: 64 },
             { id: 'note-c-sharp', pitch: 61, startBeat: 4, durationBeats: 1, velocity: 64 },
           ],
         }}
@@ -747,7 +764,7 @@ describe('PianoRoll', () => {
     expect(document.querySelectorAll('.piano-roll__note')).toHaveLength(1)
     expect(note).toHaveStyle({
       left: `${PIANO_ROLL_GUTTER_WIDTH + 2 * PIANO_ROLL_BEAT_WIDTH}px`,
-      top: `${cMajorRows.indexOf(72) * 20}px`,
+      top: `${cMajorRows.indexOf(60) * 20}px`,
     })
   })
 
@@ -758,7 +775,45 @@ describe('PianoRoll', () => {
     fireEvent.click(screen.getByLabelText('Fold To Scale'))
 
     expect(screen.getByText('C#4')).toBeInTheDocument()
-    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(24)
+    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(88)
+  })
+
+  it('clamps vertical scrolling through the standard piano pitch range', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const container = document.querySelector('.piano-roll__container') as HTMLDivElement
+    Object.defineProperty(container, 'scrollHeight', { configurable: true, value: 1760 + 92 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 480 })
+    container.scrollTop = 9999
+    fireEvent.scroll(container)
+
+    expect(container.scrollTop).toBe(1372)
+  })
+
+  it('keeps note rendering aligned after vertical zoom', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Row +' }))
+
+    expect(screen.getByTitle('Double-click to delete')).toHaveStyle({
+      top: `${48 * 24}px`,
+      height: '24px',
+    })
+  })
+
+  it('keeps pitch labels correct while navigating octaves', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const container = document.querySelector('.piano-roll__container') as HTMLDivElement
+    Object.defineProperty(container, 'scrollHeight', { configurable: true, value: 1760 + 92 })
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 480 })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Octave Up' }))
+    expect(screen.getByText('C5')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Middle C' }))
+    expect(container.scrollTop).toBeGreaterThan(0)
+    expect(screen.getByText('C4')).toBeInTheDocument()
   })
 
   it('does not add notes when clicking in the pitch-label gutter', () => {
@@ -1504,8 +1559,8 @@ describe('PianoRoll', () => {
         selectedClip={{
           ...editableMidiClip,
           notes: [
-            { id: 'note-1', pitch: 82, startBeat: 1, durationBeats: 1, velocity: 50 },
-            { id: 'note-2', pitch: 81, startBeat: 2, durationBeats: 1, velocity: 60 },
+            { id: 'note-1', pitch: 74, startBeat: 1, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 73, startBeat: 2, durationBeats: 1, velocity: 60 },
             { id: 'note-3', pitch: 60, startBeat: 8, durationBeats: 1, velocity: 70 },
           ],
         }}
@@ -1534,8 +1589,8 @@ describe('PianoRoll', () => {
         selectedClip={{
           ...editableMidiClip,
           notes: [
-            { id: 'note-1', pitch: 82, startBeat: 1, durationBeats: 1, velocity: 50 },
-            { id: 'note-2', pitch: 81, startBeat: 2, durationBeats: 1, velocity: 60 },
+            { id: 'note-1', pitch: 74, startBeat: 1, durationBeats: 1, velocity: 50 },
+            { id: 'note-2', pitch: 73, startBeat: 2, durationBeats: 1, velocity: 60 },
             { id: 'note-3', pitch: 60, startBeat: 8, durationBeats: 1, velocity: 70 },
           ],
         }}
@@ -1560,8 +1615,8 @@ describe('PianoRoll', () => {
     fireEvent.mouseUp(grid)
 
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
-      expect.objectContaining({ id: 'note-1', startBeat: 2, pitch: 83 }),
-      expect.objectContaining({ id: 'note-2', startBeat: 3, pitch: 82 }),
+      expect.objectContaining({ id: 'note-1', startBeat: 2, pitch: 75 }),
+      expect.objectContaining({ id: 'note-2', startBeat: 3, pitch: 74 }),
       expect.objectContaining({ id: 'note-3', startBeat: 8, pitch: 60 }),
     ])
   })
