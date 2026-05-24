@@ -22,6 +22,7 @@ describe('mixer types', () => {
       muted: false,
       soloed: false,
       armed: false,
+      outputChannelId: 'master',
       inputLevel: 0,
       outputLevel: 0,
       sends: [],
@@ -48,6 +49,7 @@ describe('mixer types', () => {
     expect(channel).toEqual({
       id: 'aux-reverb',
       name: 'Reverb',
+      outputChannelId: 'master',
       volumeDb: 0,
       muted: false,
       outputLevel: 0,
@@ -61,6 +63,15 @@ describe('mixer types', () => {
       destinationChannelId: 'master',
       level: 0,
       muted: false,
+      mode: 'post',
+    })
+
+    expect(createMixerSend('send-2', 'aux-delay', 'pre')).toEqual({
+      id: 'send-2',
+      destinationChannelId: 'aux-delay',
+      level: 0,
+      muted: false,
+      mode: 'pre',
     })
 
     expect(createMixerInsertSlot('insert-1')).toEqual({

@@ -968,8 +968,10 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Rename track: MIDI Track 1' }))
 
+    fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
     fireEvent.change(screen.getByLabelText('EQ mid gain'), { target: { value: '4' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'delay' } })
     fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
     fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
@@ -998,6 +1000,7 @@ describe('App track menu actions', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'gain' } })
     expect(screen.getByRole('button', { name: 'Disable Gain' })).toBeInTheDocument()
 
