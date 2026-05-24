@@ -14,6 +14,8 @@ const storageMocks = vi.hoisted(() => ({
   loadSavedProject: vi.fn(),
   deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
+  downloadPortableProject: vi.fn(),
+  loadPortableProjectFromFile: vi.fn(),
   clearError: vi.fn(),
 }))
 
@@ -109,6 +111,8 @@ describe('App file menu keyboard shortcuts', () => {
     storageMocks.loadSavedProject.mockReset()
     storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
+    storageMocks.downloadPortableProject.mockReset()
+    storageMocks.loadPortableProjectFromFile.mockReset()
     storageMocks.clearError.mockReset()
     storageMocks.saveProject.mockResolvedValue(createSavedProject())
     storageMocks.loadProjectFromFile.mockResolvedValue(createSavedProject('Opened Project'))
@@ -119,7 +123,9 @@ describe('App file menu keyboard shortcuts', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
+      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
+      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,

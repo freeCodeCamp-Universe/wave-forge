@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StorageService } from './features/storage'
 
@@ -21,6 +21,7 @@ describe('App file menu save with playable project content', () => {
     vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProjectAudioBuffers').mockResolvedValue([])
   })
 
   afterEach(() => {
@@ -44,6 +45,11 @@ describe('App file menu save with playable project content', () => {
   const clickExportProjectFile = () => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Export Project File' }))
+  }
+
+  const clickExportPortableProject = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project' }))
   }
 
   const setupDownloadMock = () => {
@@ -229,6 +235,17 @@ describe('App file menu save with playable project content', () => {
     expect(anchorClick).toHaveBeenCalledTimes(1)
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+  })
+
+  it('exports a portable project bundle with a .waveforge filename', async () => {
+    const { anchorClick, createdAnchors, createObjectURL } = setupDownloadMock()
+    render(<App />)
+
+    clickExportPortableProject()
+
+    await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1))
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
+    expect(createdAnchors[0].download).toBe('untitled-project.waveforge')
   })
 
   it('uses a sanitized .waveforge.json filename when exporting a project file', async () => {

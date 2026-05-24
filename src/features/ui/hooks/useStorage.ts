@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
 import { StorageService } from '../../storage/storage'
-import type { Project, ProjectListItem } from '../../storage/types'
+import type { AudioBufferRecord, Project, ProjectListItem } from '../../storage/types'
 import {
+  getPortableProjectFilename,
   getProjectJsonFilename,
   normalizeProject,
   serializeProjectToJson,
@@ -13,6 +14,26 @@ export type StorageStatus = 'idle' | 'saving' | 'error'
 
 const JSON_AUDIO_ASSET_WARNING =
   'Recorded audio assets are stored in this browser and are not included in project JSON exports.'
+
+const PORTABLE_PROJECT_FORMAT = 'waveforge-portable-project'
+const PORTABLE_PROJECT_VERSION = 1
+
+export interface PortableProjectAsset {
+  id: string
+  type: 'audio' | 'sampler-sample'
+  mimeType: string
+  duration: number
+  sampleRate: number
+  createdAt: number
+  data: string
+}
+
+export interface PortableProjectBundle {
+  format: typeof PORTABLE_PROJECT_FORMAT
+  version: typeof PORTABLE_PROJECT_VERSION
+  projectJson: string
+  assets: PortableProjectAsset[]
+}
 
 const isObjectUrl = (value: string | undefined): value is string =>
   typeof value === 'string' && value.startsWith('blob:')
@@ -221,7 +242,9 @@ interface UseStorageReturn {
     mixerState: MixerState
   ) => Promise<Project | null>
   downloadProjectJson: (project: Project) => void
+  downloadPortableProject: (project: Project) => Promise<boolean>
   loadProjectFromFile: () => Promise<Project | null>
+  loadPortableProjectFromFile: () => Promise<Project | null>
   listProjects: () => Promise<ProjectListItem[] | null>
   loadSavedProject: (projectId: string) => Promise<Project | null>
   deleteSavedProject: (projectId: string) => Promise<boolean>
@@ -245,6 +268,155 @@ export const downloadProjectJson = (project: Project): void => {
   anchor.download = getProjectJsonFilename(project.name)
   anchor.click()
   URL.revokeObjectURL(url)
+}
+
+const blobToBase64 = (blob: Blob): Promise<string> =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = String(reader.result)
+      resolve(result.slice(result.indexOf(',') + 1))
+    }
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+
+const base64ToBlob = (base64: string, mimeType: string): Blob => {
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index)
+  }
+
+  return new Blob([bytes], { type: mimeType })
+}
+
+const createPortableAsset = async (
+  record: AudioBufferRecord,
+  type: PortableProjectAsset['type']
+): Promise<PortableProjectAsset> => ({
+  id: record.id,
+  type,
+  mimeType: record.blob.type || 'application/octet-stream',
+  duration: record.duration,
+  sampleRate: record.sampleRate,
+  createdAt: record.createdAt,
+  data: await blobToBase64(record.blob),
+})
+
+const createAudioBufferRecordFromUrl = async (
+  id: string,
+  projectId: string,
+  sourceUrl: string,
+  createdAt: number
+): Promise<AudioBufferRecord> => {
+  const response = await fetch(sourceUrl)
+  const blob = await response.blob()
+
+  return {
+    id,
+    projectId,
+    blob,
+    duration: 0,
+    sampleRate: 0,
+    createdAt,
+  }
+}
+
+const collectPortableProjectAssets = async (
+  service: Pick<StorageService, 'loadProjectAudioBuffers'>,
+  project: Project
+): Promise<PortableProjectAsset[]> => {
+  const createdAt = Date.now()
+  const existingRecords = await service.loadProjectAudioBuffers(project.id).catch(() => [])
+  const existingRecordsById = new Map(existingRecords.map((record) => [record.id, record]))
+  const assetsById = new Map<string, PortableProjectAsset>()
+
+  const addAsset = async (
+    id: string,
+    type: PortableProjectAsset['type'],
+    sourceUrl: string | undefined
+  ) => {
+    if (assetsById.has(id)) return
+
+    const record = isObjectUrl(sourceUrl)
+      ? await createAudioBufferRecordFromUrl(id, project.id, sourceUrl, createdAt)
+      : existingRecordsById.get(id)
+
+    if (!record) return
+
+    assetsById.set(id, await createPortableAsset(record, type))
+  }
+
+  for (const track of project.timeline.tracks) {
+    if (track.instrument?.kind === 'sampler') {
+      const sampleAssetId =
+        getInstrumentSampleAssetId(track.instrument) ??
+        (isObjectUrl(track.instrument.sampleBufferId) ? track.id : null)
+
+      if (sampleAssetId) {
+        await addAsset(sampleAssetId, 'sampler-sample', track.instrument.sampleBufferId)
+      }
+    }
+
+    for (const clip of track.clips) {
+      if ((clip.type ?? 'audio') !== 'audio') continue
+
+      const audioAssetId =
+        getClipAudioAssetId(clip) ?? (isObjectUrl(clip.audioBufferId) ? clip.id : null)
+      if (!audioAssetId) continue
+
+      await addAsset(audioAssetId, 'audio', clip.audioBufferId)
+    }
+  }
+
+  return [...assetsById.values()]
+}
+
+export const createPortableProjectBundle = async (
+  service: Pick<StorageService, 'loadProjectAudioBuffers'>,
+  project: Project
+): Promise<PortableProjectBundle> => {
+  const exportProject = createJsonExportProject(project)
+
+  return {
+    format: PORTABLE_PROJECT_FORMAT,
+    version: PORTABLE_PROJECT_VERSION,
+    projectJson: serializeProjectToJson(exportProject, {
+      audioAssetsIncluded: true,
+    }),
+    assets: await collectPortableProjectAssets(service, project),
+  }
+}
+
+export const serializePortableProjectBundle = async (
+  service: Pick<StorageService, 'loadProjectAudioBuffers'>,
+  project: Project
+): Promise<string> => JSON.stringify(await createPortableProjectBundle(service, project), null, 2)
+
+const isPortableProjectBundle = (value: unknown): value is PortableProjectBundle =>
+  value !== null &&
+  typeof value === 'object' &&
+  (value as PortableProjectBundle).format === PORTABLE_PROJECT_FORMAT &&
+  (value as PortableProjectBundle).version === PORTABLE_PROJECT_VERSION &&
+  typeof (value as PortableProjectBundle).projectJson === 'string' &&
+  Array.isArray((value as PortableProjectBundle).assets)
+
+export const parsePortableProjectBundle = (contents: string): PortableProjectBundle => {
+  let parsed: unknown
+
+  try {
+    parsed = JSON.parse(contents)
+  } catch {
+    throw new Error('Failed to parse portable project. Make sure it is a valid WaveForge bundle.')
+  }
+
+  if (!isPortableProjectBundle(parsed)) {
+    throw new Error('Invalid portable project: missing project bundle data.')
+  }
+
+  return parsed
 }
 
 const isProjectFileShape = (value: unknown): value is Project =>
@@ -273,6 +445,36 @@ export const parseProjectJson = (contents: string): Project => {
   } catch {
     throw new Error('Invalid project file: project data could not be normalized.')
   }
+}
+
+export const restorePortableProjectBundle = async (
+  service: Pick<StorageService, 'saveAudioBuffer' | 'saveProject' | 'loadProjectAudioBuffers'>,
+  bundle: PortableProjectBundle
+): Promise<Project> => {
+  const parsedProject = parseProjectJson(bundle.projectJson)
+  const now = Date.now()
+  const importedProjectId = crypto.randomUUID()
+  const project = normalizeProject({
+    ...parsedProject,
+    id: importedProjectId,
+    createdAt: now,
+    updatedAt: now,
+  })
+
+  for (const asset of bundle.assets) {
+    await service.saveAudioBuffer({
+      id: asset.id,
+      projectId: importedProjectId,
+      blob: base64ToBlob(asset.data, asset.mimeType),
+      duration: asset.duration,
+      sampleRate: asset.sampleRate,
+      createdAt: asset.createdAt,
+    })
+  }
+
+  await service.saveProject(project)
+
+  return restoreProjectAudioAssets(service, project)
 }
 
 export const useStorage = (): UseStorageReturn => {
@@ -326,6 +528,33 @@ export const useStorage = (): UseStorageReturn => {
     [getService]
   )
 
+  const downloadPortableProject = useCallback(
+    async (project: Project): Promise<boolean> => {
+      setError(null)
+
+      try {
+        const service = await getService()
+        const contents = await serializePortableProjectBundle(service, project)
+        const blob = new Blob([contents], {
+          type: 'application/vnd.waveforge.project+json',
+        })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = getPortableProjectFilename(project.name)
+        anchor.click()
+        URL.revokeObjectURL(url)
+        return true
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to export portable project'
+        setError(msg)
+        setStatus('error')
+        return false
+      }
+    },
+    [getService]
+  )
+
   const loadProjectFromFile = useCallback((): Promise<Project | null> => {
     return new Promise((resolve) => {
       const input = document.createElement('input')
@@ -372,6 +601,59 @@ export const useStorage = (): UseStorageReturn => {
       input.click()
     })
   }, [])
+
+  const loadPortableProjectFromFile = useCallback((): Promise<Project | null> => {
+    return new Promise((resolve) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = '.waveforge,application/vnd.waveforge.project+json'
+
+      input.onchange = () => {
+        const file = input.files?.[0]
+
+        if (!file) {
+          resolve(null)
+          return
+        }
+
+        const reader = new FileReader()
+
+        reader.onload = (e) => {
+          void (async () => {
+            try {
+              const service = await getService()
+              const bundle = parsePortableProjectBundle(e.target?.result as string)
+              resolve(await restorePortableProjectBundle(service, bundle))
+            } catch (err) {
+              const msg =
+                err instanceof Error ? err.message : 'Failed to load portable project file.'
+              setError(msg)
+              setStatus('error')
+              resolve(null)
+            }
+          })()
+        }
+
+        reader.onerror = () => {
+          setError('Failed to read portable project file.')
+          setStatus('error')
+          resolve(null)
+        }
+
+        reader.readAsText(file)
+      }
+
+      input.addEventListener(
+        'cancel',
+        () => {
+          resolve(null)
+        },
+        { once: true }
+      )
+
+      input.click()
+    })
+  }, [getService])
 
   const listProjects = useCallback(async (): Promise<ProjectListItem[] | null> => {
     setError(null)
@@ -430,7 +712,9 @@ export const useStorage = (): UseStorageReturn => {
     },
     saveProject,
     downloadProjectJson,
+    downloadPortableProject,
     loadProjectFromFile,
+    loadPortableProjectFromFile,
     listProjects,
     loadSavedProject,
     deleteSavedProject,

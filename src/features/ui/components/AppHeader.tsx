@@ -20,8 +20,10 @@ export interface AppHeaderProps {
   onSaveAsProject?: () => void
   onLoadProject?: () => void
   onImportAudio?: () => void
+  onImportPortableProject?: () => void
   onOpenSavedProjects?: () => void
   onExportProjectFile?: () => void
+  onExportPortableProject?: () => void
   onExportWAV?: () => void
   onExportStems?: () => void
   onProjectNameChange?: (name: string) => void
@@ -92,8 +94,10 @@ export function AppHeader({
   onSaveAsProject,
   onLoadProject,
   onImportAudio,
+  onImportPortableProject,
   onOpenSavedProjects,
   onExportProjectFile,
+  onExportPortableProject,
   onExportWAV,
   onExportStems,
   onProjectNameChange,
@@ -217,6 +221,10 @@ export function AppHeader({
                 />
                 <DropdownItem label="Import Audio…" onClick={() => handleItem(onImportAudio)} />
                 <DropdownItem
+                  label="Import Portable Project…"
+                  onClick={() => handleItem(onImportPortableProject)}
+                />
+                <DropdownItem
                   label="Open Saved Project"
                   onClick={() => handleItem(onOpenSavedProjects)}
                 />
@@ -235,6 +243,10 @@ export function AppHeader({
                 <DropdownItem
                   label="Export Project File"
                   onClick={() => handleItem(onExportProjectFile)}
+                />
+                <DropdownItem
+                  label="Export Portable Project"
+                  onClick={() => handleItem(onExportPortableProject)}
                 />
                 <DropdownSeparator />
                 <DropdownItem

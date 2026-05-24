@@ -16,6 +16,8 @@ const storageMocks = vi.hoisted(() => ({
   loadSavedProject: vi.fn(),
   deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
+  downloadPortableProject: vi.fn(),
+  loadPortableProjectFromFile: vi.fn(),
   clearError: vi.fn(),
 }))
 
@@ -71,6 +73,8 @@ describe('App startup project modal', () => {
     storageMocks.loadSavedProject.mockReset()
     storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
+    storageMocks.downloadPortableProject.mockReset()
+    storageMocks.loadPortableProjectFromFile.mockReset()
     storageMocks.clearError.mockReset()
     storageMocks.useStorage.mockReturnValue({
       status: 'idle' as StorageStatus,
@@ -79,7 +83,9 @@ describe('App startup project modal', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
+      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
+      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,

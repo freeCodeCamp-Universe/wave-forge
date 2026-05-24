@@ -375,6 +375,7 @@ function App() {
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
   const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
+  const [isPortableProjectImportPending, setIsPortableProjectImportPending] = useState(false)
   const [pendingDeleteSavedProjectId, setPendingDeleteSavedProjectId] = useState<string | null>(
     null
   )
@@ -1049,7 +1050,9 @@ function App() {
     clearError: clearStorageError,
     saveProject,
     downloadProjectJson,
+    downloadPortableProject,
     loadProjectFromFile,
+    loadPortableProjectFromFile,
     listProjects,
     loadSavedProject,
     deleteSavedProject,
@@ -1175,12 +1178,38 @@ function App() {
     downloadProjectJson(exportProject)
   }, [downloadProjectJson, lastSavedAt, mixerState, projectId, projectName, timeline])
 
+  const createProjectForExport = useCallback((): Project => {
+    const now = Date.now()
+    const timestamp = lastSavedAt ?? now
+
+    return normalizeProject({
+      id: projectId ?? crypto.randomUUID(),
+      name: projectName.trim() || 'Untitled Project',
+      timeline,
+      mixerState,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })
+  }, [lastSavedAt, mixerState, projectId, projectName, timeline])
+
+  const handleExportPortableProject = useCallback(() => {
+    setPlaybackMessage(null)
+    void downloadPortableProject(createProjectForExport())
+  }, [createProjectForExport, downloadPortableProject])
+
   const openProjectFromFile = useCallback(async () => {
     const loaded = await loadProjectFromFile()
     if (!loaded) return
 
     applyLoadedProject(loaded, null)
   }, [applyLoadedProject, loadProjectFromFile])
+
+  const openPortableProjectFromFile = useCallback(async () => {
+    const loaded = await loadPortableProjectFromFile()
+    if (!loaded) return
+
+    applyLoadedProject(loaded, loaded.id)
+  }, [applyLoadedProject, loadPortableProjectFromFile])
 
   const handleLoad = useCallback(() => {
     if (isDirty) {
@@ -1191,9 +1220,20 @@ function App() {
     void openProjectFromFile()
   }, [isDirty, openProjectFromFile])
 
+  const handleImportPortableProject = useCallback(() => {
+    if (isDirty) {
+      setIsPortableProjectImportPending(true)
+      setIsOpenProjectConfirmOpen(true)
+      return
+    }
+
+    void openPortableProjectFromFile()
+  }, [isDirty, openPortableProjectFromFile])
+
   const cancelOpenProject = useCallback(() => {
     setIsOpenProjectConfirmOpen(false)
     setPendingSavedProjectId(null)
+    setIsPortableProjectImportPending(false)
   }, [])
 
   const confirmOpenProject = useCallback(() => {
@@ -1210,8 +1250,21 @@ function App() {
       return
     }
 
+    if (isPortableProjectImportPending) {
+      setIsPortableProjectImportPending(false)
+      void openPortableProjectFromFile()
+      return
+    }
+
     void openProjectFromFile()
-  }, [applyLoadedProject, loadSavedProject, openProjectFromFile, pendingSavedProjectId])
+  }, [
+    applyLoadedProject,
+    isPortableProjectImportPending,
+    loadSavedProject,
+    openPortableProjectFromFile,
+    openProjectFromFile,
+    pendingSavedProjectId,
+  ])
 
   const handleOpenSavedProjects = useCallback(async () => {
     setPlaybackMessage(null)
@@ -3274,6 +3327,8 @@ function App() {
           void handleOpenSavedProjects()
         }}
         onExportProjectFile={handleExportProjectFile}
+        onImportPortableProject={handleImportPortableProject}
+        onExportPortableProject={handleExportPortableProject}
         onExportWAV={() => {
           void handleExport()
         }}

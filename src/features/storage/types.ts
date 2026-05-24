@@ -168,3 +168,6 @@ export const getProjectJsonFilename = (name: string): string => {
 
   return `${safeName}.waveforge.json`
 }
+
+export const getPortableProjectFilename = (name: string): string =>
+  getProjectJsonFilename(name).replace(/\.json$/, '')

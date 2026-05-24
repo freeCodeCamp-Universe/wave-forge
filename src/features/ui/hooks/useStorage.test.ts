@@ -8,8 +8,11 @@ import type { TimelineState } from '../../timeline/types'
 import {
   markMissingAudioAssetReferences,
   parseProjectJson,
+  parsePortableProjectBundle,
   restoreProjectAudioAssets,
+  restorePortableProjectBundle,
   useStorage,
+  createPortableProjectBundle,
   downloadProjectJson,
 } from './useStorage'
 
@@ -205,6 +208,152 @@ describe('audio asset persistence helpers', () => {
     expect(createObjectURL).toHaveBeenCalledWith(blob)
     expect(instrument?.sampleBufferId).toBe('blob:restored-sample')
     expect(instrument?.sampleAssetId).toBe('sample-asset-1')
+    expect(instrument?.sampleMissing).toBe(false)
+  })
+
+  it('creates portable project bundles with recorded audio and sampler assets', async () => {
+    const recordingBlob = new Blob(['recorded audio'], { type: 'audio/webm' })
+    const sampleBlob = new Blob(['sample audio'], { type: 'audio/wav' })
+    const timeline: TimelineState = {
+      ...createAudioTimeline('blob:recording-1'),
+      tracks: [
+        createAudioTimeline('blob:recording-1').tracks[0],
+        createSamplerTimeline('blob:sample-1').tracks[0],
+      ],
+    }
+    const fetch = vi.fn(async (url: string) => ({
+      blob: vi.fn().mockResolvedValue(url.includes('sample') ? sampleBlob : recordingBlob),
+    }))
+    vi.stubGlobal('fetch', fetch)
+
+    const bundle = await createPortableProjectBundle(
+      { loadProjectAudioBuffers: vi.fn().mockResolvedValue([]) },
+      createProject(timeline)
+    )
+    const exportedProject = JSON.parse(bundle.projectJson)
+
+    expect(bundle.format).toBe('waveforge-portable-project')
+    expect(exportedProject.exportMetadata.audioAssetsIncluded).toBe(true)
+    expect(exportedProject.timeline.tracks[0].clips[0].audioBufferId).toBe('asset-1')
+    expect(exportedProject.timeline.tracks[1].instrument.sampleBufferId).toBe('sample-asset-1')
+    expect(bundle.assets).toEqual([
+      expect.objectContaining({
+        id: 'asset-1',
+        type: 'audio',
+        mimeType: 'audio/webm',
+      }),
+      expect.objectContaining({
+        id: 'sample-asset-1',
+        type: 'sampler-sample',
+        mimeType: 'audio/wav',
+      }),
+    ])
+  })
+
+  it('restores imported portable projects as playable audio from recreated asset records', async () => {
+    const recordingBlob = new Blob(['recorded audio'], { type: 'audio/webm' })
+    const savedRecords: Parameters<StorageService['saveAudioBuffer']>[0][] = []
+    const createObjectURL = vi.fn(() => 'blob:restored-recording')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+
+    const bundle = await createPortableProjectBundle(
+      {
+        loadProjectAudioBuffers: vi.fn().mockResolvedValue([
+          {
+            id: 'asset-1',
+            projectId: 'project-1',
+            blob: recordingBlob,
+            duration: 12,
+            sampleRate: 48000,
+            createdAt: 1,
+          },
+        ]),
+      },
+      createProject(createAudioTimeline('asset-1'))
+    )
+
+    const restored = await restorePortableProjectBundle(
+      {
+        saveAudioBuffer: vi.fn(async (record) => {
+          savedRecords.push(record)
+        }),
+        saveProject: vi.fn().mockResolvedValue(undefined),
+        loadProjectAudioBuffers: vi.fn(async (projectId) =>
+          savedRecords.filter((record) => record.projectId === projectId)
+        ),
+      },
+      parsePortableProjectBundle(JSON.stringify(bundle))
+    )
+
+    const clip = restored.timeline.tracks[0].clips[0]
+    expect(savedRecords).toHaveLength(1)
+    expect(savedRecords[0]).toEqual(
+      expect.objectContaining({
+        id: 'asset-1',
+        projectId: restored.id,
+        duration: 12,
+        sampleRate: 48000,
+      })
+    )
+    expect(await readBlobText(savedRecords[0].blob)).toBe('recorded audio')
+    expect(createObjectURL).toHaveBeenCalledWith(savedRecords[0].blob)
+    expect(clip.audioAssetId).toBe('asset-1')
+    expect(clip.audioBufferId).toBe('blob:restored-recording')
+    expect(clip.audioMissing).toBe(false)
+  })
+
+  it('restores sampler assets from imported portable projects', async () => {
+    const sampleBlob = new Blob(['sample audio'], { type: 'audio/wav' })
+    const savedRecords: Parameters<StorageService['saveAudioBuffer']>[0][] = []
+    const createObjectURL = vi.fn(() => 'blob:restored-sample')
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: createObjectURL,
+    })
+
+    const bundle = await createPortableProjectBundle(
+      {
+        loadProjectAudioBuffers: vi.fn().mockResolvedValue([
+          {
+            id: 'sample-asset-1',
+            projectId: 'project-1',
+            blob: sampleBlob,
+            duration: 3,
+            sampleRate: 44100,
+            createdAt: 1,
+          },
+        ]),
+      },
+      createProject(createSamplerTimeline('sample-asset-1'))
+    )
+
+    const restored = await restorePortableProjectBundle(
+      {
+        saveAudioBuffer: vi.fn(async (record) => {
+          savedRecords.push(record)
+        }),
+        saveProject: vi.fn().mockResolvedValue(undefined),
+        loadProjectAudioBuffers: vi.fn(async (projectId) =>
+          savedRecords.filter((record) => record.projectId === projectId)
+        ),
+      },
+      bundle
+    )
+
+    const instrument = restored.timeline.tracks[0].instrument
+    expect(savedRecords[0]).toEqual(
+      expect.objectContaining({
+        id: 'sample-asset-1',
+        projectId: restored.id,
+      })
+    )
+    expect(await readBlobText(savedRecords[0].blob)).toBe('sample audio')
+    expect(createObjectURL).toHaveBeenCalledWith(savedRecords[0].blob)
+    expect(instrument?.sampleAssetId).toBe('sample-asset-1')
+    expect(instrument?.sampleBufferId).toBe('blob:restored-sample')
     expect(instrument?.sampleMissing).toBe(false)
   })
 })
