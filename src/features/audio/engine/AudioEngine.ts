@@ -6,6 +6,7 @@ import type {
   NoteEvent,
   ControlEvent,
 } from '../types'
+import { debug } from '../../logging/logger'
 
 export interface RecordedClipPlayback {
   id: string
@@ -50,7 +51,7 @@ export class AudioEngine {
 
     Tone.getTransport().bpm.value = this.bpm
 
-    console.log('[AudioEngine] initialized', {
+    debug('[AudioEngine] initialized', {
       bpm: this.bpm,
       audioContextState: this.getAudioContextState(),
     })
@@ -66,7 +67,7 @@ export class AudioEngine {
 
     await AudioEngine.audioStartPromise
 
-    console.log('[AudioEngine] audio context started', {
+    debug('[AudioEngine] audio context started', {
       source,
       audioContextState: this.getAudioContextState(),
       transportState: Tone.getTransport().state,
@@ -99,13 +100,13 @@ export class AudioEngine {
       throw new Error('AudioEngine must be initialized before playback')
     }
 
-    console.log('[AudioEngine] transport start requested', {
+    debug('[AudioEngine] transport start requested', {
       transportState: Tone.getTransport().state,
       audioContextState: this.getAudioContextState(),
     })
     Tone.getTransport().start()
 
-    console.log('[AudioEngine] transport started', {
+    debug('[AudioEngine] transport started', {
       transportState: Tone.getTransport().state,
       audioContextState: this.getAudioContextState(),
     })
@@ -114,7 +115,7 @@ export class AudioEngine {
   pause(): void {
     Tone.getTransport().pause()
 
-    console.log('[AudioEngine] transport paused', {
+    debug('[AudioEngine] transport paused', {
       transportState: Tone.getTransport().state,
     })
   }
@@ -124,7 +125,7 @@ export class AudioEngine {
     Tone.getTransport().stop()
     Tone.getTransport().position = 0
 
-    console.log('[AudioEngine] transport stopped', {
+    debug('[AudioEngine] transport stopped', {
       transportState: Tone.getTransport().state,
       position: Tone.getTransport().position,
     })
@@ -153,7 +154,7 @@ export class AudioEngine {
     } else if (event.type === 'control') {
       const controlPayload = event.payload as ControlEvent
       Tone.Draw.schedule(() => {
-        console.log(`Control: ${controlPayload.parameter} = ${controlPayload.value}`)
+        debug(`Control: ${controlPayload.parameter} = ${controlPayload.value}`)
       }, `+${event.time}`)
     }
 
@@ -172,7 +173,7 @@ export class AudioEngine {
     transport.scheduleOnce?.((time: number) => {
       this.synth?.triggerAttackRelease('C4', '8n', time)
 
-      console.log('[AudioEngine] test tone triggered', { time })
+      debug('[AudioEngine] test tone triggered', { time })
     }, 0)
   }
 
@@ -196,7 +197,7 @@ export class AudioEngine {
       maybeLoadable.sync().start(clip.startTime, 0, clip.duration)
       this.players.set(clip.id, player)
 
-      console.log('[AudioEngine] prepared recorded clip', {
+      debug('[AudioEngine] prepared recorded clip', {
         clipId: clip.id,
         startTime: clip.startTime,
         duration: clip.duration,

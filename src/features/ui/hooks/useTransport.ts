@@ -11,6 +11,7 @@ import {
 import { timePositionToBeats } from '../../timeline/operations'
 import type { TimelineState, TimePosition } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
+import { debug, error as logError } from '../../logging/logger'
 
 const PLAYHEAD_UI_UPDATE_INTERVAL_SECONDS = 1 / 30
 
@@ -79,7 +80,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     setBpmState(timeline.bpm)
     setIsInitialized(true)
 
-    console.log('[useTransport] initialized', {
+    debug('[useTransport] initialized', {
       trackCount: timeline.tracks.length,
     })
   }, [timeline, mixerState, isInitialized])
@@ -188,7 +189,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     engine.applyAutomation(timeline, (startSeconds * timeline.bpm) / 60)
     engine.configureTransportLoop(playbackLoopRegion)
 
-    console.log('[useTransport] scheduling clips...', {
+    debug('[useTransport] scheduling clips...', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
@@ -220,7 +221,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     engine.play()
     setIsPlaying(true)
 
-    console.log('[useTransport] playback started', {
+    debug('[useTransport] playback started', {
       trackCount: timeline.tracks.length,
       clipCount: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
       transportState: Tone.getTransport().state,
@@ -271,7 +272,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
       engineRef.current.setBpm(safeBpm)
       setBpmState(safeBpm)
     } catch (error) {
-      console.error('Failed to set BPM:', error)
+      logError('Failed to set BPM:', error)
     }
   }, [])
 

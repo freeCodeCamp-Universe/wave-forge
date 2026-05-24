@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { AudioRecorder, type RecordingSession } from '../../audio/recording'
+import { error as logError } from '../../logging/logger'
 
 export type RecordingStateName =
   | 'idle'
@@ -105,7 +106,7 @@ export const useRecording = (): UseRecordingReturn => {
       durationIntervalRef.current = window.setInterval(updateDuration, 100)
     } catch (error) {
       if (!isMountedRef.current) return
-      console.error('Failed to start recording:', error)
+      logError('Failed to start recording:', error)
       setMediaRecorder(null)
       setRecordingState('error')
       setIsPaused(false)
@@ -164,7 +165,7 @@ export const useRecording = (): UseRecordingReturn => {
 
         return true
       } catch (error) {
-        console.error('Failed to start recording:', error)
+        logError('Failed to start recording:', error)
         clearCountdown()
         setRecordingState('error')
         return false
@@ -205,7 +206,7 @@ export const useRecording = (): UseRecordingReturn => {
     } catch (error) {
       stopInProgressRef.current = false
       if (!isMountedRef.current) return null
-      console.error('Failed to stop recording:', error)
+      logError('Failed to stop recording:', error)
       setMediaRecorder(null)
       setRecordingState('error')
       setIsPaused(false)

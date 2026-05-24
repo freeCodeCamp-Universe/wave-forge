@@ -87,6 +87,7 @@ import { normalizeProject, type Project, type ProjectListItem } from './features
 import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 import { findAutomationLane, setAutomationLaneCollapsed } from './features/timeline/automation'
+import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
@@ -1001,7 +1002,7 @@ function App() {
         return { ...prev, tracks }
       })
 
-      console.log('[App] recording started', {
+      debug('[App] recording started', {
         startTime: recordStartSecondsRef.current,
       })
     }
@@ -1668,11 +1669,11 @@ function App() {
     }
 
     const waveformData = await extractWaveformData(session.audioBlob).catch((error) => {
-      console.error('[App] waveform extraction failed', error)
+      logError('[App] waveform extraction failed', error)
       return []
     })
 
-    console.log('[App] recording stopped', {
+    debug('[App] recording stopped', {
       duration: session.duration,
       blobSize: session.audioBlob.size,
       waveformSamples: waveformData.length,
@@ -1776,7 +1777,7 @@ function App() {
     }
 
     await ensureAudioReady('record')
-    console.log('[App] recording requested', {
+    debug('[App] recording requested', {
       targetTracks: targetTracks.map((track) => track.name),
     })
     const countInPlan = getRecordingCountdownPlan()
@@ -1816,7 +1817,7 @@ function App() {
 
     setPlaybackMessage(null)
 
-    console.log('[App] playback start requested', {
+    debug('[App] playback start requested', {
       trackCount: timeline.tracks.length,
       totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
     })
@@ -1884,7 +1885,7 @@ function App() {
       const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
       const seconds = (safeBeat / timeline.bpm) * 60
 
-      console.log('[App] seeking to beat', { beat: safeBeat, seconds })
+      debug('[App] seeking to beat', { beat: safeBeat, seconds })
       setTimeline((prev) => ({
         ...prev,
         currentTime: secondsToTimePosition(seconds, timeline.bpm, timeline.timeSignature),
@@ -2211,7 +2212,7 @@ function App() {
         selectClip(clipId)
         setPlaybackMessage(null)
       } catch (error) {
-        console.error('[App] audio import failed', error)
+        logError('[App] audio import failed', error)
         setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
       }
     },
@@ -2284,7 +2285,7 @@ function App() {
         }))
         setPlaybackMessage(null)
       } catch (error) {
-        console.error('[App] sample import failed', error)
+        logError('[App] sample import failed', error)
         setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
       }
     },
@@ -2330,7 +2331,7 @@ function App() {
         }, 25)
       }
       void preview.play().catch((error) => {
-        console.error('[App] sample preview failed', error)
+        logError('[App] sample preview failed', error)
       })
     },
     [timeline.tracks]
@@ -2817,7 +2818,7 @@ function App() {
       selectClip(null)
       setTrackRenderMessage(`${trackName} frozen.`)
     } catch (error) {
-      console.error('Failed to freeze track:', error)
+      logError('Failed to freeze track:', error)
       setTrackRenderMessage(`Could not freeze ${trackName}. Try again after audio is ready.`)
     }
   }, [
@@ -2864,7 +2865,7 @@ function App() {
       selectClip(null)
       setTrackRenderMessage(`${trackName} bounced in place.`)
     } catch (error) {
-      console.error('Failed to bounce track:', error)
+      logError('Failed to bounce track:', error)
       setTrackRenderMessage(`Could not bounce ${trackName}. Try again after audio is ready.`)
     }
   }, [
@@ -3151,7 +3152,7 @@ function App() {
 
   const handleEqLowChange = useCallback(
     (trackId: string, value: number) => {
-      console.log('[App] EQ Low changed', { trackId, value })
+      debug('[App] EQ Low changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
@@ -3172,7 +3173,7 @@ function App() {
 
   const handleEqMidChange = useCallback(
     (trackId: string, value: number) => {
-      console.log('[App] EQ Mid changed', { trackId, value })
+      debug('[App] EQ Mid changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
@@ -3193,7 +3194,7 @@ function App() {
 
   const handleEqHighChange = useCallback(
     (trackId: string, value: number) => {
-      console.log('[App] EQ High changed', { trackId, value })
+      debug('[App] EQ High changed', { trackId, value })
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({

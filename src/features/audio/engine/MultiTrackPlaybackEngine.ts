@@ -10,6 +10,7 @@ import {
 import { findAutomationLane, interpolateAutomationValue } from '../../timeline/automation'
 import { EffectsChain } from '../effects/EffectsChain'
 import { SamplerInstrument, SimpleSynth } from '../synth'
+import { error as logError } from '../../logging/logger'
 import type {
   MixerAuxBusChannel,
   MixerInsertSlot,
@@ -462,7 +463,7 @@ export class MultiTrackPlaybackEngine {
             .load(clip.audioBufferId!)
             .then(() => resolve())
             .catch((err) => {
-              console.error('[MultiTrackPlaybackEngine] failed to load clip', {
+              logError('[MultiTrackPlaybackEngine] failed to load clip', {
                 clipId: clip.id,
                 error: err,
               })
@@ -820,7 +821,7 @@ export class MultiTrackPlaybackEngine {
       const arrayBuffer = await response.arrayBuffer()
       return await audioContext.decodeAudioData(arrayBuffer.slice(0))
     } catch (error) {
-      console.error('[MultiTrackPlaybackEngine] failed to load sampler sample', error)
+      logError('[MultiTrackPlaybackEngine] failed to load sampler sample', error)
       return null
     }
   }

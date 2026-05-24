@@ -1,6 +1,7 @@
 import * as Tone from 'tone'
 import { GainEffect, ReverbEffect, DelayEffect } from './index'
 import type { EffectType, EffectInstance } from './types'
+import { debug } from '../../logging/logger'
 
 export interface TrackEffects {
   gain: number
@@ -150,17 +151,17 @@ export class EffectsChain {
   }
 
   setEqLow(value: number): void {
-    console.log('[EffectsChain] setEqLow', { value })
+    debug('[EffectsChain] setEqLow', { value })
     this.eqLow.gain.value = value
   }
 
   setEqMid(value: number): void {
-    console.log('[EffectsChain] setEqMid', { value })
+    debug('[EffectsChain] setEqMid', { value })
     this.eqMid.gain.value = value
   }
 
   setEqHigh(value: number): void {
-    console.log('[EffectsChain] setEqHigh', { value })
+    debug('[EffectsChain] setEqHigh', { value })
     this.eqHigh.gain.value = value
   }
 
