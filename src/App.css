@@ -500,7 +500,11 @@
   border-bottom: 1px solid var(--border-color);
   display: flex;
   align-items: stretch;
+  flex-wrap: wrap;
   padding: 0.4rem 1rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
 }
 
 .daw-workspace {
@@ -513,24 +517,30 @@
 }
 
 .daw-workspace__inspector {
+  flex: 0 0 280px;
   width: 280px;
+  min-width: 240px;
+  max-width: 340px;
   min-height: 0;
   border-left: 1px solid var(--border-color);
   background: var(--secondary-background);
   padding: 0.5rem;
-  overflow-y: auto;
+  overflow: auto;
   overscroll-behavior: contain;
 }
 
 .mixer-tab-scroll {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   align-items: stretch;
   gap: 0.5rem;
   overflow-x: auto;
   overflow-y: hidden;
   overscroll-behavior-x: contain;
+  scroll-behavior: smooth;
+  scrollbar-width: thin;
   background: var(--secondary-background);
   border-right: 1px solid var(--border-color);
   padding: 0.5rem;
@@ -1603,11 +1613,15 @@ button.mixer-slot {
   }
 
   .daw-workspace__inspector {
+    flex: 0 0 auto;
     width: auto;
+    min-width: 0;
     min-height: 140px;
-    max-height: 220px;
+    max-width: none;
+    max-height: min(260px, 34vh);
     border-left: 0;
     border-top: 1px solid var(--border-color);
+    overflow: auto;
   }
 }
 
@@ -1661,13 +1675,17 @@ button.mixer-slot {
   background: var(--secondary-background);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
-  overflow: visible;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
 }
 
 .timeline__toolbar-label {
+  flex: 0 0 auto;
   color: var(--muted-color);
   font-size: 0.7rem;
   font-family: var(--font-mono);
+  white-space: nowrap;
 }
 
 .timeline__toolbar-label--spaced {
@@ -2032,7 +2050,9 @@ button.mixer-slot {
 .transport__row {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   min-width: 0;
+  row-gap: 0.45rem;
 }
 
 .transport__row--primary {
@@ -2045,9 +2065,11 @@ button.mixer-slot {
 }
 
 .transport-time {
+  flex: 0 0 auto;
   font-size: 0.9rem;
   color: var(--accent-green);
   min-width: 80px;
+  white-space: nowrap;
 }
 
 .transport-btn {
@@ -2361,6 +2383,7 @@ button.mixer-slot {
 .transport-midi {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.35rem;
   flex: 0 1 auto;
   min-width: 0;
@@ -2609,8 +2632,10 @@ button.mixer-slot {
   flex-direction: column;
   height: 100%;
   min-height: 0;
+  min-width: 0;
   padding: 0;
   box-sizing: border-box;
+  overflow: hidden;
 }
 
 .track-inspector__header {
@@ -2622,6 +2647,7 @@ button.mixer-slot {
   padding: 12px 16px;
   border-bottom: 1px solid var(--border-color, #3b3b4f);
   background: var(--secondary-background, #1b1b32);
+  min-width: 0;
 }
 
 .track-inspector__title {
@@ -2652,11 +2678,11 @@ button.mixer-slot {
 .track-inspector__body {
   flex: 1 1 auto;
   min-height: 0;
-  max-height: calc(100vh - 145px);
+  max-height: none;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
-  overflow-y: auto;
+  overflow: auto;
   overscroll-behavior: contain;
   padding: 12px 16px 16px;
   scrollbar-width: thin;
@@ -2678,6 +2704,7 @@ button.mixer-slot {
 
 .inspector-section {
   flex-shrink: 0;
+  min-width: 0;
   border: 1px solid var(--border-color, #3b3b4f);
   border-radius: 6px;
   background: var(--tertiary-background, #2a2a40);
@@ -2722,6 +2749,8 @@ button.mixer-slot {
 }
 
 .inspector-section__content {
+  min-width: 0;
+  overflow-x: auto;
   padding: 0.65rem;
 }
 
@@ -3501,6 +3530,10 @@ button.mixer-slot {
   padding: 0.45rem 0.75rem;
   background: var(--secondary-background, #1b1b32);
   border-bottom: 1px solid var(--border-color, #3b3b4f);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: visible;
+  scrollbar-width: thin;
 }
 
 .piano-roll__title {
@@ -3539,12 +3572,14 @@ button.mixer-slot {
   flex-wrap: wrap;
   justify-content: flex-start;
   gap: 0.5rem;
+  min-width: 0;
 }
 
 .piano-roll__control-group {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  flex: 0 1 auto;
   gap: 0.3rem;
   min-height: 2rem;
   margin: 0;
@@ -4178,4 +4213,247 @@ button.mixer-slot {
 .piano-roll__modal-btn--danger {
   border-color: var(--danger-color, #ffadad);
   color: var(--danger-color, #ffadad);
+}
+
+/* Responsive workspace tiers: wide <=1200, medium <=1000, compact <=700, tight <=500. */
+@media (max-width: 1200px) {
+  .daw-toolbar {
+    padding-inline: 0.75rem;
+  }
+
+  .daw-workspace__inspector {
+    flex-basis: 260px;
+    width: 260px;
+  }
+
+  .daw-tracks-panel .track-strip {
+    width: 200px;
+    min-width: 200px;
+    flex-basis: 200px;
+  }
+
+  .master-strip {
+    width: 124px;
+    min-width: 124px;
+    flex-basis: 124px;
+  }
+
+  .mixer-channel {
+    width: 112px;
+    min-width: 112px;
+  }
+
+  .timeline__toolbar-label--spaced {
+    margin-left: 8px;
+  }
+}
+
+@media (max-width: 1000px) {
+  .daw-toolbar {
+    min-height: auto;
+    align-items: flex-start;
+  }
+
+  .transport {
+    gap: 0.55rem;
+  }
+
+  .transport__row--primary,
+  .transport__row--secondary {
+    gap: 0.45rem 0.75rem;
+  }
+
+  .transport-midi {
+    flex: 1 1 280px;
+  }
+
+  .recording-destination {
+    max-width: none;
+  }
+
+  .piano-roll__header {
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .piano-roll__title {
+    padding-top: 0;
+  }
+
+  .piano-roll__header-controls {
+    width: 100%;
+  }
+}
+
+@media (max-width: 700px) {
+  .app-header {
+    padding-inline: 0.6rem;
+  }
+
+  .app-header__left {
+    min-width: 0;
+    gap: 0.75rem;
+  }
+
+  .app-header__nav {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .daw-toolbar {
+    padding: 0.35rem 0.5rem;
+  }
+
+  .workspace-tabs {
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .workspace-tab {
+    flex: 0 0 auto;
+  }
+
+  .timeline__toolbar {
+    align-items: flex-start;
+    gap: 6px;
+    padding: 7px 8px;
+  }
+
+  .timeline__toolbar-label--spaced {
+    margin-left: 0;
+  }
+
+  .timeline__toolbar-value {
+    min-width: 42px;
+  }
+
+  .timeline__toolbar-actions {
+    flex: 1 0 100%;
+    justify-content: flex-start;
+    margin-left: 0;
+  }
+
+  .piano-roll__header {
+    padding: 0.4rem 0.55rem;
+  }
+
+  .piano-roll__toolbar-row,
+  .piano-roll__advanced-tools {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding-bottom: 0.22rem;
+    scrollbar-width: thin;
+  }
+
+  .piano-roll__control-group {
+    flex: 0 0 max-content;
+  }
+
+  .mixer-tab-scroll {
+    gap: 0.4rem;
+    padding: 0.4rem;
+  }
+
+  .daw-tracks-panel {
+    gap: 0.4rem;
+  }
+
+  .daw-tracks-panel .track-strip {
+    width: 176px;
+    min-width: 176px;
+    flex-basis: 176px;
+  }
+
+  .master-strip {
+    width: 112px;
+    min-width: 112px;
+    flex-basis: 112px;
+  }
+
+  .mixer-channel {
+    width: 112px;
+    min-width: 112px;
+  }
+
+  .daw-workspace__inspector {
+    min-height: 150px;
+    max-height: min(300px, 38vh);
+    padding: 0.4rem;
+  }
+
+  .track-inspector__header {
+    padding: 10px 12px;
+  }
+
+  .track-inspector__body {
+    padding: 10px 12px 12px;
+  }
+}
+
+@media (max-width: 500px) {
+  .daw-toolbar {
+    padding-inline: 0.4rem;
+  }
+
+  .transport__row--primary,
+  .transport__row--secondary {
+    gap: 0.4rem 0.55rem;
+  }
+
+  .transport-btn {
+    width: 30px;
+    height: 30px;
+  }
+
+  .transport-time {
+    min-width: 72px;
+  }
+
+  .transport-midi,
+  .recording-destination {
+    flex-basis: 100%;
+  }
+
+  .transport-midi__select {
+    flex: 1 1 160px;
+    width: auto;
+    min-width: 0;
+  }
+
+  .transport-midi__status {
+    min-width: auto;
+  }
+
+  .timeline__toolbar-command {
+    padding-inline: 8px;
+  }
+
+  .daw-tracks-panel .track-strip {
+    width: 168px;
+    min-width: 168px;
+    flex-basis: 168px;
+  }
+
+  .master-strip {
+    width: 108px;
+    min-width: 108px;
+    flex-basis: 108px;
+  }
+
+  .mixer-channel {
+    width: 108px;
+    min-width: 108px;
+  }
+
+  .track-strip__body,
+  .master-strip__body,
+  .mixer-channel__body {
+    gap: 7px;
+    padding: 7px;
+  }
+
+  .daw-workspace__inspector {
+    max-height: min(320px, 42vh);
+  }
 }
