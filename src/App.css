@@ -3552,11 +3552,20 @@ button.mixer-slot {
 /* Workspace Tabs */
 .workspace-tabs {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-shrink: 0;
-  gap: 0;
+  gap: 0.75rem;
   padding: 0 1rem;
   background: var(--secondary-background);
   border-bottom: 1px solid var(--border-color);
+}
+
+.workspace-tab-group,
+.workspace-focus-modes {
+  display: flex;
+  align-items: center;
+  min-width: 0;
 }
 
 .workspace-tab {
@@ -3581,6 +3590,56 @@ button.mixer-slot {
 .workspace-tab--active {
   color: var(--primary-color);
   border-bottom-color: var(--accent-blue, #99c9ff);
+}
+
+.workspace-focus-modes {
+  flex: 0 1 auto;
+  gap: 0.35rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.workspace-focus-modes__label {
+  flex: 0 0 auto;
+  color: var(--muted-color);
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.workspace-focus-mode {
+  min-height: 1.55rem;
+  border: 1px solid rgba(59, 59, 79, 0.78);
+  border-radius: 4px;
+  background: rgba(10, 10, 35, 0.28);
+  color: var(--muted-color);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 0 0.55rem;
+  white-space: nowrap;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.workspace-focus-mode:hover,
+.workspace-focus-mode:focus-visible {
+  border-color: var(--accent-blue, #99c9ff);
+  color: var(--primary-color);
+  outline: none;
+}
+
+.workspace-focus-mode--active {
+  border-color: rgba(153, 201, 255, 0.72);
+  background: rgba(153, 201, 255, 0.12);
+  color: var(--accent-blue, #99c9ff);
+}
+
+.daw-workspace--focus-mixing .mixer-tab-scroll {
+  padding: 0.65rem;
 }
 
 .workspace-loading {
@@ -4392,11 +4451,26 @@ button.mixer-slot {
   }
 
   .workspace-tabs {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.35rem 0.5rem 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .workspace-tab-group,
+  .workspace-focus-modes {
     overflow-x: auto;
     scrollbar-width: thin;
   }
 
   .workspace-tab {
+    flex: 0 0 auto;
+  }
+
+  .workspace-focus-modes__label,
+  .workspace-focus-mode {
     flex: 0 0 auto;
   }
 

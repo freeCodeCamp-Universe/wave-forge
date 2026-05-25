@@ -498,6 +498,54 @@ describe('App undo and redo history', () => {
     expect(screen.getByText('100%')).toBeInTheDocument()
   })
 
+  it('uses focus modes as layout presets while preserving workspace tabs', async () => {
+    render(<App />)
+
+    expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mixer' })).toBeInTheDocument()
+    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+    expect(screen.getByText('Focus: Default Layout')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Arrangement Focus' }))
+    expect(document.querySelector('.daw-workspace')).toHaveClass('daw-workspace--focus-arrangement')
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(document.querySelector('.timeline-track-controls__row')).toBeInTheDocument()
+    expect(document.querySelector('.piano-roll')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Mixer channels')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'MIDI Edit Focus' }))
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+    await waitFor(() => expect(document.querySelector('.piano-roll')).toBeInTheDocument())
+    expect(document.querySelector('.timeline-track-controls__row')).not.toBeInTheDocument()
+    expect(document.querySelector('.daw-workspace__compact-timeline')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixing Focus' }))
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+    expect(document.querySelector('.daw-workspace')).toHaveClass('daw-workspace--focus-mixing')
+    await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
+    expect(document.querySelector('.timeline-track-controls__row')).not.toBeInTheDocument()
+    expect(document.querySelector('.piano-roll')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: '1', altKey: true })
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(screen.getByRole('button', { name: 'Arrangement Focus' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Default Layout' }))
+    expect(screen.getByText('Focus: Default Layout')).toBeInTheDocument()
+    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
+    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+  })
+
   it('edits selected clip metadata from the clip inspector', async () => {
     render(<App />)
     await createMidiClipWithNote()
