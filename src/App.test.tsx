@@ -523,6 +523,33 @@ describe('App undo and redo history', () => {
     expect(clip.color).toBe('#99c9ff')
   })
 
+  it('renames a timeline clip from a custom context menu modal', async () => {
+    const promptSpy = vi.spyOn(window, 'prompt')
+    render(<App />)
+    await createMidiClipWithNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+
+    fireEvent.contextMenu(document.querySelector('canvas')!, {
+      clientX: 205,
+      clientY: 220,
+    })
+    const menu = screen.getByRole('menu', { name: 'Clip context menu' })
+    fireEvent.click(within(menu).getByRole('button', { name: 'Rename' }))
+
+    expect(screen.getByRole('dialog', { name: 'Rename clip' })).toBeInTheDocument()
+    expect(promptSpy).not.toHaveBeenCalled()
+
+    fireEvent.change(screen.getByLabelText('Clip name'), {
+      target: { value: 'Verse Pattern' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename Clip' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Rename clip' })).not.toBeInTheDocument()
+
+    await saveProject()
+    expect(getFirstSavedClip().name).toBe('Verse Pattern')
+  })
+
   it('renames a track from the inspector and syncs mixer and recording labels', async () => {
     render(<App />)
 

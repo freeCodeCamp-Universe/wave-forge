@@ -40,6 +40,7 @@ import { StartupProjectModal } from './features/ui/components/StartupProjectModa
 import { TimelineContainer } from './features/ui/components/TimelineContainer'
 import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
+import { ContextMenu, type ContextMenuItem } from './features/ui/components/ContextMenu'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
   addMixerSendToChannel,
@@ -97,6 +98,10 @@ import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
+
+type AppContextMenuState =
+  | { kind: 'clip'; x: number; y: number; clipId: string }
+  | { kind: 'track'; x: number; y: number; trackId: string }
 
 const AUTOMATABLE_INSERT_PARAMS: Partial<
   Record<EffectType, Array<{ parameterId: string; parameterName: string }>>
@@ -411,6 +416,10 @@ function App() {
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
+  const [contextMenu, setContextMenu] = useState<AppContextMenuState | null>(null)
+  const [pendingRenameClipId, setPendingRenameClipId] = useState<string | null>(null)
+  const [renameClipName, setRenameClipName] = useState('')
+  const [renameClipError, setRenameClipError] = useState<string | null>(null)
   const [clipboardClips, setClipboardClips] = useState<ClipboardClipEntry[]>([])
   const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
@@ -753,6 +762,15 @@ function App() {
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
+  )
+  const pendingRenameClip = useMemo(
+    () =>
+      pendingRenameClipId
+        ? (timeline.tracks
+            .flatMap((track) => track.clips)
+            .find((clip) => clip.id === pendingRenameClipId) ?? null)
+        : null,
+    [pendingRenameClipId, timeline.tracks]
   )
   const selectedClipBounds = useMemo(() => {
     if (!selectedClip) return null
@@ -2837,161 +2855,179 @@ function App() {
     [selectClip]
   )
 
-  const handleConvertSelectedTrackType = useCallback(() => {
-    if (!selectedTrackId) return
+  const handleConvertSelectedTrackType = useCallback(
+    (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId) return
 
-    recordUndoSnapshot()
-    markProjectDirty()
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.map((track) =>
-        track.id === selectedTrackId
-          ? { ...track, type: track.type === 'midi' ? 'audio' : 'midi' }
-          : track
-      ),
-    }))
-  }, [markProjectDirty, recordUndoSnapshot, selectedTrackId])
-
-  const handleDuplicateSelectedTrack = useCallback(() => {
-    if (!selectedTrackId) return
-
-    const sourceTrack = timeline.tracks.find((track) => track.id === selectedTrackId)
-    if (!sourceTrack) return
-
-    const duplicateTrack = {
-      ...sourceTrack,
-      id: crypto.randomUUID(),
-      name: `${sourceTrack.name} Copy`,
-      clips: sourceTrack.clips.map((clip) => ({
-        ...clip,
-        id: crypto.randomUUID(),
-        notes: clip.notes?.map((note) => ({ ...note, id: crypto.randomUUID() })),
-      })),
-    }
-
-    recordUndoSnapshot()
-    markProjectDirty()
-    setTimeline((current) => {
-      const sourceIndex = current.tracks.findIndex((track) => track.id === selectedTrackId)
-      if (sourceIndex === -1) return current
-
-      return {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
         ...current,
-        tracks: [
-          ...current.tracks.slice(0, sourceIndex + 1),
-          duplicateTrack,
-          ...current.tracks.slice(sourceIndex + 1),
-        ],
-      }
-    })
-    setSelectedTrackId(duplicateTrack.id)
-    selectClip(null)
-  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
+        tracks: current.tracks.map((track) =>
+          track.id === targetTrackId
+            ? { ...track, type: track.type === 'midi' ? 'audio' : 'midi' }
+            : track
+        ),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot, selectedTrackId]
+  )
 
-  const handleFreezeSelectedTrack = useCallback(async () => {
-    if (!selectedTrackId) return
+  const handleDuplicateSelectedTrack = useCallback(
+    (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId) return
 
-    const trackName =
-      timeline.tracks.find((track) => track.id === selectedTrackId)?.name ?? 'Selected track'
+      const sourceTrack = timeline.tracks.find((track) => track.id === targetTrackId)
+      if (!sourceTrack) return
 
-    setPlaybackMessage(null)
-    setTrackRenderMessage(`Freezing ${trackName}...`)
-
-    try {
-      const renderedAudio = await renderTrackToAudio(selectedTrackId)
-      if (!renderedAudio) {
-        setTrackRenderMessage(`Could not freeze ${trackName}. Select a track and try again.`)
-        return
-      }
-
-      recordUndoSnapshot()
-      markProjectDirty()
-      setTimeline((current) =>
-        freezeTrackWithRenderedAudio(current, selectedTrackId, renderedAudio)
-      )
-      selectClip(null)
-      setTrackRenderMessage(`${trackName} frozen.`)
-    } catch (error) {
-      logError('Failed to freeze track:', error)
-      setTrackRenderMessage(`Could not freeze ${trackName}. Try again after audio is ready.`)
-    }
-  }, [
-    markProjectDirty,
-    recordUndoSnapshot,
-    renderTrackToAudio,
-    selectClip,
-    selectedTrackId,
-    timeline.tracks,
-  ])
-
-  const handleUnfreezeSelectedTrack = useCallback(() => {
-    if (!selectedTrackId) return
-
-    recordUndoSnapshot()
-    markProjectDirty()
-    setTimeline((current) => unfreezeTrack(current, selectedTrackId))
-    selectClip(null)
-    setPlaybackMessage(null)
-    setTrackRenderMessage('Track unfrozen.')
-  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId])
-
-  const handleBounceSelectedTrackInPlace = useCallback(async () => {
-    if (!selectedTrackId) return
-
-    const trackName =
-      timeline.tracks.find((track) => track.id === selectedTrackId)?.name ?? 'Selected track'
-
-    setPlaybackMessage(null)
-    setTrackRenderMessage(`Bouncing ${trackName}...`)
-
-    try {
-      const renderedAudio = await renderTrackToAudio(selectedTrackId)
-      if (!renderedAudio) {
-        setTrackRenderMessage(`Could not bounce ${trackName}. Select a track and try again.`)
-        return
+      const duplicateTrack = {
+        ...sourceTrack,
+        id: crypto.randomUUID(),
+        name: `${sourceTrack.name} Copy`,
+        clips: sourceTrack.clips.map((clip) => ({
+          ...clip,
+          id: crypto.randomUUID(),
+          notes: clip.notes?.map((note) => ({ ...note, id: crypto.randomUUID() })),
+        })),
       }
 
       recordUndoSnapshot()
       markProjectDirty()
-      setTimeline((current) =>
-        bounceTrackInPlaceWithRenderedAudio(current, selectedTrackId, renderedAudio)
-      )
+      setTimeline((current) => {
+        const sourceIndex = current.tracks.findIndex((track) => track.id === targetTrackId)
+        if (sourceIndex === -1) return current
+
+        return {
+          ...current,
+          tracks: [
+            ...current.tracks.slice(0, sourceIndex + 1),
+            duplicateTrack,
+            ...current.tracks.slice(sourceIndex + 1),
+          ],
+        }
+      })
+      setSelectedTrackId(duplicateTrack.id)
       selectClip(null)
-      setTrackRenderMessage(`${trackName} bounced in place.`)
-    } catch (error) {
-      logError('Failed to bounce track:', error)
-      setTrackRenderMessage(`Could not bounce ${trackName}. Try again after audio is ready.`)
-    }
-  }, [
-    markProjectDirty,
-    recordUndoSnapshot,
-    renderTrackToAudio,
-    selectClip,
-    selectedTrackId,
-    timeline.tracks,
-  ])
+    },
+    [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks]
+  )
 
-  const handleDeleteSelectedTrack = useCallback(() => {
-    if (!selectedTrackId || timeline.tracks.length <= 1) return
+  const handleFreezeSelectedTrack = useCallback(
+    async (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId) return
 
-    const track = timeline.tracks.find((item) => item.id === selectedTrackId)
-    if (!track) return
+      const trackName =
+        timeline.tracks.find((track) => track.id === targetTrackId)?.name ?? 'Selected track'
 
-    if (track.clips.length > 0) {
-      setPendingDeleteTrackId(track.id)
-      return
-    }
+      setPlaybackMessage(null)
+      setTrackRenderMessage(`Freezing ${trackName}...`)
 
-    const fallbackTrackId = getFallbackSelectedTrackId(timeline.tracks, selectedTrackId)
-    recordUndoSnapshot()
-    markProjectDirty()
-    setTimeline((current) => ({
-      ...current,
-      tracks: current.tracks.filter((item) => item.id !== selectedTrackId),
-    }))
-    setSelectedTrackId(fallbackTrackId)
-    selectClip(null)
-  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
+      try {
+        const renderedAudio = await renderTrackToAudio(targetTrackId)
+        if (!renderedAudio) {
+          setTrackRenderMessage(`Could not freeze ${trackName}. Select a track and try again.`)
+          return
+        }
+
+        recordUndoSnapshot()
+        markProjectDirty()
+        setTimeline((current) =>
+          freezeTrackWithRenderedAudio(current, targetTrackId, renderedAudio)
+        )
+        selectClip(null)
+        setTrackRenderMessage(`${trackName} frozen.`)
+      } catch (error) {
+        logError('Failed to freeze track:', error)
+        setTrackRenderMessage(`Could not freeze ${trackName}. Try again after audio is ready.`)
+      }
+    },
+    [
+      markProjectDirty,
+      recordUndoSnapshot,
+      renderTrackToAudio,
+      selectClip,
+      selectedTrackId,
+      timeline.tracks,
+    ]
+  )
+
+  const handleUnfreezeSelectedTrack = useCallback(
+    (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => unfreezeTrack(current, targetTrackId))
+      selectClip(null)
+      setPlaybackMessage(null)
+      setTrackRenderMessage('Track unfrozen.')
+    },
+    [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId]
+  )
+
+  const handleBounceSelectedTrackInPlace = useCallback(
+    async (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId) return
+
+      const trackName =
+        timeline.tracks.find((track) => track.id === targetTrackId)?.name ?? 'Selected track'
+
+      setPlaybackMessage(null)
+      setTrackRenderMessage(`Bouncing ${trackName}...`)
+
+      try {
+        const renderedAudio = await renderTrackToAudio(targetTrackId)
+        if (!renderedAudio) {
+          setTrackRenderMessage(`Could not bounce ${trackName}. Select a track and try again.`)
+          return
+        }
+
+        recordUndoSnapshot()
+        markProjectDirty()
+        setTimeline((current) =>
+          bounceTrackInPlaceWithRenderedAudio(current, targetTrackId, renderedAudio)
+        )
+        selectClip(null)
+        setTrackRenderMessage(`${trackName} bounced in place.`)
+      } catch (error) {
+        logError('Failed to bounce track:', error)
+        setTrackRenderMessage(`Could not bounce ${trackName}. Try again after audio is ready.`)
+      }
+    },
+    [
+      markProjectDirty,
+      recordUndoSnapshot,
+      renderTrackToAudio,
+      selectClip,
+      selectedTrackId,
+      timeline.tracks,
+    ]
+  )
+
+  const handleDeleteSelectedTrack = useCallback(
+    (targetTrackId = selectedTrackId) => {
+      if (!targetTrackId || timeline.tracks.length <= 1) return
+
+      const track = timeline.tracks.find((item) => item.id === targetTrackId)
+      if (!track) return
+
+      if (track.clips.length > 0) {
+        setPendingDeleteTrackId(track.id)
+        return
+      }
+
+      const fallbackTrackId = getFallbackSelectedTrackId(timeline.tracks, targetTrackId)
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.filter((item) => item.id !== targetTrackId),
+      }))
+      setSelectedTrackId(fallbackTrackId)
+      selectClip(null)
+    },
+    [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks]
+  )
 
   const confirmDeleteTrack = useCallback(() => {
     if (!pendingDeleteTrackId || timeline.tracks.length <= 1) {
@@ -3307,6 +3343,235 @@ function App() {
     [engine, markProjectDirty, recordUndoSnapshot]
   )
 
+  const closeContextMenu = useCallback(() => {
+    setContextMenu(null)
+  }, [])
+
+  const handleClipContextMenu = useCallback(
+    (event: React.MouseEvent, clipId: string) => {
+      const track = timeline.tracks.find((item) => item.clips.some((clip) => clip.id === clipId))
+      if (track) {
+        setSelectedTrackId(track.id)
+      }
+      selectClips(activeSelectedClipIds.includes(clipId) ? activeSelectedClipIds : [clipId])
+      setContextMenu({ kind: 'clip', x: event.clientX, y: event.clientY, clipId })
+    },
+    [activeSelectedClipIds, selectClips, timeline.tracks]
+  )
+
+  const handleTrackContextMenu = useCallback(
+    (event: React.MouseEvent, trackId: string) => {
+      setSelectedTrackId(trackId)
+      selectClip(null)
+      setContextMenu({ kind: 'track', x: event.clientX, y: event.clientY, trackId })
+    },
+    [selectClip]
+  )
+
+  const renameClipById = useCallback(
+    (clipId: string) => {
+      const clip = timeline.tracks
+        .flatMap((track) => track.clips)
+        .find((item) => item.id === clipId)
+      if (!clip) return
+
+      setPendingRenameClipId(clipId)
+      setRenameClipName(clip.name)
+      setRenameClipError(null)
+    },
+    [timeline.tracks]
+  )
+
+  const cancelRenameClip = useCallback(() => {
+    setPendingRenameClipId(null)
+    setRenameClipName('')
+    setRenameClipError(null)
+  }, [])
+
+  const confirmRenameClip = useCallback(() => {
+    if (!pendingRenameClipId) return
+
+    const nextName = renameClipName.trim()
+    if (!nextName) {
+      setRenameClipError('Clip name is required.')
+      return
+    }
+
+    const clip = timeline.tracks
+      .flatMap((track) => track.clips)
+      .find((item) => item.id === pendingRenameClipId)
+    if (!clip) {
+      cancelRenameClip()
+      return
+    }
+
+    if (nextName === clip.name) {
+      cancelRenameClip()
+      return
+    }
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => ({
+      ...current,
+      tracks: current.tracks.map((track) => ({
+        ...track,
+        clips: track.clips.map((item) =>
+          item.id === pendingRenameClipId ? { ...item, name: nextName } : item
+        ),
+      })),
+    }))
+    cancelRenameClip()
+  }, [
+    cancelRenameClip,
+    markProjectDirty,
+    pendingRenameClipId,
+    recordUndoSnapshot,
+    renameClipName,
+    timeline.tracks,
+  ])
+
+  const handleRenameClipNameChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
+    setRenameClipName(event.target.value)
+    setRenameClipError(null)
+  }, [])
+
+  const handleRenameClipKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLFormElement>) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        cancelRenameClip()
+      }
+    },
+    [cancelRenameClip]
+  )
+
+  const renameTrackById = useCallback(
+    (trackId: string) => {
+      const track = timeline.tracks.find((item) => item.id === trackId)
+      if (!track) return
+
+      const nextName = window.prompt('Rename track', track.name)?.trim()
+      if (!nextName || nextName === track.name) return
+
+      handleTrackNameChange(trackId, nextName)
+    },
+    [handleTrackNameChange, timeline.tracks]
+  )
+
+  const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!contextMenu) return []
+
+    if (contextMenu.kind === 'clip') {
+      const clipId = contextMenu.clipId
+      const clipTrack = timeline.tracks.find((track) =>
+        track.clips.some((clip) => clip.id === clipId)
+      )
+
+      return [
+        { id: 'cut', label: 'Cut', shortcut: '⌘X', onSelect: handleCutClips },
+        { id: 'copy', label: 'Copy', shortcut: '⌘C', onSelect: handleCopyClips },
+        {
+          id: 'paste',
+          label: 'Paste',
+          shortcut: '⌘V',
+          disabled: clipboardClips.length === 0,
+          onSelect: handlePasteClips,
+        },
+        {
+          id: 'duplicate',
+          label: 'Duplicate',
+          shortcut: '⌘D',
+          onSelect: handleDuplicateSelectedClips,
+        },
+        {
+          id: 'split',
+          label: 'Split',
+          shortcut: '⌘E',
+          disabled: !canSplitSelectedClip,
+          onSelect: handleSplitSelectedClip,
+        },
+        {
+          id: 'bounce',
+          label: 'Bounce',
+          disabled: !clipTrack,
+          onSelect: () => {
+            if (clipTrack) void handleBounceSelectedTrackInPlace(clipTrack.id)
+          },
+        },
+        {
+          id: 'rename',
+          label: 'Rename',
+          separatorBefore: true,
+          onSelect: () => renameClipById(clipId),
+        },
+        {
+          id: 'delete',
+          label: 'Delete',
+          shortcut: 'Delete',
+          danger: true,
+          onSelect: handleDeleteSelectedClips,
+        },
+      ]
+    }
+
+    const track = timeline.tracks.find((item) => item.id === contextMenu.trackId)
+    const frozen = Boolean(track?.frozen)
+
+    return [
+      {
+        id: 'rename',
+        label: 'Rename',
+        onSelect: () => renameTrackById(contextMenu.trackId),
+      },
+      {
+        id: 'duplicate',
+        label: 'Duplicate',
+        onSelect: () => handleDuplicateSelectedTrack(contextMenu.trackId),
+      },
+      {
+        id: 'freeze',
+        label: frozen ? 'Unfreeze' : 'Freeze',
+        onSelect: () =>
+          frozen
+            ? handleUnfreezeSelectedTrack(contextMenu.trackId)
+            : void handleFreezeSelectedTrack(contextMenu.trackId),
+      },
+      {
+        id: 'convert',
+        label: track?.type === 'midi' ? 'Convert to Audio Track' : 'Convert to MIDI Track',
+        onSelect: () => handleConvertSelectedTrackType(contextMenu.trackId),
+      },
+      {
+        id: 'delete',
+        label: 'Delete',
+        danger: true,
+        separatorBefore: true,
+        disabled: timeline.tracks.length <= 1,
+        onSelect: () => handleDeleteSelectedTrack(contextMenu.trackId),
+      },
+    ]
+  }, [
+    canSplitSelectedClip,
+    clipboardClips.length,
+    contextMenu,
+    handleBounceSelectedTrackInPlace,
+    handleConvertSelectedTrackType,
+    handleCopyClips,
+    handleCutClips,
+    handleDeleteSelectedClips,
+    handleDeleteSelectedTrack,
+    handleDuplicateSelectedClips,
+    handleDuplicateSelectedTrack,
+    handleFreezeSelectedTrack,
+    handlePasteClips,
+    handleSplitSelectedClip,
+    handleUnfreezeSelectedTrack,
+    renameClipById,
+    renameTrackById,
+    timeline.tracks,
+  ])
+
   const workspaceInspector = (
     <div className="daw-workspace__inspector">
       {selectedClip && selectedClipTrack ? (
@@ -3559,6 +3824,50 @@ function App() {
                 </button>
               </div>
             </div>
+          </div>
+        )}
+        {pendingRenameClip && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <form
+              className="app-confirm-modal app-save-as-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="rename-clip-title"
+              onSubmit={(event) => {
+                event.preventDefault()
+                confirmRenameClip()
+              }}
+              onKeyDown={handleRenameClipKeyDown}
+            >
+              <h2 id="rename-clip-title" className="app-confirm-modal__title">
+                Rename clip
+              </h2>
+              <label className="app-save-as-modal__field">
+                <span className="app-save-as-modal__label">Clip name</span>
+                <input
+                  className="app-save-as-modal__input"
+                  value={renameClipName}
+                  onChange={handleRenameClipNameChange}
+                  autoFocus
+                />
+              </label>
+              {renameClipError && (
+                <p className="app-save-as-modal__error" role="alert">
+                  {renameClipError}
+                </p>
+              )}
+              <div className="app-confirm-modal__actions">
+                <button type="button" className="app-confirm-modal__btn" onClick={cancelRenameClip}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                >
+                  Rename Clip
+                </button>
+              </div>
+            </form>
           </div>
         )}
         {isSavedProjectPickerOpen && !pendingDeleteSavedProjectId && (
@@ -3996,12 +4305,14 @@ function App() {
                 selectedClipIds={activeSelectedClipIds}
                 onSelectedClipChange={selectClip}
                 onSelectedClipIdsChange={selectClips}
+                onClipContextMenu={handleClipContextMenu}
                 onCreateMidiClip={handleCreateMidiClip}
                 onSeek={handleSeek}
                 onLoopRegionChange={handleLoopRegionChange}
                 onVolumeChange={handleVolumeChange}
                 selectedTrackId={selectedTrackId}
                 onSelectTrack={handleTrackSelect}
+                onTrackContextMenu={handleTrackContextMenu}
                 onRenameTrack={handleTrackNameChange}
                 onToggleArm={handleToggleArm}
                 onToggleMute={handleToggleMute}
@@ -4082,6 +4393,15 @@ function App() {
           </div>
         </div>
       </main>
+      {contextMenu ? (
+        <ContextMenu
+          items={contextMenuItems}
+          x={contextMenu.x}
+          y={contextMenu.y}
+          onClose={closeContextMenu}
+          ariaLabel={`${contextMenu.kind === 'clip' ? 'Clip' : 'Track'} context menu`}
+        />
+      ) : null}
     </div>
   )
 }

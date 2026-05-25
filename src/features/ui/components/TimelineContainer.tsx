@@ -14,12 +14,14 @@ export interface TimelineContainerProps {
   selectedClipIds?: string[]
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
+  onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
+  onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
   onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
@@ -52,12 +54,14 @@ export const TimelineContainer = memo(function TimelineContainer({
   selectedClipIds,
   onSelectedClipChange,
   onSelectedClipIdsChange,
+  onClipContextMenu,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
   onVolumeChange,
   selectedTrackId,
   onSelectTrack,
+  onTrackContextMenu,
   onRenameTrack,
   onToggleArm,
   onToggleMute,
@@ -102,6 +106,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         selectedClipIds={selectedClipIds}
         onSelectedClipChange={onSelectedClipChange}
         onSelectedClipIdsChange={onSelectedClipIdsChange}
+        onClipContextMenu={onClipContextMenu}
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}
@@ -109,6 +114,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onVolumeChange={onVolumeChange}
         selectedTrackId={selectedTrackId}
         onSelectTrack={onSelectTrack}
+        onTrackContextMenu={onTrackContextMenu}
         onRenameTrack={onRenameTrack}
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}

@@ -1,4 +1,6 @@
+import { useMemo, useState } from 'react'
 import { Plus, Route, X } from 'lucide-react'
+import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { MasterMeter } from './MasterMeter'
 import type { EffectType } from '../../audio/effects/types'
 import type { MixerInsertSlot } from '../../mixer/types'
@@ -46,6 +48,44 @@ export function MasterStrip({
   outputDestinations = [],
   onOutputChange,
 }: MasterStripProps) {
+  const [insertContextMenu, setInsertContextMenu] = useState<{
+    insertId: string
+    effectType: EffectType
+    enabled: boolean
+    x: number
+    y: number
+  } | null>(null)
+
+  const insertContextMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!insertContextMenu) return []
+
+    return [
+      {
+        id: 'bypass',
+        label: insertContextMenu.enabled ? 'Bypass' : 'Enable',
+        onSelect: () => onToggleInsertEnabled?.(insertContextMenu.insertId),
+      },
+      {
+        id: 'replace',
+        label: 'Replace effect',
+        children: INSERT_EFFECT_OPTIONS.filter(
+          (option) => option.value !== insertContextMenu.effectType
+        ).map((option) => ({
+          id: `replace-${option.value}`,
+          label: option.label,
+          onSelect: () => onAddInsertEffect?.(insertContextMenu.insertId, option.value),
+        })),
+      },
+      {
+        id: 'remove',
+        label: 'Remove',
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => onRemoveInsertEffect?.(insertContextMenu.insertId),
+      },
+    ]
+  }, [insertContextMenu, onAddInsertEffect, onRemoveInsertEffect, onToggleInsertEnabled])
+
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const vol = parseFloat(e.target.value)
     onVolumeChange(vol)
@@ -77,6 +117,17 @@ export function MasterStrip({
                       aria-pressed={insert.enabled}
                       type="button"
                       onClick={() => onToggleInsertEnabled?.(insert.id)}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                        setInsertContextMenu({
+                          insertId: insert.id,
+                          effectType: insert.effectType as EffectType,
+                          enabled: insert.enabled,
+                          x: event.clientX,
+                          y: event.clientY,
+                        })
+                      }}
                     >
                       {insert.effectType}
                     </button>
@@ -189,6 +240,15 @@ export function MasterStrip({
           </div>
         )}
       </div>
+      {insertContextMenu ? (
+        <ContextMenu
+          items={insertContextMenuItems}
+          x={insertContextMenu.x}
+          y={insertContextMenu.y}
+          onClose={() => setInsertContextMenu(null)}
+          ariaLabel="Mixer insert context menu"
+        />
+      ) : null}
     </div>
   )
 }

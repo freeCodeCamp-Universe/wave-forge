@@ -421,6 +421,23 @@ describe('PianoRoll', () => {
     expect(note).toHaveClass('piano-roll__note--selected')
   })
 
+  it('opens MIDI note actions from a right-click menu', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.contextMenu(screen.getByTitle('Double-click to delete'))
+
+    expect(screen.getByRole('menu', { name: 'MIDI note context menu' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Quantize Q' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Humanize' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hard 112' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', velocity: 112 }),
+    ])
+  })
+
   it('shows an empty selected note inspector before a note is selected', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 

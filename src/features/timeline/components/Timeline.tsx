@@ -39,12 +39,14 @@ interface TimelineProps {
   selectedClipIds?: string[]
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
+  onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSelectTrack?: (trackId: string) => void
+  onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
   onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
@@ -76,12 +78,14 @@ export const Timeline = ({
   selectedClipIds,
   onSelectedClipChange,
   onSelectedClipIdsChange,
+  onClipContextMenu,
   onTimelineChange,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
   onVolumeChange,
   onSelectTrack,
+  onTrackContextMenu,
   onRenameTrack,
   onToggleArm,
   onToggleMute,
@@ -410,6 +414,12 @@ export const Timeline = ({
                   className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
                   style={{ top: trackTop }}
                   onClick={() => handleTrackSelect(track.id)}
+                  onContextMenu={(event) => {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    handleTrackSelect(track.id)
+                    onTrackContextMenu?.(event, track.id)
+                  }}
                   role="button"
                   tabIndex={0}
                   onDragOver={(event) => {
@@ -552,6 +562,7 @@ export const Timeline = ({
           onClipMove={handleClipMove}
           onClipGroupMove={handleClipGroupMove}
           onClipResize={handleClipResize}
+          onClipContextMenu={onClipContextMenu}
           onSeek={handleSeek}
           onLoopRegionChange={onLoopRegionChange}
           onVolumeChange={onVolumeChange}

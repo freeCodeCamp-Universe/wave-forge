@@ -1782,6 +1782,7 @@ interface TimelineCanvasProps {
     moves: Array<{ clipId: string; newStartTime: TimePosition; trackIndex: number }>
   ) => void
   onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
+  onClipContextMenu?: (event: React.MouseEvent<HTMLCanvasElement>, clipId: string) => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
@@ -1807,6 +1808,7 @@ export const TimelineCanvas = ({
   onClipMove,
   onClipGroupMove,
   onClipResize,
+  onClipContextMenu,
   onSeek,
   onLoopRegionChange,
   onSnapEnabled = true,
@@ -2280,6 +2282,34 @@ export const TimelineCanvas = ({
     ]
   )
 
+  const handleContextMenu = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      const pos = getMousePos(event)
+      if (!pos) return
+
+      const hit = hitTestClip(
+        pos.x,
+        pos.y,
+        timelineRef.current,
+        viewportRef.current,
+        automationVisibleRef.current,
+        automationLaneTargetsByTrackRef.current
+      )
+
+      if (!hit) return
+
+      event.preventDefault()
+      selectClipIds(
+        selectedClipIdsRef.current.includes(hit.clip.id)
+          ? selectedClipIdsRef.current
+          : [hit.clip.id]
+      )
+      selectAutomationPoint(null)
+      onClipContextMenu?.(event, hit.clip.id)
+    },
+    [getMousePos, onClipContextMenu, selectAutomationPoint, selectClipIds]
+  )
+
   const handleMouseMove = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
       const pos = getMousePos(e)
@@ -2541,6 +2571,7 @@ export const TimelineCanvas = ({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
+      onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}
       tabIndex={0}
       style={{

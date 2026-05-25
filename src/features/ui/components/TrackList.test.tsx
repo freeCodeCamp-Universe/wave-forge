@@ -102,4 +102,37 @@ describe('TrackList', () => {
 
     expect(screen.getByText('Frozen')).toBeInTheDocument()
   })
+
+  it('opens mixer insert actions from a right-click menu', () => {
+    const onToggleInsertEnabled = vi.fn()
+    const onRemoveInsertEffect = vi.fn()
+    const onAddInsertEffect = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            inserts: [{ id: 'insert-1', effectType: 'delay', enabled: true, params: {} }],
+          }),
+        ]}
+        onToggleInsertEnabled={onToggleInsertEnabled}
+        onRemoveInsertEffect={onRemoveInsertEffect}
+        onAddInsertEffect={onAddInsertEffect}
+      />
+    )
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+
+    expect(screen.getByRole('menu', { name: 'Mixer insert context menu' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Bypass' }))
+    expect(onToggleInsertEnabled).toHaveBeenCalledWith('track-1', 'insert-1')
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(onRemoveInsertEffect).toHaveBeenCalledWith('track-1', 'insert-1')
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'ReverbEffect' }))
+    expect(onAddInsertEffect).toHaveBeenCalledWith('track-1', 'insert-1', 'reverb')
+  })
 })

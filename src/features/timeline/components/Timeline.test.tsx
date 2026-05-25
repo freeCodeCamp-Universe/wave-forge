@@ -359,6 +359,61 @@ describe('Timeline track controls', () => {
     expect(onSelectedClipChange).toHaveBeenCalledWith('clip-1')
   })
 
+  it('delegates clip context menu requests from the canvas', () => {
+    const onClipContextMenu = vi.fn()
+    const onSelectedClipIdsChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 1, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        selectedClipIds={[]}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
+        onClipContextMenu={onClipContextMenu}
+      />
+    )
+
+    fireEvent.contextMenu(document.querySelector('canvas')!, {
+      clientX: 205,
+      clientY: 45,
+    })
+
+    expect(onSelectedClipIdsChange).toHaveBeenCalledWith(['clip-1'])
+    expect(onClipContextMenu).toHaveBeenCalledWith(expect.any(Object), 'clip-1')
+  })
+
+  it('delegates track context menu requests from track controls', () => {
+    const onTrackContextMenu = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTrackContextMenu={onTrackContextMenu}
+      />
+    )
+
+    const row = screen
+      .getByRole('button', { name: 'Rename track: Track 1' })
+      .closest('.timeline-track-controls__row')
+
+    fireEvent.contextMenu(row!)
+
+    expect(onTrackContextMenu).toHaveBeenCalledWith(expect.any(Object), 'track-1')
+  })
+
   it('moves the playhead when clicking an empty armed track lane', () => {
     const onSeek = vi.fn()
 

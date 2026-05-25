@@ -1,6 +1,7 @@
-import { memo, useCallback } from 'react'
+import { memo, useCallback, useMemo, useState } from 'react'
 import { Plus, Route, SendHorizontal, Snowflake, X } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
+import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import type { MixerInsertSlot, MixerSend, MixerSendMode } from '../../mixer/types'
 import type { EffectType } from '../../audio/effects/types'
 import type { TrackType } from '../../timeline/types'
@@ -156,6 +157,15 @@ export const TrackList = memo(
     onCreateSend,
     onChannelOutputChange,
   }: TrackListProps) => {
+    const [insertContextMenu, setInsertContextMenu] = useState<{
+      trackId: string
+      insertId: string
+      effectType: EffectType
+      enabled: boolean
+      x: number
+      y: number
+    } | null>(null)
+
     const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const volume = parseFloat(e.target.value)
       onVolumeChange?.(trackId, volume)
@@ -186,6 +196,42 @@ export const TrackList = memo(
 
     const getVolumePercent = (volume: number) => `${volume * 100}%`
     const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
+    const insertContextMenuItems = useMemo<ContextMenuItem[]>(() => {
+      if (!insertContextMenu) return []
+
+      return [
+        {
+          id: 'bypass',
+          label: insertContextMenu.enabled ? 'Bypass' : 'Enable',
+          onSelect: () =>
+            onToggleInsertEnabled?.(insertContextMenu.trackId, insertContextMenu.insertId),
+        },
+        {
+          id: 'replace',
+          label: 'Replace effect',
+          children: INSERT_EFFECT_OPTIONS.filter(
+            (option) => option.value !== insertContextMenu.effectType
+          ).map((option) => ({
+            id: `replace-${option.value}`,
+            label: option.label,
+            onSelect: () =>
+              onAddInsertEffect?.(
+                insertContextMenu.trackId,
+                insertContextMenu.insertId,
+                option.value
+              ),
+          })),
+        },
+        {
+          id: 'remove',
+          label: 'Remove',
+          danger: true,
+          separatorBefore: true,
+          onSelect: () =>
+            onRemoveInsertEffect?.(insertContextMenu.trackId, insertContextMenu.insertId),
+        },
+      ]
+    }, [insertContextMenu, onAddInsertEffect, onRemoveInsertEffect, onToggleInsertEnabled])
 
     return (
       <div className="daw-tracks-panel">
@@ -251,6 +297,18 @@ export const TrackList = memo(
                             onClick={(event) => {
                               event.stopPropagation()
                               onToggleInsertEnabled?.(track.id, insert.id)
+                            }}
+                            onContextMenu={(event) => {
+                              event.preventDefault()
+                              event.stopPropagation()
+                              setInsertContextMenu({
+                                trackId: track.id,
+                                insertId: insert.id,
+                                effectType: insert.effectType as EffectType,
+                                enabled: insert.enabled,
+                                x: event.clientX,
+                                y: event.clientY,
+                              })
                             }}
                           >
                             {insert.effectType}
@@ -532,6 +590,15 @@ export const TrackList = memo(
             </div>
           </div>
         ))}
+        {insertContextMenu ? (
+          <ContextMenu
+            items={insertContextMenuItems}
+            x={insertContextMenu.x}
+            y={insertContextMenu.y}
+            onClose={() => setInsertContextMenu(null)}
+            ariaLabel="Mixer insert context menu"
+          />
+        ) : null}
       </div>
     )
   }

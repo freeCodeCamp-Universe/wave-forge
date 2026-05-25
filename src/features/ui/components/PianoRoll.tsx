@@ -8,6 +8,7 @@ import {
   timePositionToBeats,
   type TimeSignature,
 } from '../../timeline/operations'
+import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 
 interface PianoRollProps {
   selectedClip: Clip | null
@@ -696,6 +697,11 @@ const PianoRoll = ({
   const [viewport, setViewport] = useState<PianoRollViewport>(DEFAULT_PIANO_ROLL_VIEWPORT)
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null)
   const [selectedNoteIds, setSelectedNoteIds] = useState<string[]>([])
+  const [noteContextMenu, setNoteContextMenu] = useState<{
+    noteId: string
+    x: number
+    y: number
+  } | null>(null)
   const [hoveredVelocityNoteId, setHoveredVelocityNoteId] = useState<string | null>(null)
   const [paintedVelocityNoteIds, setPaintedVelocityNoteIds] = useState<string[]>([])
   const [marqueeState, setMarqueeState] = useState<MarqueeState | null>(null)
@@ -1723,6 +1729,82 @@ const PianoRoll = ({
     [onBeginMidiEdit, targetSelectedNoteIds, updateNotes]
   )
 
+  const handleNoteContextMenu = useCallback(
+    (event: React.MouseEvent, noteId: string) => {
+      event.preventDefault()
+      event.stopPropagation()
+      if (!targetSelectedNoteIds.includes(noteId)) {
+        selectNoteIds([noteId])
+      }
+      setNoteContextMenu({ noteId, x: event.clientX, y: event.clientY })
+    },
+    [selectNoteIds, targetSelectedNoteIds]
+  )
+
+  const applyVelocityPreset = useCallback(
+    (noteId: string, velocity: number) => {
+      const noteIdsToUpdate = targetSelectedNoteIds.includes(noteId)
+        ? targetSelectedNoteIds
+        : [noteId]
+      const noteIdSet = new Set(noteIdsToUpdate)
+
+      onBeginMidiEdit?.()
+      updateNotes(
+        notesRef.current.map((note) => (noteIdSet.has(note.id) ? { ...note, velocity } : note))
+      )
+    },
+    [onBeginMidiEdit, targetSelectedNoteIds, updateNotes]
+  )
+
+  const noteContextMenuItems = useMemo<ContextMenuItem[]>(() => {
+    if (!noteContextMenu) return []
+
+    return [
+      { id: 'quantize', label: 'Quantize', shortcut: 'Q', onSelect: handleQuantize },
+      { id: 'humanize', label: 'Humanize', onSelect: handleHumanizeVelocity },
+      {
+        id: 'velocity',
+        label: 'Velocity preset',
+        children: [
+          {
+            id: 'velocity-soft',
+            label: 'Soft 48',
+            onSelect: () => applyVelocityPreset(noteContextMenu.noteId, 48),
+          },
+          {
+            id: 'velocity-medium',
+            label: 'Medium 80',
+            onSelect: () => applyVelocityPreset(noteContextMenu.noteId, 80),
+          },
+          {
+            id: 'velocity-hard',
+            label: 'Hard 112',
+            onSelect: () => applyVelocityPreset(noteContextMenu.noteId, 112),
+          },
+          {
+            id: 'velocity-full',
+            label: 'Full 127',
+            onSelect: () => applyVelocityPreset(noteContextMenu.noteId, 127),
+          },
+        ],
+      },
+      {
+        id: 'delete',
+        label: 'Delete',
+        shortcut: 'Delete',
+        danger: true,
+        separatorBefore: true,
+        onSelect: () => handleDeleteNote(noteContextMenu.noteId),
+      },
+    ]
+  }, [
+    applyVelocityPreset,
+    handleDeleteNote,
+    handleHumanizeVelocity,
+    handleQuantize,
+    noteContextMenu,
+  ])
+
   const getKeyboardTargetNoteIds = useCallback(
     () =>
       targetSelectedNoteIds.length > 0
@@ -2484,6 +2566,7 @@ const PianoRoll = ({
                     height: pitchHeight,
                   }}
                   onMouseDown={handleNoteMouseDown(note, 'move')}
+                  onContextMenu={(event) => handleNoteContextMenu(event, note.id)}
                   onDoubleClick={() => handleDeleteNote(note.id)}
                   title="Double-click to delete"
                 >
@@ -2605,6 +2688,15 @@ const PianoRoll = ({
           </div>
         </div>
       )}
+      {noteContextMenu ? (
+        <ContextMenu
+          items={noteContextMenuItems}
+          x={noteContextMenu.x}
+          y={noteContextMenu.y}
+          onClose={() => setNoteContextMenu(null)}
+          ariaLabel="MIDI note context menu"
+        />
+      ) : null}
     </div>
   )
 }
