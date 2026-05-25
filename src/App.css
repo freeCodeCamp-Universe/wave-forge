@@ -1,4 +1,14 @@
 .app {
+  --wf-type-caption: 0.72rem;
+  --wf-type-label: 0.75rem;
+  --wf-type-control: 0.78rem;
+  --wf-type-title: 0.82rem;
+  --wf-control-height-xs: 1.55rem;
+  --wf-control-height-sm: 1.75rem;
+  --wf-space-1: 0.25rem;
+  --wf-space-2: 0.4rem;
+  --wf-space-3: 0.5rem;
+  --wf-space-4: 0.75rem;
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -4359,6 +4369,158 @@ button.mixer-slot {
 .piano-roll__modal-btn--danger {
   border-color: var(--danger-color, #ffadad);
   color: var(--danger-color, #ffadad);
+}
+
+/* Typography and density normalization.
+   Keep the DAW surface compact, but avoid labels and controls below readable caption size. */
+.app-header__dropdown-item,
+.context-menu__button,
+.workspace-tab,
+.timeline__toolbar-label,
+.timeline__toolbar-value,
+.timeline__toolbar-command,
+.timeline-track-controls__name,
+.timeline-track-controls__name-input,
+.track-strip__label,
+.track-strip__value,
+.mixer-channel__name,
+.mixer-channel__slot-label,
+.mixer-slot,
+.mixer-send,
+.mixer-send__mode,
+.mixer-routing-select,
+.mixer-routing-block__label,
+.mixer-routing-row,
+.mixer-routing-indicator,
+.track-inspector__name-control,
+.instrument-control__select,
+.clip-inspector__control input[type='text'],
+.clip-inspector__time-control input,
+.clip-inspector__action,
+.device-chain__heading,
+.device__name,
+.piano-roll__snap-select,
+.piano-roll__tool-btn,
+.piano-roll__icon-btn,
+.piano-roll__clear-btn,
+.piano-roll__empty-hint,
+.piano-roll__inspector-note-name,
+.piano-roll__inspector-field input {
+  font-size: var(--wf-type-control);
+}
+
+.app-header__dropdown-shortcut,
+.context-menu__button kbd,
+.workspace-focus-modes__label,
+.workspace-focus-mode,
+.track-pan-labels,
+.track-type-badge,
+.track-strip__section-header,
+.track-btn,
+.timeline-track-controls__row .track-btn,
+.timeline-track-controls__automation-lane,
+.timeline-track-controls__automation-picker,
+.track-inspector__type,
+.inspector-section__header,
+.instrument-control__label,
+.instrument-control__value,
+.sampler-controls .instrument-control__label,
+.sampler-controls .instrument-control__value,
+.sampler-controls input[type='number'],
+.instrument-control__button,
+.sampler-waveform,
+.clip-inspector__control span,
+.clip-inspector__meta span,
+.clip-inspector__time-group legend,
+.clip-inspector__time-control span,
+.device__header .track-btn,
+.device__param label,
+.device__param-value,
+.routing-panel__label,
+.routing-panel__select,
+.routing-graph__empty,
+.piano-roll__control-group legend,
+.piano-roll__snap-label,
+.piano-roll__toggle,
+.piano-roll__scale-snap,
+.piano-roll__inspector-note-detail,
+.piano-roll__inspector-empty,
+.piano-roll__inspector-field,
+.piano-roll__pitch-label,
+.piano-roll__bar-label,
+.piano-roll__velocity-gutter,
+.piano-roll__modal-copy,
+.piano-roll__modal-btn,
+.piano-roll__velocity-tooltip {
+  font-size: var(--wf-type-caption);
+}
+
+.track-inspector__title,
+.clip-inspector__meta,
+.clip-inspector__meta strong {
+  font-size: var(--wf-type-title);
+}
+
+.context-menu__button,
+.workspace-focus-mode,
+.app-header__dropdown-item,
+.app-header__menu-trigger,
+.timeline__toolbar-btn,
+.timeline__toolbar-command,
+.track-btn,
+.timeline-track-controls__row .track-btn,
+.track-type-badge,
+.timeline-track-controls__automation-picker,
+.mixer-slot,
+.mixer-slot-remove,
+.mixer-send__mode,
+.mixer-routing-select,
+.instrument-control__button,
+.sampler-controls input[type='number'],
+.clip-inspector__control input[type='text'],
+.clip-inspector__time-control input,
+.clip-inspector__action,
+.device__header .track-btn,
+.routing-panel__select,
+.piano-roll__snap-select,
+.piano-roll__tool-btn,
+.piano-roll__icon-btn,
+.piano-roll__clear-btn,
+.piano-roll__inspector-field input {
+  min-height: var(--wf-control-height-sm);
+}
+
+.app-header__menu-trigger,
+.timeline__toolbar-btn,
+.track-btn,
+.timeline-track-controls__row .track-btn,
+.track-type-badge,
+.timeline-track-controls__automation-picker,
+.mixer-slot-remove,
+.piano-roll__icon-btn {
+  min-width: var(--wf-control-height-sm);
+}
+
+.timeline__toolbar,
+.piano-roll__header,
+.track-inspector__body,
+.inspector-section__content,
+.mixer-channel__body,
+.track-strip__body,
+.master-strip__body {
+  gap: var(--wf-space-3);
+}
+
+.mixer-slot-row,
+.mixer-send,
+.instrument-control,
+.clip-inspector__control,
+.piano-roll__control-group {
+  gap: var(--wf-space-2);
+}
+
+.mixer-slot-row {
+  grid-template-columns: minmax(0, 1fr) var(--wf-control-height-sm);
 }
 
 /* Responsive workspace tiers: wide <=1200, medium <=1000, compact <=700, tight <=500. */
