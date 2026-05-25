@@ -689,6 +689,7 @@ const PianoRoll = ({
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
   const [isNoteAuditionEnabled, setIsNoteAuditionEnabled] = useState(true)
+  const [areAdvancedMidiToolsOpen, setAreAdvancedMidiToolsOpen] = useState(false)
   const [pitchHeight, setPitchHeight] = useState(DEFAULT_PITCH_HEIGHT)
   const [scrollLeft, setScrollLeft] = useState(0)
   const [viewport, setViewport] = useState<PianoRollViewport>(DEFAULT_PIANO_ROLL_VIEWPORT)
@@ -2071,182 +2072,250 @@ const PianoRoll = ({
       <div className="piano-roll__header">
         <span className="piano-roll__title">Piano Roll</span>
         <div className="piano-roll__header-controls">
-          <label className="piano-roll__snap-label" htmlFor="piano-roll-snap">
-            Snap
-          </label>
-          <select
-            id="piano-roll-snap"
-            className="piano-roll__snap-select"
-            value={snapResolution}
-            onChange={(event) =>
-              setSnapResolution(event.currentTarget.value as PianoRollSnapResolution)
-            }
-          >
-            {SNAP_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__nav-btn"
-            onClick={() => handlePitchZoom(-1)}
-            disabled={pitchHeight <= MIN_PITCH_HEIGHT}
-          >
-            Row -
-          </button>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__nav-btn"
-            onClick={() => handlePitchZoom(1)}
-            disabled={pitchHeight >= MAX_PITCH_HEIGHT}
-          >
-            Row +
-          </button>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__nav-btn"
-            onClick={() => handleOctaveJump(1)}
-          >
-            Octave Up
-          </button>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__nav-btn"
-            onClick={() => handleOctaveJump(-1)}
-          >
-            Octave Down
-          </button>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__nav-btn"
-            onClick={handleCenterMiddleC}
-          >
-            Middle C
-          </button>
-          <label className="piano-roll__snap-label" htmlFor="piano-roll-humanize-velocity">
-            Humanize
-          </label>
-          <select
-            id="piano-roll-humanize-velocity"
-            className="piano-roll__snap-select"
-            value={humanizeVelocityAmount}
-            onChange={(event) =>
-              setHumanizeVelocityAmount(event.currentTarget.value as HumanizeVelocityAmount)
-            }
-          >
-            {HUMANIZE_VELOCITY_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__humanize-btn"
-            onClick={handleHumanizeVelocity}
-            disabled={notes.length === 0}
-          >
-            Humanize Velocity
-          </button>
-          <label className="piano-roll__snap-label" htmlFor="piano-roll-quantize-strength">
-            Strength
-          </label>
-          <select
-            id="piano-roll-quantize-strength"
-            className="piano-roll__snap-select"
-            value={quantizeStrength}
-            onChange={(event) => {
-              const nextStrength = Number(event.currentTarget.value)
-              setQuantizeStrength(isQuantizeStrength(nextStrength) ? nextStrength : 100)
-            }}
-          >
-            {QUANTIZE_STRENGTH_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}%
-              </option>
-            ))}
-          </select>
-          <label className="piano-roll__scale-snap">
-            <input
-              type="checkbox"
-              checked={shouldQuantizeDuration}
-              onChange={(event) => setShouldQuantizeDuration(event.currentTarget.checked)}
-            />
-            Quantize Duration
-          </label>
-          <button
-            type="button"
-            className="piano-roll__clear-btn piano-roll__quantize-btn"
-            onClick={handleQuantize}
-            disabled={notes.length === 0}
-          >
-            Quantize
-          </button>
-          <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
-            Root
-          </label>
-          <select
-            id="piano-roll-scale-root"
-            className="piano-roll__snap-select"
-            value={scaleRoot}
-            onChange={(event) => setScaleRoot(event.currentTarget.value)}
-          >
-            {PITCH_NAMES.map((pitchName) => (
-              <option key={pitchName} value={pitchName}>
-                {pitchName}
-              </option>
-            ))}
-          </select>
-          <label className="piano-roll__snap-label" htmlFor="piano-roll-scale">
-            Scale
-          </label>
-          <select
-            id="piano-roll-scale"
-            className="piano-roll__snap-select"
-            value={scaleType}
-            onChange={(event) => setScaleType(event.currentTarget.value as PianoRollScale)}
-          >
-            {SCALE_OPTIONS.map((option) => (
-              <option key={option} value={option}>
-                {option}
-              </option>
-            ))}
-          </select>
-          <label className="piano-roll__scale-snap">
-            <input
-              type="checkbox"
-              checked={isScaleSnapEnabled}
-              onChange={(event) => setIsScaleSnapEnabled(event.currentTarget.checked)}
-            />
-            Scale Snap
-          </label>
-          <label className="piano-roll__scale-snap">
-            <input
-              type="checkbox"
-              checked={isFoldToScaleEnabled}
-              onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
-            />
-            Fold To Scale
-          </label>
-          <label className="piano-roll__scale-snap">
-            <input
-              type="checkbox"
-              checked={isNoteAuditionEnabled}
-              onChange={(event) => setIsNoteAuditionEnabled(event.currentTarget.checked)}
-            />
-            Audition
-          </label>
-          <button
-            type="button"
-            className="piano-roll__clear-btn"
-            onClick={handleClearNotes}
-            disabled={notes.length === 0}
-          >
-            Clear Notes
-          </button>
-          <span className="piano-roll__info">{notes.length} notes</span>
+          <div className="piano-roll__toolbar-row">
+            <fieldset className="piano-roll__control-group" aria-label="Grid and snap controls">
+              <legend>Grid</legend>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-snap">
+                Snap
+              </label>
+              <select
+                id="piano-roll-snap"
+                className="piano-roll__snap-select"
+                value={snapResolution}
+                title="Snap resolution"
+                onChange={(event) =>
+                  setSnapResolution(event.currentTarget.value as PianoRollSnapResolution)
+                }
+              >
+                {SNAP_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </fieldset>
+
+            <fieldset className="piano-roll__control-group" aria-label="Scale and fold controls">
+              <legend>Scale</legend>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
+                Root
+              </label>
+              <select
+                id="piano-roll-scale-root"
+                className="piano-roll__snap-select piano-roll__snap-select--short"
+                value={scaleRoot}
+                title="Scale root"
+                onChange={(event) => setScaleRoot(event.currentTarget.value)}
+              >
+                {PITCH_NAMES.map((pitchName) => (
+                  <option key={pitchName} value={pitchName}>
+                    {pitchName}
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-scale">
+                Mode
+              </label>
+              <select
+                id="piano-roll-scale"
+                aria-label="Scale"
+                className="piano-roll__snap-select"
+                value={scaleType}
+                title="Scale mode"
+                onChange={(event) => setScaleType(event.currentTarget.value as PianoRollScale)}
+              >
+                {SCALE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__toggle" title="Snap moved and created notes to scale">
+                <input
+                  type="checkbox"
+                  checked={isScaleSnapEnabled}
+                  onChange={(event) => setIsScaleSnapEnabled(event.currentTarget.checked)}
+                />
+                Scale Snap
+              </label>
+              <label className="piano-roll__toggle" title="Show only pitches in the selected scale">
+                <input
+                  type="checkbox"
+                  checked={isFoldToScaleEnabled}
+                  onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
+                />
+                Fold To Scale
+              </label>
+            </fieldset>
+
+            <fieldset
+              className="piano-roll__control-group piano-roll__control-group--timing"
+              aria-label="Quantize and humanize controls"
+            >
+              <legend>Timing</legend>
+              <button
+                type="button"
+                className="piano-roll__tool-btn piano-roll__quantize-btn"
+                onClick={handleQuantize}
+                disabled={notes.length === 0}
+                title="Quantize selected notes, or all notes if none are selected"
+              >
+                Quantize
+              </button>
+              <button
+                type="button"
+                className="piano-roll__tool-btn piano-roll__humanize-btn"
+                aria-label="Humanize Velocity"
+                onClick={handleHumanizeVelocity}
+                disabled={notes.length === 0}
+                title="Humanize selected note velocities, or all notes if none are selected"
+              >
+                Humanize
+              </button>
+              <button
+                type="button"
+                className="piano-roll__tool-btn piano-roll__tool-btn--ghost"
+                onClick={() => setAreAdvancedMidiToolsOpen((current) => !current)}
+                aria-expanded={areAdvancedMidiToolsOpen}
+                aria-controls="piano-roll-advanced-tools"
+                title="Show quantize strength, duration quantize, and humanize amount"
+              >
+                Advanced MIDI Tools
+              </button>
+            </fieldset>
+
+            <fieldset
+              className="piano-roll__control-group piano-roll__control-group--view"
+              aria-label="View and navigation controls"
+            >
+              <legend>View</legend>
+              <div className="piano-roll__segmented" aria-label="Row height controls">
+                <button
+                  type="button"
+                  className="piano-roll__icon-btn piano-roll__nav-btn"
+                  aria-label="Row -"
+                  title="Decrease row height"
+                  onClick={() => handlePitchZoom(-1)}
+                  disabled={pitchHeight <= MIN_PITCH_HEIGHT}
+                >
+                  -
+                </button>
+                <button
+                  type="button"
+                  className="piano-roll__icon-btn piano-roll__nav-btn"
+                  aria-label="Row +"
+                  title="Increase row height"
+                  onClick={() => handlePitchZoom(1)}
+                  disabled={pitchHeight >= MAX_PITCH_HEIGHT}
+                >
+                  +
+                </button>
+              </div>
+              <div className="piano-roll__segmented" aria-label="Pitch navigation controls">
+                <button
+                  type="button"
+                  className="piano-roll__icon-btn piano-roll__nav-btn"
+                  aria-label="Octave Down"
+                  title="Jump down one octave"
+                  onClick={() => handleOctaveJump(-1)}
+                >
+                  Oct -
+                </button>
+                <button
+                  type="button"
+                  className="piano-roll__icon-btn piano-roll__nav-btn"
+                  aria-label="Middle C"
+                  title="Center Middle C"
+                  onClick={handleCenterMiddleC}
+                >
+                  Mid
+                </button>
+                <button
+                  type="button"
+                  className="piano-roll__icon-btn piano-roll__nav-btn"
+                  aria-label="Octave Up"
+                  title="Jump up one octave"
+                  onClick={() => handleOctaveJump(1)}
+                >
+                  Oct +
+                </button>
+              </div>
+              <label className="piano-roll__toggle" title="Audition notes while editing">
+                <input
+                  type="checkbox"
+                  checked={isNoteAuditionEnabled}
+                  onChange={(event) => setIsNoteAuditionEnabled(event.currentTarget.checked)}
+                />
+                Audition
+              </label>
+              <button
+                type="button"
+                className="piano-roll__tool-btn piano-roll__tool-btn--danger"
+                aria-label="Clear Notes"
+                title="Clear all notes from this MIDI clip"
+                onClick={handleClearNotes}
+                disabled={notes.length === 0}
+              >
+                Clear
+              </button>
+            </fieldset>
+
+            <span className="piano-roll__info">{notes.length} notes</span>
+          </div>
+
+          {areAdvancedMidiToolsOpen ? (
+            <div
+              id="piano-roll-advanced-tools"
+              className="piano-roll__advanced-tools"
+              aria-label="Advanced MIDI Tools"
+            >
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-quantize-strength">
+                Strength
+              </label>
+              <select
+                id="piano-roll-quantize-strength"
+                className="piano-roll__snap-select"
+                value={quantizeStrength}
+                title="Quantize strength"
+                onChange={(event) => {
+                  const nextStrength = Number(event.currentTarget.value)
+                  setQuantizeStrength(isQuantizeStrength(nextStrength) ? nextStrength : 100)
+                }}
+              >
+                {QUANTIZE_STRENGTH_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}%
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__toggle" title="Quantize note durations">
+                <input
+                  type="checkbox"
+                  checked={shouldQuantizeDuration}
+                  onChange={(event) => setShouldQuantizeDuration(event.currentTarget.checked)}
+                />
+                Quantize Duration
+              </label>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-humanize-velocity">
+                Humanize
+              </label>
+              <select
+                id="piano-roll-humanize-velocity"
+                className="piano-roll__snap-select"
+                value={humanizeVelocityAmount}
+                title="Humanize velocity amount"
+                onChange={(event) =>
+                  setHumanizeVelocityAmount(event.currentTarget.value as HumanizeVelocityAmount)
+                }
+              >
+                {HUMANIZE_VELOCITY_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
         </div>
       </div>
 

@@ -3409,14 +3409,17 @@ button.mixer-slot {
 .piano-roll__header {
   display: flex;
   flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0.5rem 1rem;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 0.65rem;
+  padding: 0.45rem 0.75rem;
   background: var(--secondary-background, #1b1b32);
   border-bottom: 1px solid var(--border-color, #3b3b4f);
 }
 
 .piano-roll__title {
+  flex: 0 0 auto;
+  padding-top: 0.52rem;
   font-family: var(--font-mono);
   font-size: 0.7rem;
   font-weight: 600;
@@ -3426,34 +3429,103 @@ button.mixer-slot {
 }
 
 .piano-roll__info {
+  align-self: center;
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.65rem;
   color: var(--muted-color);
+  white-space: nowrap;
 }
 
 .piano-roll__header-controls {
   display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+  align-items: stretch;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0.32rem;
+}
+
+.piano-roll__toolbar-row,
+.piano-roll__advanced-tools {
+  display: flex;
   align-items: center;
   flex-wrap: wrap;
+  justify-content: flex-start;
   gap: 0.5rem;
+}
+
+.piano-roll__control-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  min-height: 2rem;
+  margin: 0;
+  padding: 0.22rem 0.35rem;
+  border: 1px solid rgba(59, 59, 79, 0.72);
+  border-radius: 4px;
+  background: rgba(10, 10, 35, 0.28);
+}
+
+.piano-roll__control-group--timing {
+  gap: 0.5rem;
+}
+
+.piano-roll__control-group--timing,
+.piano-roll__control-group--view {
+  margin-block: 0.18rem;
+  padding-block: 0.34rem;
+}
+
+.piano-roll__control-group legend {
+  padding: 0 0.2rem;
+  color: var(--muted-color, #858591);
+  font-family: var(--font-mono);
+  font-size: 0.55rem;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.piano-roll__advanced-tools {
+  padding: 0.35rem;
+  border-top: 1px solid rgba(59, 59, 79, 0.58);
+  background: rgba(10, 10, 35, 0.22);
 }
 
 .piano-roll__snap-label {
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.62rem;
   color: var(--muted-color);
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
 .piano-roll__snap-select {
   height: 1.5rem;
   border: 1px solid var(--border-color, #3b3b4f);
+  border-radius: 3px;
   background: var(--primary-background, #0a0a23);
   color: var(--primary-color, #f5f6f7);
   font-family: var(--font-mono);
   font-size: 0.65rem;
 }
 
+.piano-roll__snap-select--short {
+  min-width: 3rem;
+}
+
+.piano-roll__segmented {
+  display: inline-flex;
+  align-items: center;
+}
+
+.piano-roll__segmented .piano-roll__icon-btn + .piano-roll__icon-btn {
+  margin-left: -1px;
+}
+
+.piano-roll__tool-btn,
+.piano-roll__icon-btn,
 .piano-roll__clear-btn {
   height: 1.5rem;
   padding: 0 0.65rem;
@@ -3463,14 +3535,43 @@ button.mixer-slot {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   cursor: pointer;
+  white-space: nowrap;
 }
 
+.piano-roll__icon-btn {
+  min-width: 1.7rem;
+  padding: 0 0.45rem;
+}
+
+.piano-roll__tool-btn--ghost {
+  color: var(--secondary-color, #dfdfe2);
+}
+
+.piano-roll__tool-btn--danger {
+  color: var(--danger-color, #ffadad);
+}
+
+.piano-roll__tool-btn:disabled,
+.piano-roll__icon-btn:disabled,
 .piano-roll__clear-btn:disabled {
   color: var(--muted-color);
   cursor: not-allowed;
   opacity: 0.65;
 }
 
+.piano-roll__tool-btn:not(:disabled):hover,
+.piano-roll__tool-btn:not(:disabled):focus-visible,
+.piano-roll__icon-btn:not(:disabled):hover,
+.piano-roll__icon-btn:not(:disabled):focus-visible,
+.piano-roll__clear-btn:not(:disabled):hover,
+.piano-roll__clear-btn:not(:disabled):focus-visible {
+  outline: none;
+  border-color: var(--accent-blue, #99c9ff);
+  color: var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__tool-btn--danger:not(:disabled):hover,
+.piano-roll__tool-btn--danger:not(:disabled):focus-visible,
 .piano-roll__clear-btn:not(:disabled):hover,
 .piano-roll__clear-btn:not(:disabled):focus-visible {
   border-color: var(--danger-color, #ffadad);
@@ -3495,16 +3596,19 @@ button.mixer-slot {
   color: var(--accent-blue, #99c9ff);
 }
 
+.piano-roll__toggle,
 .piano-roll__scale-snap {
   display: flex;
   align-items: center;
   gap: 0.25rem;
   color: var(--muted-color);
   font-family: var(--font-mono);
-  font-size: 0.6rem;
+  font-size: 0.62rem;
   text-transform: uppercase;
+  white-space: nowrap;
 }
 
+.piano-roll__toggle input,
 .piano-roll__scale-snap input {
   accent-color: var(--accent-blue, #99c9ff);
 }

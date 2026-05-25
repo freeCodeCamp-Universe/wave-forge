@@ -375,6 +375,43 @@ describe('PianoRoll', () => {
     expect(screen.getByTitle('Double-click to delete')).toBeInTheDocument()
   })
 
+  it('groups Piano Roll controls into readable DAW toolbar clusters', () => {
+    render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const header = document.querySelector('.piano-roll__header')!
+    const title = header.querySelector<HTMLElement>('.piano-roll__title')
+    const controls = header.querySelector<HTMLElement>('.piano-roll__header-controls')
+
+    expect(title).toBeInTheDocument()
+    expect(controls).toBeInTheDocument()
+    expect(header).toContainElement(controls)
+    expect(screen.getByRole('group', { name: 'Grid and snap controls' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Scale and fold controls' })).toBeInTheDocument()
+    expect(
+      screen.getByRole('group', { name: 'Quantize and humanize controls' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'View and navigation controls' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Row +' })).toHaveAttribute(
+      'title',
+      'Increase row height'
+    )
+  })
+
+  it('keeps advanced MIDI tools collapsed until requested', () => {
+    render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.queryByLabelText('Strength')).not.toBeInTheDocument()
+
+    const advancedToggle = screen.getByRole('button', { name: 'Advanced MIDI Tools' })
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(advancedToggle)
+
+    expect(advancedToggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Strength')).toBeInTheDocument()
+    expect(screen.getByLabelText('Quantize Duration')).toBeInTheDocument()
+    expect(screen.getByLabelText('Humanize')).toBeInTheDocument()
+  })
+
   it('selects a note when clicked', () => {
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
 
@@ -559,6 +596,7 @@ describe('PianoRoll', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced MIDI Tools' }))
     fireEvent.click(screen.getByLabelText('Quantize Duration'))
     fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
 
@@ -592,6 +630,7 @@ describe('PianoRoll', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced MIDI Tools' }))
     fireEvent.change(screen.getByLabelText('Strength'), { target: { value: '50' } })
     fireEvent.click(screen.getByRole('button', { name: 'Quantize' }))
 
