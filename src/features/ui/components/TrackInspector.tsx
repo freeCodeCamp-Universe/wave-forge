@@ -1,4 +1,4 @@
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Plus, Route, SendHorizontal, Trash2, X } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
@@ -729,9 +729,15 @@ const TrackInspector = ({
                 className="device__toggle"
                 type="button"
                 onClick={() => toggleDevice('eq')}
+                title={expandedDevices.eq ? 'Collapse EQ' : 'Expand EQ'}
                 aria-label={expandedDevices.eq ? 'Collapse EQ device' : 'Expand EQ device'}
               >
-                {expandedDevices.eq ? 'v' : '>'}
+                <ChevronDown
+                  className={`device__toggle-icon${expandedDevices.eq ? ' device__toggle-icon--expanded' : ''}`}
+                  size={14}
+                  strokeWidth={2.2}
+                  aria-hidden="true"
+                />
               </button>
             </div>
 
@@ -810,21 +816,28 @@ const TrackInspector = ({
                         className="device__toggle"
                         type="button"
                         onClick={() => toggleDevice(device.id)}
+                        title={expandedDevices[device.id] ? `Collapse ${label}` : `Expand ${label}`}
                         aria-label={
                           expandedDevices[device.id]
                             ? `Collapse ${label} device`
                             : `Expand ${label} device`
                         }
                       >
-                        {expandedDevices[device.id] ? 'v' : '>'}
+                        <ChevronDown
+                          className={`device__toggle-icon${expandedDevices[device.id] ? ' device__toggle-icon--expanded' : ''}`}
+                          size={14}
+                          strokeWidth={2.2}
+                          aria-hidden="true"
+                        />
                       </button>
                       <button
                         className="mixer-slot-remove"
                         type="button"
+                        title={`Remove ${label}`}
                         aria-label={`Remove ${label}`}
                         onClick={() => onRemoveDevice?.(device.id)}
                       >
-                        x
+                        <X size={13} strokeWidth={2.4} aria-hidden="true" />
                       </button>
                     </div>
 
@@ -837,9 +850,13 @@ const TrackInspector = ({
             {availableInsert && availableDeviceOptions.length > 0 && (
               <div className="device-chain__empty">
                 <label className="device-chain__add-btn">
-                  <span>+ Add Device</span>
+                  <span className="device-chain__add-label">
+                    <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+                    Add Device
+                  </span>
                   <select
                     value=""
+                    title="Add device"
                     aria-label="Add device"
                     onChange={(event) => {
                       const effectType = event.target.value as EffectType
@@ -872,6 +889,7 @@ const TrackInspector = ({
             <div className="routing-panel__graph" aria-label="Routing graph">
               <span className="routing-panel__node">{track.name}</span>
               <span className="routing-panel__arrow" aria-hidden="true">
+                <Route size={13} strokeWidth={2.1} aria-hidden="true" />
                 -&gt;
               </span>
               <span className="routing-panel__node routing-panel__node--output">
@@ -915,7 +933,10 @@ const TrackInspector = ({
                     <div className="routing-send" key={send.id}>
                       <div className="routing-send__graph">
                         <span>{track.name}</span>
-                        <span aria-hidden="true">-&gt;</span>
+                        <span className="routing-panel__arrow" aria-hidden="true">
+                          <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
+                          -&gt;
+                        </span>
                         <strong>{destinationName}</strong>
                       </div>
                       <label className="routing-send__target">
@@ -969,10 +990,11 @@ const TrackInspector = ({
                       <button
                         className="routing-send__remove"
                         type="button"
+                        title={`Delete send to ${destinationName}`}
                         aria-label={`Delete send to ${destinationName}`}
                         onClick={() => onRemoveSend?.(send.id)}
                       >
-                        x
+                        <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
                       </button>
                     </div>
                   )
@@ -984,9 +1006,13 @@ const TrackInspector = ({
 
             {availableSendCreateDestinations.length > 0 && (
               <label className="routing-panel__add">
-                <span>+ Add Send</span>
+                <span className="routing-panel__add-label">
+                  <SendHorizontal size={13} strokeWidth={2.3} aria-hidden="true" />
+                  Add Send
+                </span>
                 <select
                   value=""
+                  title="Create send"
                   aria-label="Create send"
                   onChange={(event) => {
                     if (event.target.value) {

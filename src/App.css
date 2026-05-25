@@ -459,14 +459,23 @@
 .app-project-picker__delete-btn {
   align-self: center;
   margin-right: 0.5rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
   border: 1px solid var(--border-color);
   border-radius: 4px;
   background: var(--primary-background);
   color: var(--danger-color);
   cursor: pointer;
-  font-family: var(--font-mono);
-  font-size: 0.68rem;
-  padding: 0.35rem 0.55rem;
+}
+
+.app-project-picker__delete-btn svg {
+  width: 0.88rem;
+  height: 0.88rem;
+  pointer-events: none;
 }
 
 .app-project-picker__delete-btn:hover,
@@ -1323,6 +1332,7 @@ button.mixer-slot {
 .mixer-slot-remove {
   min-width: 27px;
   min-height: 27px;
+  padding: 0;
   border: 1px solid rgba(255, 173, 173, 0.4);
   border-radius: 4px;
   background: rgba(10, 10, 35, 0.65);
@@ -1333,10 +1343,17 @@ button.mixer-slot {
   justify-content: center;
 }
 
+.mixer-slot-remove svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  pointer-events: none;
+}
+
 .mixer-slot-remove:hover,
 .mixer-slot-remove:focus-visible {
   border-color: var(--accent-red, #ffadad);
   background: rgba(255, 173, 173, 0.12);
+  outline: none;
 }
 
 .mixer-slot-add {
@@ -1681,8 +1698,18 @@ button.mixer-slot {
   font-family: var(--font-mono);
 }
 
-.timeline__toolbar-btn:hover {
+.timeline__toolbar-btn svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  pointer-events: none;
+}
+
+.timeline__toolbar-btn:hover,
+.timeline__toolbar-btn:focus-visible {
   background: var(--gray-75);
+  border-color: var(--highlight-color, #99c9ff);
+  color: var(--primary-color, #ffffff);
+  outline: none;
 }
 
 .timeline__toolbar-actions {
@@ -2220,17 +2247,32 @@ button.mixer-slot {
 }
 
 .status-bar__dismiss {
-  background: none;
-  border: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
   color: inherit;
   cursor: pointer;
-  padding: 0 0.25rem;
-  font-size: 0.7rem;
   opacity: 0.7;
   line-height: 1;
 }
 
-.status-bar__dismiss:hover {
+.status-bar__dismiss svg {
+  width: 0.86rem;
+  height: 0.86rem;
+  pointer-events: none;
+}
+
+.status-bar__dismiss:hover,
+.status-bar__dismiss:focus-visible {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: currentColor;
+  outline: none;
   opacity: 1;
 }
 
@@ -3039,8 +3081,6 @@ button.mixer-slot {
 }
 
 .device__toggle {
-  font-family: var(--font-mono);
-  font-size: 0.65rem;
   color: var(--secondary-color);
   background: none;
   border: 1px solid var(--border-color);
@@ -3056,9 +3096,20 @@ button.mixer-slot {
     color 0.15s ease;
 }
 
-.device__toggle:hover {
+.device__toggle-icon {
+  transform: rotate(-90deg);
+  transition: transform 0.15s ease;
+}
+
+.device__toggle-icon--expanded {
+  transform: rotate(0deg);
+}
+
+.device__toggle:hover,
+.device__toggle:focus-visible {
   background: var(--tertiary-background);
   color: var(--primary-color);
+  outline: none;
 }
 
 .device__controls {
@@ -3203,7 +3254,17 @@ button.mixer-slot {
 }
 
 .routing-panel__arrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  flex: 0 0 auto;
   color: var(--muted-color);
+}
+
+.routing-panel__arrow svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  pointer-events: none;
 }
 
 .routing-panel__output,
@@ -3287,13 +3348,23 @@ button.mixer-slot {
   background: transparent;
   color: var(--accent-red);
   cursor: pointer;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
 }
 
 .routing-send__remove:hover,
 .routing-send__remove:focus-visible {
   background: rgba(255, 173, 173, 0.1);
+  border-color: var(--accent-red);
+  outline: none;
+}
+
+.routing-send__remove svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  pointer-events: none;
 }
 
 .routing-panel__empty {
@@ -3339,6 +3410,21 @@ button.mixer-slot {
 .device-chain__add-btn:hover {
   background: var(--tertiary-background);
   color: var(--primary-color);
+}
+
+.device-chain__add-label,
+.routing-panel__add-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.device-chain__add-label svg,
+.routing-panel__add-label svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  color: var(--muted-color);
+  pointer-events: none;
 }
 
 .device-chain__drop-hint {
@@ -3527,6 +3613,10 @@ button.mixer-slot {
 .piano-roll__tool-btn,
 .piano-roll__icon-btn,
 .piano-roll__clear-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
   height: 1.5rem;
   padding: 0 0.65rem;
   border: 1px solid var(--border-color, #3b3b4f);
@@ -3541,6 +3631,14 @@ button.mixer-slot {
 .piano-roll__icon-btn {
   min-width: 1.7rem;
   padding: 0 0.45rem;
+}
+
+.piano-roll__tool-btn svg,
+.piano-roll__icon-btn svg,
+.piano-roll__clear-btn svg {
+  width: 0.82rem;
+  height: 0.82rem;
+  pointer-events: none;
 }
 
 .piano-roll__tool-btn--ghost {

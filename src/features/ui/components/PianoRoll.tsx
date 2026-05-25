@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowDown, ArrowUp, CircleDot, Minus, Plus, Trash2 } from 'lucide-react'
 import type { Clip, MidiNote } from '../../timeline/types'
 import {
   durationTimePositionToBeats,
@@ -2198,7 +2199,7 @@ const PianoRoll = ({
                   onClick={() => handlePitchZoom(-1)}
                   disabled={pitchHeight <= MIN_PITCH_HEIGHT}
                 >
-                  -
+                  <Minus size={13} strokeWidth={2.3} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -2208,7 +2209,7 @@ const PianoRoll = ({
                   onClick={() => handlePitchZoom(1)}
                   disabled={pitchHeight >= MAX_PITCH_HEIGHT}
                 >
-                  +
+                  <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
                 </button>
               </div>
               <div className="piano-roll__segmented" aria-label="Pitch navigation controls">
@@ -2219,7 +2220,7 @@ const PianoRoll = ({
                   title="Jump down one octave"
                   onClick={() => handleOctaveJump(-1)}
                 >
-                  Oct -
+                  <ArrowDown size={13} strokeWidth={2.3} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -2228,7 +2229,7 @@ const PianoRoll = ({
                   title="Center Middle C"
                   onClick={handleCenterMiddleC}
                 >
-                  Mid
+                  <CircleDot size={13} strokeWidth={2.3} aria-hidden="true" />
                 </button>
                 <button
                   type="button"
@@ -2237,7 +2238,7 @@ const PianoRoll = ({
                   title="Jump up one octave"
                   onClick={() => handleOctaveJump(1)}
                 >
-                  Oct +
+                  <ArrowUp size={13} strokeWidth={2.3} aria-hidden="true" />
                 </button>
               </div>
               <label className="piano-roll__toggle" title="Audition notes while editing">
@@ -2256,6 +2257,7 @@ const PianoRoll = ({
                 onClick={handleClearNotes}
                 disabled={notes.length === 0}
               >
+                <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
                 Clear
               </button>
             </fieldset>

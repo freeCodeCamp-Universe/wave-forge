@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useCallback, type DragEvent, type RefObject } from 'react'
+import { ZoomIn, ZoomOut } from 'lucide-react'
 import {
   TimelineCanvas,
   TRACK_HEIGHT,
@@ -346,12 +347,24 @@ export const Timeline = ({
     <div className="timeline">
       <div className="timeline__toolbar">
         <span className="timeline__toolbar-label">Zoom:</span>
-        <button onClick={handleZoomOut} className="timeline__toolbar-btn">
-          −
+        <button
+          type="button"
+          onClick={handleZoomOut}
+          className="timeline__toolbar-btn"
+          title="Zoom out"
+          aria-label="Zoom out"
+        >
+          <ZoomOut size={13} strokeWidth={2.2} aria-hidden="true" />
         </button>
         <span className="timeline__toolbar-value">{Math.round(viewport.zoom * 100)}%</span>
-        <button onClick={handleZoomIn} className="timeline__toolbar-btn">
-          +
+        <button
+          type="button"
+          onClick={handleZoomIn}
+          className="timeline__toolbar-btn"
+          title="Zoom in"
+          aria-label="Zoom in"
+        >
+          <ZoomIn size={13} strokeWidth={2.2} aria-hidden="true" />
         </button>
         <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
           BPM: {timeline.bpm}

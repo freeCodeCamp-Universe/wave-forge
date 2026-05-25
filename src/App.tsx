@@ -1,5 +1,6 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Trash2, X } from 'lucide-react'
 import type {
   AutomationTarget,
   Clip,
@@ -3597,9 +3598,10 @@ function App() {
                         type="button"
                         className="app-project-picker__delete-btn"
                         onClick={() => handleSavedProjectDeleteRequest(item.id)}
+                        title={`Delete saved project: ${item.name}`}
                         aria-label={`Delete saved project: ${item.name}`}
                       >
-                        Delete
+                        <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -3862,11 +3864,13 @@ function App() {
             <div className="status-bar status-bar--error" role="alert">
               {recordingError}
               <button
+                type="button"
                 className="status-bar__dismiss"
                 onClick={() => setRecordingError(null)}
+                title="Dismiss"
                 aria-label="Dismiss"
               >
-                ✕
+                <X size={14} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -3894,11 +3898,13 @@ function App() {
             <div className="status-bar status-bar--info" role="status">
               {trackRenderMessage}
               <button
+                type="button"
                 className="status-bar__dismiss"
                 onClick={() => setTrackRenderMessage(null)}
+                title="Dismiss"
                 aria-label="Dismiss"
               >
-                x
+                <X size={14} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -3906,11 +3912,13 @@ function App() {
             <div className="status-bar status-bar--error" role="alert">
               {storageError}
               <button
+                type="button"
                 className="status-bar__dismiss"
                 onClick={clearStorageError}
+                title="Dismiss"
                 aria-label="Dismiss"
               >
-                ✕
+                <X size={14} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -3928,11 +3936,13 @@ function App() {
             <div className="status-bar status-bar--error" role="alert">
               {exportError}
               <button
+                type="button"
                 className="status-bar__dismiss"
                 onClick={clearExportError}
+                title="Dismiss"
                 aria-label="Dismiss"
               >
-                ✕
+                <X size={14} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </div>
           )}
@@ -3949,9 +3959,10 @@ function App() {
                 type="button"
                 className="status-bar__dismiss"
                 onClick={cancelExport}
+                title="Cancel export"
                 aria-label="Cancel export"
               >
-                x
+                <X size={14} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </div>
           )}

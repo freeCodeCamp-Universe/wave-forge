@@ -1,4 +1,5 @@
 import { memo, type Dispatch } from 'react'
+import { Plus, X } from 'lucide-react'
 import {
   getMixerOutputDestinations,
   removeInsertEffect,
@@ -67,29 +68,34 @@ const InsertSlots = ({
                 aria-label={`Remove ${insert.effectType} insert`}
                 type="button"
               >
-                x
+                <X size={13} strokeWidth={2.4} aria-hidden="true" />
               </button>
             </>
           ) : (
-            <select
-              className="mixer-slot mixer-slot--placeholder"
-              value=""
-              title="Add insert"
-              aria-label="Add insert"
-              onChange={(event) => {
-                const effectType = event.target.value as EffectType
-                if (effectType) {
-                  onChangeMixerState(setInsertEffect(mixerState, channelId, insert.id, effectType))
-                }
-              }}
-            >
-              <option value="">Empty</option>
-              {INSERT_EFFECT_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <div className="mixer-slot-add">
+              <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+              <select
+                className="mixer-slot mixer-slot--placeholder"
+                value=""
+                title="Add insert"
+                aria-label="Add insert"
+                onChange={(event) => {
+                  const effectType = event.target.value as EffectType
+                  if (effectType) {
+                    onChangeMixerState(
+                      setInsertEffect(mixerState, channelId, insert.id, effectType)
+                    )
+                  }
+                }}
+              >
+                <option value="">Empty</option>
+                {INSERT_EFFECT_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
           )}
         </div>
       ))
