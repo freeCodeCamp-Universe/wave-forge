@@ -1,3 +1,4 @@
+import { Plus, Route, X } from 'lucide-react'
 import { MasterMeter } from './MasterMeter'
 import type { EffectType } from '../../audio/effects/types'
 import type { MixerInsertSlot } from '../../mixer/types'
@@ -54,11 +55,16 @@ export function MasterStrip({
     <div className={`master-strip master-strip--${variant}`}>
       <div className="master-strip__name">{name}</div>
       <div className="master-strip__body">
-        <div className="master-strip__meter">
+        <div className="track-strip__section track-strip__section--meter master-strip__meter">
           <MasterMeter level={level} />
         </div>
-        <div className="mixer-channel__slots master-strip__slots">
-          <div className="mixer-channel__slot-label">Inserts</div>
+        <details
+          className="track-strip__section track-strip__section--advanced master-strip__slots"
+          open
+        >
+          <summary className="track-strip__section-header">
+            <span>Inserts</span>
+          </summary>
           {inserts.length > 0 ? (
             inserts.map((insert) => (
               <div className="mixer-slot-row" key={insert.id}>
@@ -81,44 +87,53 @@ export function MasterStrip({
                       type="button"
                       onClick={() => onRemoveInsertEffect?.(insert.id)}
                     >
-                      x
+                      <X size={13} strokeWidth={2.4} aria-hidden="true" />
                     </button>
                   </>
                 ) : (
-                  <select
-                    className="mixer-slot mixer-slot--placeholder"
-                    value=""
-                    title="Add insert"
-                    aria-label={`Add insert to ${name}`}
-                    onChange={(event) => {
-                      const effectType = event.target.value as EffectType
-                      if (effectType) {
-                        onAddInsertEffect?.(insert.id, effectType)
-                      }
-                    }}
-                  >
-                    <option value="">Empty</option>
-                    {INSERT_EFFECT_OPTIONS.map((option) => (
-                      <option key={option.value} value={option.value}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  <div className="mixer-slot-add">
+                    <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+                    <select
+                      className="mixer-slot mixer-slot--placeholder"
+                      value=""
+                      title="Add insert"
+                      aria-label={`Add insert to ${name}`}
+                      onChange={(event) => {
+                        const effectType = event.target.value as EffectType
+                        if (effectType) {
+                          onAddInsertEffect?.(insert.id, effectType)
+                        }
+                      }}
+                    >
+                      <option value="">Add insert</option>
+                      {INSERT_EFFECT_OPTIONS.map((option) => (
+                        <option key={option.value} value={option.value}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
                 )}
               </div>
             ))
           ) : (
             <div className="mixer-slot mixer-slot--placeholder">Empty</div>
           )}
-        </div>
+        </details>
         {outputChannelId && (
-          <div className="mixer-channel__slots master-strip__slots">
-            <div className="mixer-channel__slot-label">Routing</div>
+          <div className="track-strip__section track-strip__section--routing master-strip__slots">
+            <div className="mixer-routing-block__label">
+              <Route size={13} strokeWidth={2.1} aria-hidden="true" />
+              Output
+            </div>
             <label className="mixer-routing-row">
-              <span>Out</span>
               <select
                 className="mixer-routing-select"
                 value={outputChannelId}
+                title={`Output: ${
+                  outputDestinations.find((destination) => destination.id === outputChannelId)
+                    ?.name ?? 'None'
+                }`}
                 aria-label={`${name} output routing`}
                 onChange={(event) => onOutputChange?.(event.target.value)}
               >
@@ -138,9 +153,11 @@ export function MasterStrip({
             </div>
           </div>
         )}
-        <div className="master-strip__control">
-          <label className="track-strip__label">Vol</label>
-          <span className="track-strip__value">{formatVolumeDb(volumeDb)}</span>
+        <div className="track-strip__section track-strip__section--fader master-strip__control">
+          <div className="track-strip__control-header">
+            <label className="track-strip__label">Vol</label>
+            <span className="track-strip__value">{formatVolumeDb(volumeDb)}</span>
+          </div>
           <input
             type="range"
             min="0"
@@ -158,16 +175,18 @@ export function MasterStrip({
           </span>
         </div>
         {onToggleMute && (
-          <button
-            className={`track-btn track-btn--mute${muted ? ' track-btn--active' : ''}`}
-            title="Mute"
-            aria-label={`Mute ${name}`}
-            aria-pressed={muted}
-            type="button"
-            onClick={onToggleMute}
-          >
-            M
-          </button>
+          <div className="track-strip__section track-strip__section--utilities">
+            <button
+              className={`track-btn track-btn--mute${muted ? ' track-btn--active' : ''}`}
+              title="Mute"
+              aria-label={`Mute ${name}`}
+              aria-pressed={muted}
+              type="button"
+              onClick={onToggleMute}
+            >
+              M
+            </button>
+          </div>
         )}
       </div>
     </div>

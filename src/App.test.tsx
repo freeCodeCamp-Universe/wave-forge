@@ -237,7 +237,7 @@ describe('App audio import', () => {
 
     expect(await screen.findByDisplayValue('drums.wav')).toBeInTheDocument()
     const clipDetails = screen.getByRole('region', { name: 'Clip details' })
-    expect(within(clipDetails).getByText('Track 4')).toBeInTheDocument()
+    expect(within(clipDetails).getByText('Track 3')).toBeInTheDocument()
     expect(
       within(screen.getByRole('region', { name: 'Audio clip details' })).getByText('Available')
     ).toBeInTheDocument()
@@ -596,8 +596,8 @@ describe('App undo and redo history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 300 })
-    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 300 })
+    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 220 })
+    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 220 })
     fireEvent.mouseUp(canvas)
 
     await saveProject()
@@ -899,7 +899,6 @@ describe('App track menu actions', () => {
     expect(saved.timeline.tracks.map((track) => track.type)).toEqual([
       'audio',
       'audio',
-      'audio',
       'midi',
       'audio',
       'midi',
@@ -907,9 +906,8 @@ describe('App track menu actions', () => {
     expect(saved.timeline.tracks.map((track) => track.name)).toEqual([
       'Track 1',
       'Track 2',
-      'Track 3',
       'MIDI Track 1',
-      'Track 4',
+      'Track 3',
       'MIDI Track 2',
     ])
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
@@ -1139,7 +1137,7 @@ describe('App track menu actions', () => {
     await saveProject()
     const saved = getLastSavedProject()
 
-    expect(saved.timeline.tracks).toHaveLength(5)
+    expect(saved.timeline.tracks).toHaveLength(4)
     expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(2)
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
@@ -1151,7 +1149,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
 
-    expect(screen.getByText('Tracks: 3')).toBeInTheDocument()
+    expect(screen.getByText('Tracks: 2')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
 

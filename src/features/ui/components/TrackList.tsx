@@ -1,4 +1,5 @@
 import { memo, useCallback } from 'react'
+import { Plus, Route, SendHorizontal, Snowflake, X } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
 import type { MixerInsertSlot, MixerSend, MixerSendMode } from '../../mixer/types'
 import type { EffectType } from '../../audio/effects/types'
@@ -215,20 +216,27 @@ export const TrackList = memo(
                 <span
                   className="track-strip__frozen"
                   title="Track is frozen"
+                  aria-label="Track is frozen"
                   onClick={(event) => event.stopPropagation()}
                 >
+                  <Snowflake size={12} strokeWidth={2.2} aria-hidden="true" />
                   Frozen
                 </span>
               )}
             </div>
 
             <div className="track-strip__body">
-              <div className="track-meter">
+              <div className="track-strip__section track-strip__section--meter">
                 <TrackMeter level={levels[track.id] ?? 0} />
               </div>
 
-              <div className="mixer-channel__slots track-strip__slots">
-                <div className="mixer-channel__slot-label">Inserts</div>
+              <details className="track-strip__section track-strip__section--advanced" open>
+                <summary
+                  className="track-strip__section-header"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span>Inserts</span>
+                </summary>
                 {track.inserts && track.inserts.length > 0 ? (
                   track.inserts.map((insert) => (
                     <div className="mixer-slot-row" key={insert.id}>
@@ -257,41 +265,50 @@ export const TrackList = memo(
                               onRemoveInsertEffect?.(track.id, insert.id)
                             }}
                           >
-                            x
+                            <X size={13} strokeWidth={2.4} aria-hidden="true" />
                           </button>
                         </>
                       ) : (
-                        <select
-                          className="mixer-slot mixer-slot--placeholder"
-                          value=""
-                          title="Add insert"
-                          aria-label={`Add insert to ${track.name}`}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={(event) => {
-                            event.stopPropagation()
-                            const effectType = event.target.value as EffectType
-                            if (effectType) {
-                              onAddInsertEffect?.(track.id, insert.id, effectType)
-                            }
-                          }}
-                        >
-                          <option value="">Empty</option>
-                          {INSERT_EFFECT_OPTIONS.map((option) => (
-                            <option key={option.value} value={option.value}>
-                              {option.label}
-                            </option>
-                          ))}
-                        </select>
+                        <div className="mixer-slot-add">
+                          <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+                          <select
+                            className="mixer-slot mixer-slot--placeholder"
+                            value=""
+                            title="Add insert"
+                            aria-label={`Add insert to ${track.name}`}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => {
+                              event.stopPropagation()
+                              const effectType = event.target.value as EffectType
+                              if (effectType) {
+                                onAddInsertEffect?.(track.id, insert.id, effectType)
+                              }
+                            }}
+                          >
+                            <option value="">Add insert</option>
+                            {INSERT_EFFECT_OPTIONS.map((option) => (
+                              <option key={option.value} value={option.value}>
+                                {option.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
                       )}
                     </div>
                   ))
                 ) : (
                   <div className="mixer-slot mixer-slot--placeholder">Empty</div>
                 )}
-              </div>
+              </details>
 
-              <div className="mixer-channel__slots track-strip__slots">
-                <div className="mixer-channel__slot-label">Sends</div>
+              <details className="track-strip__section track-strip__section--advanced" open>
+                <summary
+                  className="track-strip__section-header"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span>Sends</span>
+                  <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
+                </summary>
                 {track.sends && track.sends.length > 0 ? (
                   track.sends.map((send) => {
                     const destinationLabel = send.destinationName ?? send.destinationChannelId
@@ -318,6 +335,7 @@ export const TrackList = memo(
                         <select
                           className="mixer-send__mode"
                           value={send.mode ?? 'post'}
+                          title={`${destinationLabel} send mode`}
                           aria-label={`${track.name} ${destinationLabel} send mode`}
                           onClick={(event) => event.stopPropagation()}
                           onChange={(event) => {
@@ -338,62 +356,148 @@ export const TrackList = memo(
                 ) : (
                   <div className="mixer-slot mixer-slot--placeholder">None</div>
                 )}
-                <select
-                  className="mixer-slot mixer-slot--placeholder"
-                  value=""
-                  aria-label={`Create send on ${track.name}`}
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => {
-                    event.stopPropagation()
-                    if (event.target.value) {
-                      onCreateSend?.(track.id, event.target.value)
-                    }
-                  }}
-                >
-                  <option value="">Add send...</option>
-                  {(track.availableSendDestinations ?? []).map((destination) => (
-                    <option key={destination.id} value={destination.id}>
-                      {destination.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="mixer-channel__slots track-strip__slots">
-                <div className="mixer-channel__slot-label">Routing</div>
-                <label className="mixer-routing-row">
-                  <span>Out</span>
+                <div className="mixer-slot-add">
+                  <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
                   <select
-                    className="mixer-routing-select"
-                    value={track.outputChannelId}
-                    aria-label={`${track.name} output routing`}
+                    className="mixer-slot mixer-slot--placeholder"
+                    value=""
+                    title="Add send"
+                    aria-label={`Create send on ${track.name}`}
                     onClick={(event) => event.stopPropagation()}
                     onChange={(event) => {
                       event.stopPropagation()
-                      onChannelOutputChange?.(track.id, event.target.value)
+                      if (event.target.value) {
+                        onCreateSend?.(track.id, event.target.value)
+                      }
                     }}
                   >
-                    {(track.outputDestinations ?? []).map((destination) => (
-                      <option
-                        key={destination.id}
-                        value={destination.id}
-                        disabled={destination.disabled}
-                      >
+                    <option value="">Add send...</option>
+                    {(track.availableSendDestinations ?? []).map((destination) => (
+                      <option key={destination.id} value={destination.id}>
                         {destination.name}
                       </option>
                     ))}
                   </select>
-                </label>
-                <div className="mixer-routing-indicator">
-                  {
-                    (track.outputDestinations ?? []).find(
-                      (destination) => destination.id === track.outputChannelId
-                    )?.name
-                  }
+                </div>
+                <div className="mixer-routing-block">
+                  <div className="mixer-routing-block__label">
+                    <Route size={13} strokeWidth={2.1} aria-hidden="true" />
+                    Output
+                  </div>
+                  <label className="mixer-routing-row">
+                    <select
+                      className="mixer-routing-select"
+                      value={track.outputChannelId}
+                      title={`Output: ${
+                        (track.outputDestinations ?? []).find(
+                          (destination) => destination.id === track.outputChannelId
+                        )?.name ?? 'None'
+                      }`}
+                      aria-label={`${track.name} output routing`}
+                      onClick={(event) => event.stopPropagation()}
+                      onChange={(event) => {
+                        event.stopPropagation()
+                        onChannelOutputChange?.(track.id, event.target.value)
+                      }}
+                    >
+                      {(track.outputDestinations ?? []).map((destination) => (
+                        <option
+                          key={destination.id}
+                          value={destination.id}
+                          disabled={destination.disabled}
+                        >
+                          {destination.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <div className="mixer-routing-indicator">
+                    {
+                      (track.outputDestinations ?? []).find(
+                        (destination) => destination.id === track.outputChannelId
+                      )?.name
+                    }
+                  </div>
+                </div>
+              </details>
+
+              <details className="track-strip__section track-strip__section--eq" open>
+                <summary
+                  className="track-strip__section-header"
+                  onClick={(event) => event.stopPropagation()}
+                >
+                  <span>EQ</span>
+                </summary>
+                <div className="track-strip__eq-controls">
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">Low</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqLow}
+                      title={`EQ Low: ${track.eqLow}dB`}
+                      aria-label={`${track.name} low EQ`}
+                      onChange={handleEqLowChange(track.id)}
+                      className="track-eq-slider track-eq-slider--low"
+                    />
+                  </div>
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">Mid</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqMid}
+                      title={`EQ Mid: ${track.eqMid}dB`}
+                      aria-label={`${track.name} mid EQ`}
+                      onChange={handleEqMidChange(track.id)}
+                      className="track-eq-slider track-eq-slider--mid"
+                    />
+                  </div>
+                  <div className="track-strip__eq-band">
+                    <label className="track-strip__label">High</label>
+                    <input
+                      type="range"
+                      min="-12"
+                      max="12"
+                      step="0.1"
+                      value={track.eqHigh}
+                      title={`EQ High: ${track.eqHigh}dB`}
+                      aria-label={`${track.name} high EQ`}
+                      onChange={handleEqHighChange(track.id)}
+                      className="track-eq-slider track-eq-slider--high"
+                    />
+                  </div>
+                </div>
+              </details>
+
+              <div className="track-strip__section track-strip__section--pan">
+                <div className="track-strip__control-header">
+                  <label className="track-strip__label">Pan</label>
+                </div>
+                <input
+                  type="range"
+                  min="-1"
+                  max="1"
+                  step="0.01"
+                  value={track.pan}
+                  title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
+                  aria-label={`${track.name} pan`}
+                  onChange={handlePanChange(track.id)}
+                  className="track-pan-slider"
+                  style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+                />
+                <div className="track-pan-labels" aria-hidden="true">
+                  <span>L</span>
+                  <span>C</span>
+                  <span>R</span>
                 </div>
               </div>
 
-              <div className="track-strip__control">
+              <div className="track-strip__section track-strip__section--fader">
                 <div className="track-strip__control-header">
                   <label className="track-strip__label">Vol</label>
                   <span className="track-strip__value">{formatVolumeDb(track.volumeDb ?? 0)}</span>
@@ -417,81 +521,14 @@ export const TrackList = memo(
                 </span>
               </div>
 
-              <div className="track-strip__control">
-                <label className="track-strip__label">Pan</label>
-                <input
-                  type="range"
-                  min="-1"
-                  max="1"
-                  step="0.01"
-                  value={track.pan}
-                  title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
-                  aria-label={`${track.name} pan`}
-                  onChange={handlePanChange(track.id)}
-                  className="track-pan-slider"
-                  style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+              <div className="track-strip__section track-strip__section--utilities">
+                <TrackControlButtons
+                  track={track}
+                  onToggleArm={onToggleArm}
+                  onToggleMute={onToggleMute}
+                  onToggleSolo={onToggleSolo}
                 />
-                <div className="track-pan-labels" aria-hidden="true">
-                  <span>L</span>
-                  <span>C</span>
-                  <span>R</span>
-                </div>
               </div>
-
-              <div className="track-strip__eq">
-                <div className="track-strip__eq-label">EQ</div>
-                <div className="track-strip__eq-controls">
-                  <div className="track-strip__eq-band">
-                    <label className="track-strip__label">L</label>
-                    <input
-                      type="range"
-                      min="-12"
-                      max="12"
-                      step="0.1"
-                      value={track.eqLow}
-                      title={`EQ Low: ${track.eqLow}dB`}
-                      aria-label={`${track.name} low EQ`}
-                      onChange={handleEqLowChange(track.id)}
-                      className="track-eq-slider track-eq-slider--low"
-                    />
-                  </div>
-                  <div className="track-strip__eq-band">
-                    <label className="track-strip__label">M</label>
-                    <input
-                      type="range"
-                      min="-12"
-                      max="12"
-                      step="0.1"
-                      value={track.eqMid}
-                      title={`EQ Mid: ${track.eqMid}dB`}
-                      aria-label={`${track.name} mid EQ`}
-                      onChange={handleEqMidChange(track.id)}
-                      className="track-eq-slider track-eq-slider--mid"
-                    />
-                  </div>
-                  <div className="track-strip__eq-band">
-                    <label className="track-strip__label">H</label>
-                    <input
-                      type="range"
-                      min="-12"
-                      max="12"
-                      step="0.1"
-                      value={track.eqHigh}
-                      title={`EQ High: ${track.eqHigh}dB`}
-                      aria-label={`${track.name} high EQ`}
-                      onChange={handleEqHighChange(track.id)}
-                      className="track-eq-slider track-eq-slider--high"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <TrackControlButtons
-                track={track}
-                onToggleArm={onToggleArm}
-                onToggleMute={onToggleMute}
-                onToggleSolo={onToggleSolo}
-              />
             </div>
           </div>
         ))}
