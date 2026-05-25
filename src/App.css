@@ -1900,10 +1900,10 @@ button.mixer-slot {
   gap: 6px;
   padding: 0 10px;
   border: 0;
-  border-right: 1px solid rgba(59, 59, 79, 0.78);
-  border-bottom: 1px solid rgba(59, 59, 79, 0.68);
-  color: var(--muted-color, #d0d0d5);
-  background: rgba(10, 10, 35, 0.62);
+  border-right: 1px solid rgba(59, 59, 79, 0.58);
+  border-bottom: 1px solid rgba(59, 59, 79, 0.46);
+  color: var(--muted-color, #858591);
+  background: rgba(10, 10, 35, 0.46);
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -1915,7 +1915,7 @@ button.mixer-slot {
 .timeline-track-controls__automation-lane:hover,
 .timeline-track-controls__automation-lane:focus-visible {
   color: var(--primary-color, #ffffff);
-  background: rgba(42, 42, 64, 0.86);
+  background: rgba(42, 42, 64, 0.72);
   outline: none;
 }
 
@@ -1941,7 +1941,10 @@ button.mixer-slot {
 .recording-waveform-preview {
   position: absolute;
   overflow: hidden;
+  border: 1px dashed rgba(255, 173, 173, 0.62);
   border-radius: 4px;
+  background: rgba(255, 173, 173, 0.07);
+  box-shadow: inset 0 0 0 1px rgba(10, 10, 35, 0.42);
 }
 
 .recording-waveform-preview canvas {

@@ -28,8 +28,24 @@ const RESIZE_HANDLE_WIDTH = 8
 const LOOP_HANDLE_HIT_WIDTH = 10
 const SNAP_RESOLUTION = 0.25
 const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
-const CLIP_OVERLAP_LANE_OFFSET = 7
+const CLIP_OVERLAP_LANE_OFFSET = 5
 const MAX_CLIP_OVERLAP_LANES = 3
+const TIMELINE_COLORS = {
+  surface: '#1b1b32',
+  surfaceSoft: '#202038',
+  gridBar: 'rgba(153, 201, 255, 0.24)',
+  gridBeat: 'rgba(59, 59, 79, 0.28)',
+  gridSubdivision: 'rgba(59, 59, 79, 0.08)',
+  rowDivider: 'rgba(59, 59, 79, 0.66)',
+  automationLane: 'rgba(153, 201, 255, 0.045)',
+  automationLaneCollapsed: 'rgba(10, 10, 35, 0.42)',
+  automationMidline: 'rgba(245, 246, 247, 0.055)',
+  selection: '#f1be32',
+  selectionGlow: 'rgba(241, 190, 50, 0.42)',
+  groupSelection: '#99c9ff',
+  groupSelectionGlow: 'rgba(153, 201, 255, 0.32)',
+  recording: '#ffadad',
+} as const
 
 export interface TimelineViewport {
   scrollX: number
@@ -611,13 +627,14 @@ const drawRuler = (
   const gridWidth = Math.max(0, width - TRACK_HEADER_WIDTH)
   const ticks = getTimelineRulerTicks(viewport, width, startBeat)
 
-  ctx.fillStyle = '#1b1b32'
+  ctx.fillStyle = TIMELINE_COLORS.surface
   ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, HEADER_HEIGHT)
 
   ticks
     .filter((tick) => tick.type !== 'bar')
     .forEach((tick) => {
-      ctx.strokeStyle = tick.type === 'beat' ? 'rgba(75, 75, 95, 0.78)' : 'rgba(75, 75, 95, 0.42)'
+      ctx.strokeStyle =
+        tick.type === 'beat' ? 'rgba(133, 133, 145, 0.32)' : 'rgba(133, 133, 145, 0.14)'
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(tick.x, tick.type === 'beat' ? HEADER_HEIGHT - 8 : HEADER_HEIGHT - 4)
@@ -633,8 +650,8 @@ const drawRuler = (
     .filter((tick) => tick.type === 'bar')
     .forEach((tick) => {
       ctx.fillText(String(tick.bar), tick.x, 18)
-      ctx.strokeStyle = '#99c9ff'
-      ctx.lineWidth = 1.5
+      ctx.strokeStyle = 'rgba(153, 201, 255, 0.82)'
+      ctx.lineWidth = 1.25
       ctx.beginPath()
       ctx.moveTo(tick.x, 18)
       ctx.lineTo(tick.x, HEADER_HEIGHT)
@@ -701,18 +718,18 @@ const drawLoopRegion = (
   if (endX <= TRACK_HEADER_WIDTH || startX >= width || endX <= startX) return
 
   const isEnabled = timeline.loopEnabled
-  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.12)' : 'rgba(133, 133, 145, 0.1)'
+  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.075)' : 'rgba(133, 133, 145, 0.06)'
   ctx.fillRect(startX, HEADER_HEIGHT, endX - startX, Math.max(0, height - HEADER_HEIGHT))
 
-  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.26)' : 'rgba(133, 133, 145, 0.18)'
+  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.2)' : 'rgba(133, 133, 145, 0.13)'
   ctx.fillRect(startX, 0, endX - startX, HEADER_HEIGHT)
 
   const drawHandle = (x: number, edge: 'start' | 'end') => {
     if (x < TRACK_HEADER_WIDTH || x > width) return
 
-    ctx.strokeStyle = isEnabled ? '#acd157' : '#858591'
+    ctx.strokeStyle = isEnabled ? 'rgba(172, 209, 87, 0.92)' : 'rgba(133, 133, 145, 0.76)'
     ctx.fillStyle = isEnabled ? '#acd157' : '#858591'
-    ctx.lineWidth = 2
+    ctx.lineWidth = 1.5
     ctx.beginPath()
     ctx.moveTo(x, 0)
     ctx.lineTo(x, height)
@@ -746,11 +763,11 @@ const drawTimelineGridLines = (
   getTimelineRulerTicks(viewport, width, startBeat).forEach((tick) => {
     ctx.strokeStyle =
       tick.type === 'bar'
-        ? 'rgba(153, 201, 255, 0.26)'
+        ? TIMELINE_COLORS.gridBar
         : tick.type === 'beat'
-          ? 'rgba(59, 59, 79, 0.38)'
-          : 'rgba(59, 59, 79, 0.18)'
-    ctx.lineWidth = tick.type === 'bar' ? 1.5 : 1
+          ? TIMELINE_COLORS.gridBeat
+          : TIMELINE_COLORS.gridSubdivision
+    ctx.lineWidth = tick.type === 'bar' ? 1.25 : 1
     ctx.beginPath()
     ctx.moveTo(tick.x, HEADER_HEIGHT)
     ctx.lineTo(tick.x, height)
@@ -998,20 +1015,33 @@ const drawRecordingPreviewClip = (
 ): void => {
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(255, 173, 173, 0.42)'
-    ctx.shadowBlur = 10
-    ctx.shadowOffsetY = 2
+    ctx.shadowColor = 'rgba(255, 173, 173, 0.32)'
+    ctx.shadowBlur = 8
   }
 
-  ctx.fillStyle = 'rgba(255, 173, 173, 0.18)'
-  ctx.strokeStyle = isGroupSelected ? '#f1be32' : isSelected ? '#ffffff' : clip.color
-  ctx.lineWidth = hasOverlap || isSelected ? 2 : 1.5
-  ctx.setLineDash([6, 4])
+  const previewGradient = ctx.createLinearGradient(0, y, 0, y + height)
+  previewGradient.addColorStop(0, 'rgba(255, 173, 173, 0.18)')
+  previewGradient.addColorStop(1, 'rgba(133, 0, 0, 0.14)')
+
+  ctx.fillStyle = previewGradient
+  ctx.strokeStyle = isGroupSelected
+    ? TIMELINE_COLORS.groupSelection
+    : isSelected
+      ? TIMELINE_COLORS.selection
+      : TIMELINE_COLORS.recording
+  ctx.lineWidth = isSelected || isGroupSelected ? 2 : 1.35
+  ctx.setLineDash([7, 5])
 
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 4)
   ctx.fill()
   ctx.stroke()
+  ctx.setLineDash([])
+
+  if (width > 30) {
+    ctx.fillStyle = 'rgba(255, 173, 173, 0.88)'
+    ctx.fillRect(x + 6, y + 5, Math.min(38, width - 12), 2)
+  }
   ctx.restore()
 
   ctx.save()
@@ -1027,16 +1057,16 @@ const drawRecordingPreviewClip = (
       y,
       width,
       height,
-      'rgba(255, 173, 173, 0.92)',
-      'rgba(255, 173, 173, 0.3)'
+      'rgba(255, 173, 173, 0.86)',
+      'rgba(255, 173, 173, 0.22)'
     )
   }
 
   if (width > 40) {
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = '#f5f6f7'
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
-    ctx.fillText(clip.name, x + 6, y + 20)
+    ctx.fillText(clip.name, x + 8, y + 22)
   }
 
   ctx.restore()
@@ -1144,18 +1174,27 @@ const drawMidiClip = (
 ): void => {
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(219, 184, 255, 0.38)'
-    ctx.shadowBlur = 10
-    ctx.shadowOffsetY = 2
+    ctx.shadowColor = 'rgba(219, 184, 255, 0.2)'
+    ctx.shadowBlur = 6
   }
 
   const fillGradient = ctx.createLinearGradient(0, y, 0, y + height)
-  fillGradient.addColorStop(0, 'rgba(219, 184, 255, 0.24)')
-  fillGradient.addColorStop(1, 'rgba(90, 1, 167, 0.22)')
+  fillGradient.addColorStop(0, 'rgba(219, 184, 255, 0.3)')
+  fillGradient.addColorStop(1, 'rgba(90, 1, 167, 0.2)')
 
   ctx.fillStyle = fillGradient
-  ctx.strokeStyle = isGroupSelected ? '#f1be32' : isSelected ? '#ffffff' : '#dbb8ff'
-  ctx.lineWidth = isSelected || hasOverlap ? 2 : 1.25
+  ctx.strokeStyle = isGroupSelected
+    ? TIMELINE_COLORS.groupSelection
+    : isSelected
+      ? TIMELINE_COLORS.selection
+      : '#dbb8ff'
+  ctx.lineWidth = isSelected || isGroupSelected ? 2.5 : hasOverlap ? 1.4 : 1.15
+  if (isSelected || isGroupSelected) {
+    ctx.shadowColor = isGroupSelected
+      ? TIMELINE_COLORS.groupSelectionGlow
+      : TIMELINE_COLORS.selectionGlow
+    ctx.shadowBlur = 8
+  }
 
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 4)
@@ -1191,8 +1230,8 @@ const drawMidiClip = (
   }
 
   if (hasOverlap && width > 24) {
-    ctx.fillStyle = 'rgba(219, 184, 255, 0.75)'
-    ctx.fillRect(x + 4, y + 4, Math.min(28, width - 8), 2)
+    ctx.fillStyle = 'rgba(219, 184, 255, 0.42)'
+    ctx.fillRect(x + 6, y + 5, Math.min(22, width - 12), 2)
   }
 
   if (isSelected && width > 20) {
@@ -1215,20 +1254,25 @@ const drawAudioClip = (
 ): void => {
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(153, 201, 255, 0.34)'
-    ctx.shadowBlur = 10
-    ctx.shadowOffsetY = 2
+    ctx.shadowColor = 'rgba(153, 201, 255, 0.18)'
+    ctx.shadowBlur = 6
   }
 
-  ctx.fillStyle = '#ffffff20'
+  ctx.fillStyle = 'rgba(245, 246, 247, 0.14)'
   ctx.strokeStyle = isGroupSelected
-    ? '#f1be32'
+    ? TIMELINE_COLORS.groupSelection
     : isSelected
-      ? '#ffffff'
+      ? TIMELINE_COLORS.selection
       : hasOverlap
         ? '#99c9ff'
         : clip.color
-  ctx.lineWidth = isSelected || hasOverlap ? 2 : 1
+  ctx.lineWidth = isSelected || isGroupSelected ? 2.5 : hasOverlap ? 1.4 : 1
+  if (isSelected || isGroupSelected) {
+    ctx.shadowColor = isGroupSelected
+      ? TIMELINE_COLORS.groupSelectionGlow
+      : TIMELINE_COLORS.selectionGlow
+    ctx.shadowBlur = 8
+  }
 
   ctx.beginPath()
   ctx.roundRect(x, y, width, height, 4)
@@ -1245,8 +1289,8 @@ const drawAudioClip = (
   }
 
   if (hasOverlap && width > 24) {
-    ctx.fillStyle = 'rgba(153, 201, 255, 0.75)'
-    ctx.fillRect(x + 4, y + 4, Math.min(28, width - 8), 2)
+    ctx.fillStyle = 'rgba(153, 201, 255, 0.42)'
+    ctx.fillRect(x + 6, y + 5, Math.min(22, width - 12), 2)
   }
 
   if (width > 40) {
@@ -1364,15 +1408,18 @@ const drawAutomationLanes = (
       const lane = findAutomationLane(timeline, rect.target)
       const points = sortAutomationPoints(lane?.points ?? [])
       const defaultValue = getAutomationDefaultValue(track, rect.target)
-      const lineColor = rect.target.type === 'track-pan' ? '#c9c3d8' : '#c8d6df'
+      const lineColor =
+        rect.target.type === 'track-pan' ? 'rgba(219, 184, 255, 0.78)' : 'rgba(153, 201, 255, 0.74)'
       const centerY = getAutomationYFromValue(
         interpolateAutomationValue(points, startBeat, defaultValue),
         rect
       )
 
-      ctx.fillStyle = rect.collapsed ? 'rgba(10, 10, 35, 0.48)' : 'rgba(42, 42, 64, 0.28)'
+      ctx.fillStyle = rect.collapsed
+        ? TIMELINE_COLORS.automationLaneCollapsed
+        : TIMELINE_COLORS.automationLane
       ctx.fillRect(TRACK_HEADER_WIDTH, rect.top, canvasWidth - TRACK_HEADER_WIDTH, rect.height)
-      ctx.strokeStyle = 'rgba(245, 246, 247, 0.08)'
+      ctx.strokeStyle = TIMELINE_COLORS.automationMidline
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(TRACK_HEADER_WIDTH, rect.top + rect.height / 2)
@@ -1380,8 +1427,8 @@ const drawAutomationLanes = (
       ctx.stroke()
 
       ctx.strokeStyle = lineColor
-      ctx.globalAlpha = rect.collapsed ? 0.45 : 0.82
-      ctx.lineWidth = 1.35
+      ctx.globalAlpha = rect.collapsed ? 0.34 : 0.72
+      ctx.lineWidth = rect.collapsed ? 1 : 1.15
       ctx.lineCap = 'round'
       ctx.lineJoin = 'round'
       ctx.beginPath()
@@ -1411,11 +1458,11 @@ const drawAutomationLanes = (
           const x = timeToGridX(point.beat, viewport)
           const y = getAutomationYFromValue(point.value, rect)
 
-          ctx.fillStyle = isSelected ? '#f1be32' : '#f5f6f7'
-          ctx.strokeStyle = isSelected ? '#fff3c4' : 'rgba(10, 10, 35, 0.9)'
-          ctx.lineWidth = isSelected ? 2 : 1
+          ctx.fillStyle = isSelected ? TIMELINE_COLORS.selection : 'rgba(245, 246, 247, 0.86)'
+          ctx.strokeStyle = isSelected ? '#fff3c4' : 'rgba(10, 10, 35, 0.86)'
+          ctx.lineWidth = isSelected ? 1.75 : 1
           ctx.beginPath()
-          ctx.arc(x, y, isSelected ? 4.25 : 3.25, 0, Math.PI * 2)
+          ctx.arc(x, y, isSelected ? 4 : 2.75, 0, Math.PI * 2)
           ctx.fill()
           ctx.stroke()
         })
@@ -1431,7 +1478,7 @@ const drawTrackHeaders = (
   automationVisible: boolean,
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
 ): void => {
-  ctx.fillStyle = '#1b1b32'
+  ctx.fillStyle = TIMELINE_COLORS.surface
   ctx.fillRect(0, 0, TRACK_HEADER_WIDTH, ctx.canvas.height)
 
   tracks.forEach((track, index) => {
@@ -1445,11 +1492,11 @@ const drawTrackHeaders = (
     const isSelected = track.id === selectedTrackId
 
     if (isSelected) {
-      ctx.fillStyle = '#2a2a40'
+      ctx.fillStyle = TIMELINE_COLORS.surfaceSoft
       ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
     }
 
-    ctx.strokeStyle = 'rgba(59, 59, 79, 0.78)'
+    ctx.strokeStyle = TIMELINE_COLORS.rowDivider
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(0, y + rowHeight)
@@ -1471,7 +1518,7 @@ const drawTracks = (
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
   selectedAutomationPointId: string | null
 ): void => {
-  ctx.fillStyle = '#1b1b32'
+  ctx.fillStyle = TIMELINE_COLORS.surface
   ctx.fillRect(
     TRACK_HEADER_WIDTH,
     HEADER_HEIGHT,
@@ -1498,7 +1545,7 @@ const drawTracks = (
     const y = trackTop + rowHeight
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
 
-    ctx.strokeStyle = '#3b3b4f'
+    ctx.strokeStyle = TIMELINE_COLORS.rowDivider
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(TRACK_HEADER_WIDTH, y)
@@ -1512,7 +1559,7 @@ const drawTracks = (
         automationLaneTargetsByTrack
       ).filter((rect) => rect.trackId === track.id)
       laneRects.forEach((rect) => {
-        ctx.strokeStyle = 'rgba(59, 59, 79, 0.68)'
+        ctx.strokeStyle = 'rgba(59, 59, 79, 0.46)'
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(TRACK_HEADER_WIDTH, rect.bottom)
