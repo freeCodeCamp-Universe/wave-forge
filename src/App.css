@@ -1632,13 +1632,19 @@ button.mixer-slot {
 }
 
 .timeline__toolbar {
+  position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
   gap: 8px;
+  min-height: 41px;
   padding: 8px 12px;
   background: var(--secondary-background);
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  overflow: visible;
 }
 
 .timeline__toolbar-label {
@@ -1679,11 +1685,20 @@ button.mixer-slot {
   background: var(--gray-75);
 }
 
-.timeline__toolbar-command {
+.timeline__toolbar-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.timeline__toolbar-command {
   background: var(--tertiary-background);
   border: 1px solid var(--border-color);
   color: var(--secondary-color);
+  flex: 0 0 auto;
   min-height: 24px;
   padding: 0 10px;
   border-radius: 3px;
@@ -1713,7 +1728,9 @@ button.mixer-slot {
 
 .timeline__canvas-area {
   flex: 1;
+  min-height: 0;
   position: relative;
+  overflow: hidden;
 }
 
 .timeline-track-controls {

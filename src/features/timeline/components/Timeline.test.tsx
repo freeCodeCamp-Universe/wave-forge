@@ -175,6 +175,62 @@ describe('Timeline track controls', () => {
     expect(onCreateMidiClip).toHaveBeenCalledTimes(1)
   })
 
+  it('keeps the toolbar visible without a selected track or clip', () => {
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        selectedClipIds={[]}
+        selectedTrackId={null}
+        onSelectedClipChange={vi.fn()}
+      />
+    )
+
+    expect(document.querySelector('.timeline__toolbar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+  })
+
+  it('keeps the toolbar visible when clicking an empty canvas lane', () => {
+    const onSelectedClipChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        selectedClipIds={[]}
+        selectedTrackId={null}
+        onSelectedClipChange={onSelectedClipChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 340, clientY: 72 })
+    fireEvent.mouseUp(canvas)
+
+    expect(document.querySelector('.timeline__toolbar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+    expect(onSelectedClipChange).toHaveBeenCalledWith(null)
+  })
+
+  it('keeps the toolbar visible when clicking near the track header boundary', () => {
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        selectedClipIds={[]}
+        selectedTrackId={null}
+        onSelectedClipChange={vi.fn()}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 181, clientY: 31 })
+    fireEvent.mouseUp(canvas)
+
+    expect(document.querySelector('.timeline__toolbar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+  })
+
   it('toggles automation mode from the timeline toolbar', () => {
     const onAutomationToggle = vi.fn()
 

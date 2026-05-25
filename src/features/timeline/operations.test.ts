@@ -20,6 +20,9 @@ import {
   clipEndTime,
   moveClip,
   resizeClip,
+  clipsOverlap,
+  trimClipAgainstRange,
+  resolveMidiClipOverlap,
   splitClip,
   moveClipInTrack,
   resizeClipInTrack,
@@ -522,6 +525,126 @@ describe('Track', () => {
       track = addClipToTrack(track, clip)
       track = resizeClipInTrack(track, 'clip-1', createTimePosition(0, 2, 0))
       expect(track.clips[0].duration).toEqual({ bars: 0, beats: 2, sixteenths: 0 })
+    })
+  })
+
+  describe('MIDI clip overlap resolution', () => {
+    it('detects overlapping beat ranges', () => {
+      expect(clipsOverlap({ startBeat: 0, endBeat: 4 }, { startBeat: 3, endBeat: 6 })).toBe(true)
+      expect(clipsOverlap({ startBeat: 0, endBeat: 4 }, { startBeat: 4, endBeat: 6 })).toBe(false)
+    })
+
+    it('trims a MIDI clip against an overlapping range', () => {
+      const clip = createMidiClip(
+        'clip-1',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(0, 4, 0),
+        '#dbb8ff',
+        [
+          { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 2, velocity: 100 },
+          { id: 'note-2', pitch: 64, startBeat: 3, durationBeats: 1, velocity: 100 },
+        ]
+      )
+
+      const trimmed = trimClipAgainstRange(clip, { startBeat: 1, endBeat: 3 }, [4, 4])
+
+      expect(trimmed).toHaveLength(2)
+      expect(trimmed[0].startTime).toEqual(createTimePosition(1, 0, 0))
+      expect(durationTimePositionToBeats(trimmed[0].duration, [4, 4])).toBe(1)
+      expect(trimmed[1].startTime).toEqual(createTimePosition(1, 3, 0))
+      expect(durationTimePositionToBeats(trimmed[1].duration, [4, 4])).toBe(1)
+      expect(trimmed[0].notes).toEqual([
+        { id: 'note-1-0.000-1.000', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 100 },
+      ])
+      expect(trimmed[1].notes).toEqual([
+        { id: 'note-2', pitch: 64, startBeat: 0, durationBeats: 1, velocity: 100 },
+      ])
+    })
+
+    it('resolves new MIDI clips by replacing existing same-track MIDI regions', () => {
+      const track = {
+        ...createTrack('track-1', 'MIDI', 'midi'),
+        clips: [
+          createMidiClip(
+            'existing',
+            'Existing',
+            createTimePosition(1, 0, 0),
+            createTimePosition(0, 4, 0)
+          ),
+        ],
+      }
+      const incoming = createMidiClip(
+        'incoming',
+        'Incoming',
+        createTimePosition(1, 1, 0),
+        createTimePosition(0, 2, 0)
+      )
+
+      const resolved = resolveMidiClipOverlap(track, incoming, [4, 4])
+
+      expect(resolved.clips.map((clip) => clip.id)).toEqual([
+        'existing',
+        'existing-right',
+        'incoming',
+      ])
+      expect(resolved.clips.map((clip) => timePositionToBeats(clip.startTime, [4, 4]))).toEqual([
+        0, 3, 1,
+      ])
+      expect(
+        resolved.clips.map((clip) => durationTimePositionToBeats(clip.duration, [4, 4]))
+      ).toEqual([1, 1, 2])
+    })
+
+    it('resolves drag overlap safely when moving MIDI clips', () => {
+      const track = {
+        ...createTrack('track-1', 'MIDI', 'midi'),
+        clips: [
+          createMidiClip(
+            'existing',
+            'Existing',
+            createTimePosition(1, 0, 0),
+            createTimePosition(0, 4, 0)
+          ),
+          createMidiClip(
+            'moved',
+            'Moved',
+            createTimePosition(2, 0, 0),
+            createTimePosition(0, 2, 0)
+          ),
+        ],
+      }
+
+      const resolved = moveClipInTrack(track, 'moved', createTimePosition(1, 1, 0), [4, 4])
+
+      expect(resolved.clips.map((clip) => clip.id)).toEqual(['existing', 'existing-right', 'moved'])
+      expect(resolved.clips.map((clip) => timePositionToBeats(clip.startTime, [4, 4]))).toEqual([
+        0, 3, 1,
+      ])
+    })
+
+    it('keeps audio clip overlap behavior unchanged', () => {
+      const track = {
+        ...createTrack('track-1', 'Audio'),
+        clips: [
+          createClip(
+            'audio-1',
+            'Audio 1',
+            createTimePosition(1, 0, 0),
+            createTimePosition(0, 4, 0)
+          ),
+        ],
+      }
+      const incoming = createClip(
+        'audio-2',
+        'Audio 2',
+        createTimePosition(1, 1, 0),
+        createTimePosition(0, 2, 0)
+      )
+
+      const resolved = addClipToTrack(track, incoming, [4, 4])
+
+      expect(resolved.clips.map((clip) => clip.id)).toEqual(['audio-1', 'audio-2'])
     })
   })
 

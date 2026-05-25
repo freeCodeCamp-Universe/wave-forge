@@ -1,6 +1,7 @@
 import {
   beatsToTimePosition,
   durationTimePositionToBeats,
+  resolveMidiClipOverlap,
   timePositionToBeats,
 } from '../../timeline/operations'
 import { createMidiClip, type MidiNote, type TimelineState } from '../../timeline/types'
@@ -55,19 +56,28 @@ const updateMidiClip = (
   updater: (notes: MidiNote[]) => MidiNote[]
 ): TimelineState => ({
   ...timeline,
-  tracks: timeline.tracks.map((track) => ({
-    ...track,
-    clips: track.clips.map((clip) => {
+  tracks: timeline.tracks.map((track) => {
+    let updatedClip: TimelineState['tracks'][number]['clips'][number] | null = null
+    const clips = track.clips.map((clip) => {
       if (clip.id !== clipId || clip.type !== 'midi') return clip
 
       const notes = updater(clip.notes ?? [])
-      return {
+      updatedClip = {
         ...clip,
         notes,
         duration: beatsToTimePosition(getRecordingClipDurationBeats(notes), timeline.timeSignature),
       }
-    }),
-  })),
+      return updatedClip
+    })
+
+    return updatedClip
+      ? resolveMidiClipOverlap(
+          { ...track, clips: clips.filter((clip) => clip.id !== clipId) },
+          updatedClip,
+          timeline.timeSignature
+        )
+      : track
+  }),
 })
 
 export const beginMidiRecordingSession = (
@@ -115,7 +125,7 @@ export const beginMidiRecordingSession = (
     timeline: {
       ...timeline,
       tracks: timeline.tracks.map((item) =>
-        item.id === trackId ? { ...item, clips: [...item.clips, clip] } : item
+        item.id === trackId ? resolveMidiClipOverlap(item, clip, timeline.timeSignature) : item
       ),
     },
     session: {

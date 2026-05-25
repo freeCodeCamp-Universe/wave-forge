@@ -13,6 +13,7 @@ import {
   type Clip,
   type TimelineState,
 } from '../../timeline/types'
+import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 
 const getRecordedClip = (timeline: TimelineState): Clip => timeline.tracks[0].clips[0]
 
@@ -108,5 +109,37 @@ describe('MIDI recording utilities', () => {
 
     expect(started.session.clipId).toBe('existing-clip')
     expect(started.timeline.tracks[0].clips).toHaveLength(1)
+  })
+
+  it('resolves overlap when a newly recorded MIDI clip grows into an existing clip', () => {
+    const existingClip = createMidiClip(
+      'existing-clip',
+      'Loop',
+      createTimePosition(1, 1, 0),
+      createTimePosition(0, 2, 0),
+      '#dbb8ff',
+      [{ id: 'existing-note', pitch: 67, startBeat: 0, durationBeats: 2, velocity: 100 }]
+    )
+    const timeline = {
+      ...createRecordingTimeline(),
+      tracks: [{ ...createTrack('track-1', 'Keys', 'midi'), isArmed: true, clips: [existingClip] }],
+    }
+    const started = beginMidiRecordingSession(timeline, 'track-1', 0, 120)!
+    const noteOn = recordMidiNoteOn(started.timeline, started.session, 60, 96, 0, 120)
+    const noteOff = recordMidiNoteOff(noteOn.timeline, noteOn.session, 60, 1, 120)
+    const clips = noteOff.timeline.tracks[0].clips
+
+    expect(clips.map((clip) => clip.id)).toEqual(['existing-clip', 'clip-recording'])
+    expect(timePositionToBeats(clips[0].startTime, [4, 4])).toBe(2)
+    expect(durationTimePositionToBeats(clips[0].duration, [4, 4])).toBe(1)
+    expect(clips[0].notes).toEqual([
+      {
+        id: 'existing-note-1.000-2.000',
+        pitch: 67,
+        startBeat: 0,
+        durationBeats: 1,
+        velocity: 100,
+      },
+    ])
   })
 })

@@ -160,6 +160,132 @@ export const resizeClip = (clip: Clip, newDuration: TimePosition): Clip => ({
   duration: clampDurationTimePosition(newDuration),
 })
 
+export const getClipBeatRange = (
+  clip: Clip,
+  timeSignature: TimeSignature
+): { startBeat: number; endBeat: number } => {
+  const startBeat = timePositionToBeats(clip.startTime, timeSignature)
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+
+  return {
+    startBeat,
+    endBeat: startBeat + Math.max(0, durationBeats),
+  }
+}
+
+export const clipsOverlap = (
+  first: { startBeat: number; endBeat: number },
+  second: { startBeat: number; endBeat: number }
+): boolean => first.startBeat < second.endBeat && second.startBeat < first.endBeat
+
+const cloneMidiNoteForTrim = (
+  note: MidiNote,
+  segmentStartBeat: number,
+  segmentEndBeat: number
+): MidiNote | null => {
+  const noteStartBeat = note.startBeat
+  const noteEndBeat = note.startBeat + note.durationBeats
+  const trimmedStartBeat = Math.max(noteStartBeat, segmentStartBeat)
+  const trimmedEndBeat = Math.min(noteEndBeat, segmentEndBeat)
+
+  if (trimmedEndBeat <= trimmedStartBeat) return null
+
+  return {
+    ...note,
+    id:
+      trimmedStartBeat === noteStartBeat && trimmedEndBeat === noteEndBeat
+        ? note.id
+        : `${note.id}-${trimmedStartBeat.toFixed(3)}-${trimmedEndBeat.toFixed(3)}`,
+    startBeat: trimmedStartBeat - segmentStartBeat,
+    durationBeats: trimmedEndBeat - trimmedStartBeat,
+  }
+}
+
+const trimMidiNotesToSegment = (
+  notes: MidiNote[] | undefined,
+  segmentStartBeat: number,
+  segmentEndBeat: number
+): MidiNote[] =>
+  (notes ?? []).flatMap((note) => {
+    const trimmed = cloneMidiNoteForTrim(note, segmentStartBeat, segmentEndBeat)
+    return trimmed ? [trimmed] : []
+  })
+
+export const trimClipAgainstRange = (
+  clip: Clip,
+  trimRange: { startBeat: number; endBeat: number },
+  timeSignature: TimeSignature
+): Clip[] => {
+  if (clip.type !== 'midi') return [clip]
+  if (trimRange.endBeat <= trimRange.startBeat) return [clip]
+
+  const clipRange = getClipBeatRange(clip, timeSignature)
+  if (!clipsOverlap(clipRange, trimRange)) return [clip]
+
+  const leftStartBeat = clipRange.startBeat
+  const leftEndBeat = Math.max(
+    clipRange.startBeat,
+    Math.min(trimRange.startBeat, clipRange.endBeat)
+  )
+  const rightStartBeat = Math.max(
+    clipRange.startBeat,
+    Math.min(trimRange.endBeat, clipRange.endBeat)
+  )
+  const rightEndBeat = clipRange.endBeat
+  const nextClips: Clip[] = []
+
+  if (leftEndBeat > leftStartBeat) {
+    nextClips.push({
+      ...clip,
+      duration: beatsToTimePosition(leftEndBeat - leftStartBeat, timeSignature),
+      notes: trimMidiNotesToSegment(clip.notes, 0, leftEndBeat - clipRange.startBeat),
+    })
+  }
+
+  if (rightEndBeat > rightStartBeat) {
+    const rightOffsetBeats = rightStartBeat - clipRange.startBeat
+    nextClips.push({
+      ...clip,
+      id: nextClips.length > 0 ? `${clip.id}-right` : clip.id,
+      startTime: beatsToTimePosition(rightStartBeat, timeSignature),
+      duration: beatsToTimePosition(rightEndBeat - rightStartBeat, timeSignature),
+      notes: trimMidiNotesToSegment(
+        clip.notes,
+        rightOffsetBeats,
+        rightEndBeat - clipRange.startBeat
+      ),
+    })
+  }
+
+  return nextClips
+}
+
+export const resolveMidiClipOverlap = (
+  track: Track,
+  incomingClips: Clip | Clip[],
+  timeSignature: TimeSignature
+): Track => {
+  const clipsToAdd = Array.isArray(incomingClips) ? incomingClips : [incomingClips]
+  if (clipsToAdd.length === 0 || clipsToAdd.every((clip) => clip.type !== 'midi')) {
+    return { ...track, clips: [...track.clips, ...clipsToAdd] }
+  }
+
+  const clips = clipsToAdd.reduce<Clip[]>((currentClips, incomingClip) => {
+    if (incomingClip.type !== 'midi') return [...currentClips, incomingClip]
+
+    const incomingRange = getClipBeatRange(incomingClip, timeSignature)
+    const resolvedClips = currentClips.flatMap((clip) =>
+      clip.type === 'midi' && clip.id !== incomingClip.id
+        ? trimClipAgainstRange(clip, incomingRange, timeSignature)
+        : [clip]
+    )
+
+    return [...resolvedClips, incomingClip]
+  }, track.clips)
+
+  return { ...track, clips }
+}
+
 export const splitClip = (clip: Clip, splitTime: TimePosition): [Clip, Clip] | null => {
   const clipEnd = clipEndTime(clip)
 
@@ -190,11 +316,26 @@ export const splitClip = (clip: Clip, splitTime: TimePosition): [Clip, Clip] | n
 export const moveClipInTrack = (
   track: Track,
   clipId: string,
-  newStartTime: TimePosition
-): Track => ({
-  ...track,
-  clips: track.clips.map((clip) => (clip.id === clipId ? moveClip(clip, newStartTime) : clip)),
-})
+  newStartTime: TimePosition,
+  timeSignature: TimeSignature = [4, 4]
+): Track => {
+  const clip = track.clips.find((item) => item.id === clipId)
+  if (!clip) return track
+
+  const movedClip = moveClip(clip, newStartTime)
+  if (movedClip.type !== 'midi') {
+    return {
+      ...track,
+      clips: track.clips.map((item) => (item.id === clipId ? movedClip : item)),
+    }
+  }
+
+  return resolveMidiClipOverlap(
+    { ...track, clips: track.clips.filter((item) => item.id !== clipId) },
+    movedClip,
+    timeSignature
+  )
+}
 
 export const moveClipToTrack = (
   timeline: TimelineState,
@@ -223,7 +364,9 @@ export const moveClipToTrack = (
         return { ...track, clips: track.clips.filter((c) => c.id !== clipId) }
       }
       if (index === targetTrackIndex) {
-        return { ...track, clips: [...track.clips, updatedClip] }
+        return updatedClip.type === 'midi'
+          ? resolveMidiClipOverlap(track, updatedClip, timeline.timeSignature)
+          : { ...track, clips: [...track.clips, updatedClip] }
       }
       return track
     }),
@@ -233,11 +376,26 @@ export const moveClipToTrack = (
 export const resizeClipInTrack = (
   track: Track,
   clipId: string,
-  newDuration: TimePosition
-): Track => ({
-  ...track,
-  clips: track.clips.map((clip) => (clip.id === clipId ? resizeClip(clip, newDuration) : clip)),
-})
+  newDuration: TimePosition,
+  timeSignature: TimeSignature = [4, 4]
+): Track => {
+  const clip = track.clips.find((item) => item.id === clipId)
+  if (!clip) return track
+
+  const resizedClip = resizeClip(clip, newDuration)
+  if (resizedClip.type !== 'midi') {
+    return {
+      ...track,
+      clips: track.clips.map((item) => (item.id === clipId ? resizedClip : item)),
+    }
+  }
+
+  return resolveMidiClipOverlap(
+    { ...track, clips: track.clips.filter((item) => item.id !== clipId) },
+    resizedClip,
+    timeSignature
+  )
+}
 
 export const splitClipInTrack = (
   track: Track,
@@ -258,10 +416,14 @@ export const splitClipInTrack = (
   }
 }
 
-export const addClipToTrack = (track: Track, clip: Clip): Track => ({
-  ...track,
-  clips: [...track.clips, clip],
-})
+export const addClipToTrack = (
+  track: Track,
+  clip: Clip,
+  timeSignature: TimeSignature = [4, 4]
+): Track =>
+  clip.type === 'midi'
+    ? resolveMidiClipOverlap(track, clip, timeSignature)
+    : { ...track, clips: [...track.clips, clip] }
 
 export const removeClipFromTrack = (track: Track, clipId: string): Track => ({
   ...track,

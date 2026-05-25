@@ -18,6 +18,7 @@ import {
   getMeasureBeatLength,
   moveClipInTrack,
   moveClipToTrack,
+  resolveMidiClipOverlap,
   resizeClipInTrack,
 } from '../operations'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
@@ -238,7 +239,9 @@ export const Timeline = ({
         const newTimeline = {
           ...timeline,
           tracks: timeline.tracks.map((track, i) =>
-            i === sourceTrackIndex ? moveClipInTrack(track, clipId, newStartTime) : track
+            i === sourceTrackIndex
+              ? moveClipInTrack(track, clipId, newStartTime, timeline.timeSignature)
+              : track
           ),
         }
         onTimelineChange(newTimeline)
@@ -277,7 +280,7 @@ export const Timeline = ({
         })
 
         return incomingClips.length > 0
-          ? { ...track, clips: [...track.clips, ...incomingClips] }
+          ? resolveMidiClipOverlap(track, incomingClips, timeline.timeSignature)
           : track
       })
 
@@ -298,9 +301,12 @@ export const Timeline = ({
         tracks: timeline.tracks.map((track, i) =>
           i === trackIndex
             ? resizeClipInTrack(
-                newStartTime ? moveClipInTrack(track, clipId, newStartTime) : track,
+                newStartTime
+                  ? moveClipInTrack(track, clipId, newStartTime, timeline.timeSignature)
+                  : track,
                 clipId,
-                newDuration
+                newDuration,
+                timeline.timeSignature
               )
             : track
         ),
@@ -353,20 +359,22 @@ export const Timeline = ({
         <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
           Tracks: {timeline.tracks.length}
         </span>
-        <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
-          New MIDI Clip
-        </button>
         <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
           Snap: {snapEnabled ? 'On' : 'Off'}
         </span>
-        <button
-          type="button"
-          onClick={onAutomationToggle}
-          className={`timeline__toolbar-command timeline__toolbar-command--automation${automationVisible ? ' timeline__toolbar-command--active' : ''}`}
-          aria-pressed={automationVisible}
-        >
-          {automationVisible ? 'Hide Automation' : 'Show Automation'}
-        </button>
+        <div className="timeline__toolbar-actions">
+          <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
+            New MIDI Clip
+          </button>
+          <button
+            type="button"
+            onClick={onAutomationToggle}
+            className={`timeline__toolbar-command timeline__toolbar-command--automation${automationVisible ? ' timeline__toolbar-command--active' : ''}`}
+            aria-pressed={automationVisible}
+          >
+            {automationVisible ? 'Hide Automation' : 'Show Automation'}
+          </button>
+        </div>
       </div>
       <div className="timeline__canvas-area" ref={canvasAreaRef}>
         <div className="timeline-track-controls" aria-label="Timeline track controls">

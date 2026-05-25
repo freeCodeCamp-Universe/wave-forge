@@ -624,7 +624,7 @@ describe('App undo and redo history', () => {
     })
   })
 
-  it('copies and pastes the selected clip with new clip and MIDI note ids', async () => {
+  it('copies and pastes the selected clip without stacking overlapping MIDI clips', async () => {
     render(<App />)
     await createMidiClipWithNote()
 
@@ -639,9 +639,53 @@ describe('App undo and redo history', () => {
     await saveProject()
     const clips = getSavedMidiClips()
 
-    expect(clips).toHaveLength(2)
-    expect(clips[1].id).not.toBe(originalClip.id)
-    expect(clips[1].notes?.[0]?.id).not.toBe(originalClip.notes?.[0]?.id)
+    expect(clips).toHaveLength(1)
+    expect(clips[0].id).not.toBe(originalClip.id)
+    expect(clips[0].notes?.[0]?.id).not.toBe(originalClip.notes?.[0]?.id)
+  })
+
+  it('keeps the New MIDI Clip command visible after repeated overlapping creation', async () => {
+    render(<App />)
+
+    const getNewMidiClipButton = () => screen.getByRole('button', { name: 'New MIDI Clip' })
+
+    fireEvent.click(getNewMidiClipButton())
+    expect(getNewMidiClipButton()).toBeInTheDocument()
+
+    fireEvent.click(getNewMidiClipButton())
+    expect(getNewMidiClipButton()).toBeInTheDocument()
+
+    fireEvent.click(getNewMidiClipButton())
+    expect(getNewMidiClipButton()).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    await waitFor(() => expect(document.querySelector('.piano-roll__grid')).toBeInTheDocument())
+    fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+      clientX: 64,
+      clientY: 10,
+    })
+
+    await saveProject()
+    expect(getSavedMidiClips()).toHaveLength(1)
+  })
+
+  it('keeps the timeline toolbar visible after empty canvas and boundary clicks', () => {
+    render(<App />)
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 340, clientY: 72 })
+    fireEvent.mouseUp(canvas)
+
+    expect(document.querySelector('.timeline__toolbar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+
+    fireEvent.mouseDown(canvas, { clientX: 181, clientY: 31 })
+    fireEvent.mouseUp(canvas)
+
+    expect(document.querySelector('.timeline__toolbar')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
   })
 
   it('cuts the selected clip and undo/redo restores and removes it', async () => {
@@ -665,7 +709,9 @@ describe('App undo and redo history', () => {
     render(<App />)
     await createMidiClipWithNote()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    seekToBeat(5)
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    seekToBeat(0)
 
     fireEvent.keyDown(window, { key: 'a', metaKey: true })
     openEditMenu()
@@ -674,7 +720,7 @@ describe('App undo and redo history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Paste ⌘V' }))
 
     await saveProject()
-    expect(getSavedMidiClips()).toHaveLength(4)
+    expect(getSavedMidiClips()).toHaveLength(3)
   })
 
   it('supports clipboard keyboard shortcuts and ignores them inside editable fields', async () => {
@@ -693,7 +739,7 @@ describe('App undo and redo history', () => {
     fireEvent.keyDown(window, { key: 'v', metaKey: true })
 
     await saveProject()
-    expect(getSavedMidiClips()).toHaveLength(2)
+    expect(getSavedMidiClips()).toHaveLength(1)
   })
 
   it('splits an audio clip at the playhead and preserves its audio reference', async () => {
@@ -1083,6 +1129,24 @@ describe('App track menu actions', () => {
 
     expect(midiTrack?.clips).toHaveLength(1)
     expect(midiTrack?.clips[0].type).toBe('midi')
+  })
+
+  it('keeps the New MIDI Clip command visible after blocked audio-track attempts', () => {
+    render(<App />)
+
+    fireEvent.click(document.querySelector('.timeline-track-controls__row')!)
+
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+    expect(screen.getByRole('button', { name: 'New MIDI Clip' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(
+      screen.getByText(
+        'Selected track is an audio track. Use Track > Convert to MIDI Track, or add/select a MIDI track.'
+      )
+    ).toBeInTheDocument()
   })
 
   it('duplicates the selected track with new track and clip ids', async () => {

@@ -16,6 +16,7 @@ import {
 import {
   beatsToTimePosition,
   durationTimePositionToBeats,
+  resolveMidiClipOverlap,
   secondsToTimePosition,
   setTimeSignature,
   toggleTrackArmInTimeline,
@@ -2163,12 +2164,24 @@ function App() {
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
-        tracks: current.tracks.map((track) => ({
-          ...track,
-          clips: track.clips.map((clip) =>
-            clip.id === selectedClipId ? { ...clip, ...patch } : clip
-          ),
-        })),
+        tracks: current.tracks.map((track) => {
+          const clip = track.clips.find((item) => item.id === selectedClipId)
+          if (!clip) return track
+
+          const updatedClip = { ...clip, ...patch }
+          if (updatedClip.type !== 'midi') {
+            return {
+              ...track,
+              clips: track.clips.map((item) => (item.id === selectedClipId ? updatedClip : item)),
+            }
+          }
+
+          return resolveMidiClipOverlap(
+            { ...track, clips: track.clips.filter((item) => item.id !== selectedClipId) },
+            updatedClip,
+            current.timeSignature
+          )
+        }),
       }))
     },
     [markProjectDirty, recordUndoSnapshot, selectedClipId]
@@ -2210,7 +2223,9 @@ function App() {
     setTimeline((current) => ({
       ...current,
       tracks: current.tracks.map((track) =>
-        track.id === targetTrack.id ? { ...track, clips: [...track.clips, midiClip] } : track
+        track.id === targetTrack.id
+          ? resolveMidiClipOverlap(track, midiClip, current.timeSignature)
+          : track
       ),
     }))
     selectClip(clipId)
@@ -2513,7 +2528,7 @@ function App() {
         tracks: current.tracks.map((track) => {
           const clipsForTrack = clipsByTrackId.get(track.id) ?? []
           return clipsForTrack.length > 0
-            ? { ...track, clips: [...track.clips, ...clipsForTrack] }
+            ? resolveMidiClipOverlap(track, clipsForTrack, current.timeSignature)
             : track
         }),
       }
@@ -2555,7 +2570,9 @@ function App() {
       ...current,
       tracks: current.tracks.map((track) => {
         const duplicates = clipsByTrackId.get(track.id) ?? []
-        return duplicates.length > 0 ? { ...track, clips: [...track.clips, ...duplicates] } : track
+        return duplicates.length > 0
+          ? resolveMidiClipOverlap(track, duplicates, current.timeSignature)
+          : track
       }),
     }))
     selectClips(duplicatedClipIds)
