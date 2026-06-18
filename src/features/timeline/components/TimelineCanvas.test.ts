@@ -16,14 +16,17 @@ import {
   getMidiNotePreviewRects,
   getTimelineContentClipRect,
   getTimelineRulerTicks,
+  getFadeDurationFromDrag,
   gridXToTime,
+  hitTestClip,
   applyTimelineContentClip,
+  clampFadeDurationBeats,
   pixelsToTimePosition,
   timeToGridX,
   useTimelineScroll,
 } from './TimelineCanvas'
 import type { Clip } from '../types'
-import { createTimelineState, createTrack } from '../types'
+import { createClip, createTimelineState, createTrack } from '../types'
 
 describe('getMidiNotePreviewRects', () => {
   const midiClip: Clip = {
@@ -194,6 +197,86 @@ describe('timeline grid coordinates', () => {
         .map((tick) => tick.beat)
         .slice(0, 3)
     ).toEqual([0, 3, 6])
+  })
+})
+
+describe('audio clip fade handle interaction geometry', () => {
+  const createAudioFadeTimeline = () => ({
+    ...createTimelineState(),
+    tracks: [
+      {
+        ...createTrack('track-1', 'Audio', 'audio'),
+        clips: [
+          {
+            ...createClip(
+              'clip-1',
+              'Audio Clip',
+              { bars: 1, beats: 0, sixteenths: 0 },
+              { bars: 1, beats: 4, sixteenths: 0 },
+              '#99c9ff',
+              'audio-1'
+            ),
+            fadeInBeats: 1,
+            fadeOutBeats: 1,
+          },
+        ],
+      },
+    ],
+  })
+
+  it('dragging the fade-in duration handle increases fade duration to the right', () => {
+    expect(
+      getFadeDurationFromDrag({
+        edge: 'fade-in',
+        originalFadeBeats: 1,
+        dragOffsetPixels: 50,
+        pixelsPerBeat: 50,
+        clipDurationBeats: 4,
+      })
+    ).toBe(2)
+  })
+
+  it('dragging the fade-out duration handle increases fade duration to the left', () => {
+    expect(
+      getFadeDurationFromDrag({
+        edge: 'fade-out',
+        originalFadeBeats: 1,
+        dragOffsetPixels: -50,
+        pixelsPerBeat: 50,
+        clipDurationBeats: 4,
+      })
+    ).toBe(2)
+  })
+
+  it('clamps fade duration safely inside the clip', () => {
+    expect(clampFadeDurationBeats(-2, 4)).toBe(0)
+    expect(clampFadeDurationBeats(99, 4)).toBeCloseTo(3.8)
+  })
+
+  it('hits fade duration handles without treating curve areas as editable handles', () => {
+    const timeline = createAudioFadeTimeline()
+    const viewport = getDefaultViewport()
+
+    const fadeInDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 50, 44, timeline, viewport)
+    const fadeInCurveAreaHit = hitTestClip(TRACK_HEADER_WIDTH + 25, 76, timeline, viewport)
+    const fadeOutDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 150, 44, timeline, viewport)
+
+    expect(fadeInDurationHit?.edge).toBe('fade-in')
+    expect(fadeInCurveAreaHit?.edge).toBe('body')
+    expect(fadeOutDurationHit?.edge).toBe('fade-out')
+  })
+
+  it('keeps body drag and resize hit zones distinct from fade handles', () => {
+    const timeline = createAudioFadeTimeline()
+    const viewport = getDefaultViewport()
+
+    const bodyHit = hitTestClip(TRACK_HEADER_WIDTH + 100, 78, timeline, viewport)
+    const leftResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 2, 78, timeline, viewport)
+    const rightResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 198, 78, timeline, viewport)
+
+    expect(bodyHit?.edge).toBe('body')
+    expect(leftResizeHit?.edge).toBe('left')
+    expect(rightResizeHit?.edge).toBe('right')
   })
 })
 

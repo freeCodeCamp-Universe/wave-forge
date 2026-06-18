@@ -547,8 +547,16 @@ describe('OfflineRenderer', () => {
 
     const clipGainNode = createdGainNodes[1]
     expect(clipGainNode.gain.setValueAtTime).toHaveBeenCalledWith(0, 0)
-    expect(clipGainNode.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.6, 0.5)
-    expect(clipGainNode.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2)
+    expect(clipGainNode.gain.linearRampToValueAtTime).not.toHaveBeenCalled()
+    expect(clipGainNode.gain.setValueCurveAtTime).toHaveBeenCalledWith(
+      expect.any(Float32Array),
+      0,
+      2
+    )
+    const curve = clipGainNode.gain.setValueCurveAtTime.mock.calls[0][0] as Float32Array
+    expect(curve[0]).toBeCloseTo(0)
+    expect(curve[Math.floor(curve.length / 2)]).toBeCloseTo(0.6)
+    expect(curve[curve.length - 1]).toBeCloseTo(0)
   })
 
   it('applies compressor and filter mixer inserts during offline rendering', async () => {

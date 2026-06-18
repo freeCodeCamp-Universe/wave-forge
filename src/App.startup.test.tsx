@@ -95,8 +95,9 @@ describe('App startup project modal', () => {
   it('appears on a fresh app load and autofocuses the name input', () => {
     render(<App />)
 
-    expect(screen.getByRole('dialog', { name: 'Create a New Project' })).toBeInTheDocument()
-    expect(screen.getByText('Name your project to get started.')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(screen.queryByText('Create a New Project')).not.toBeInTheDocument()
+    expect(screen.queryByText('Name your project to get started.')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Project name')).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Start Untitled' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Open Saved Project' })).not.toBeInTheDocument()
@@ -110,7 +111,7 @@ describe('App startup project modal', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
     expect(screen.getByText('Neon Session')).toBeInTheDocument()
     expect(screen.queryByText('Neon Session *')).not.toBeInTheDocument()
   })
@@ -123,7 +124,7 @@ describe('App startup project modal', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
-    expect(screen.getByRole('dialog', { name: 'Create a New Project' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
     expect(screen.getByText('Name is required.')).toBeInTheDocument()
     expect(screen.getByLabelText('Project name')).toBeRequired()
     expect(screen.getByLabelText('Project name')).toHaveAttribute('aria-invalid', 'true')
@@ -136,7 +137,7 @@ describe('App startup project modal', () => {
       target: { value: 'Session One' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
-    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
     expect(sessionStorage.getItem(STARTUP_PROJECT_MODAL_SESSION_KEY)).toBe('true')
 
     window.dispatchEvent(new Event('beforeunload'))
@@ -144,7 +145,7 @@ describe('App startup project modal', () => {
     unmount()
     render(<App />)
 
-    expect(screen.getByRole('dialog', { name: 'Create a New Project' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
   })
 
   it('does not reappear after opening an existing project file from startup', async () => {
@@ -155,7 +156,7 @@ describe('App startup project modal', () => {
 
     await waitFor(() => expect(storageMocks.loadProjectFromFile).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Imported Session')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
   })
 
   it('preserves header renaming after startup naming', () => {

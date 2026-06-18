@@ -3,10 +3,17 @@ import type { Clip, Track } from '../timeline/types'
 import { createClip, createTimePosition } from '../timeline/types'
 import {
   applyClipGainEnvelope,
+  applyClipEnvelopeToBuffer,
+  createClipEnvelopeCurve,
   createEqualPowerFadeCurve,
   getClipCrossfadeBeats,
   getClipEnvelopeSeconds,
+  getClipEnvelopeGainAtTime,
+  getClipGainAmplitude,
+  getFadeCurveValue,
   getClipManualFadeBeats,
+  getFadeInGainAtTime,
+  getFadeOutGainAtTime,
   getEqualPowerFadeInValue,
   getEqualPowerFadeOutValue,
   normalizeClipGain,
@@ -27,6 +34,7 @@ const createAudioClip = (patch: Partial<Clip> = {}): Clip => ({
 describe('clip envelope calculations', () => {
   it('normalizes clip gain for playback and export', () => {
     expect(normalizeClipGain({ clipGain: undefined })).toBe(1)
+    expect(getClipGainAmplitude({ clipGain: 1.5 })).toBe(1.5)
     expect(normalizeClipGain({ clipGain: 0.5 })).toBe(0.5)
     expect(normalizeClipGain({ clipGain: -1 })).toBe(0)
     expect(normalizeClipGain({ clipGain: 8 })).toBe(2)
@@ -102,14 +110,90 @@ describe('clip envelope calculations', () => {
 
     expect(envelope).toEqual({
       gain: 0.75,
+      clipDurationSeconds: 2,
       fadeInSeconds: 0.5,
       fadeOutSeconds: 0,
       crossfadeInSeconds: 0,
       crossfadeOutSeconds: 0.5,
+      fadeInCurve: 'linear',
+      fadeOutCurve: 'linear',
     })
   })
 
-  it('applies gain, linear fades, and equal-power crossfades to an audio param', () => {
+  it('supports inspector-selected manual fade curve types for playback and export math', () => {
+    expect(getFadeCurveValue('linear', 'in', 0.5)).toBeCloseTo(0.5)
+    expect(getFadeCurveValue('slow', 'in', 0.5)).toBeCloseTo(0.25)
+    expect(getFadeCurveValue('fast', 'in', 0.5)).toBeCloseTo(0.75)
+    expect(getFadeCurveValue('equal-power', 'in', 0.5)).toBeCloseTo(Math.SQRT1_2)
+    expect(getFadeCurveValue('slow', 'out', 0.5)).toBeCloseTo(0.25)
+    expect(getFadeCurveValue('fast', 'out', 0.5)).toBeCloseTo(0.75)
+  })
+
+  it('samples clip gain, linear fades, and equal-power crossfades at clip-local time', () => {
+    const envelope = {
+      gain: 0.8,
+      clipDurationSeconds: 2,
+      fadeInSeconds: 0.5,
+      fadeOutSeconds: 0.5,
+      crossfadeInSeconds: 0,
+      crossfadeOutSeconds: 0,
+      fadeInCurve: 'linear' as const,
+      fadeOutCurve: 'linear' as const,
+    }
+
+    expect(getFadeInGainAtTime(envelope, 0)).toBeCloseTo(0)
+    expect(getFadeInGainAtTime(envelope, 0.5)).toBeCloseTo(1)
+    expect(getFadeOutGainAtTime(envelope, 1.5)).toBeCloseTo(1)
+    expect(getFadeOutGainAtTime(envelope, 2)).toBeCloseTo(0)
+    expect(getClipEnvelopeGainAtTime(envelope, 1)).toBeCloseTo(0.8)
+    expect(getClipEnvelopeGainAtTime(envelope, 2)).toBeCloseTo(0)
+  })
+
+  it('creates render curves from the same clip-local envelope math', () => {
+    const curve = createClipEnvelopeCurve(
+      {
+        gain: 0.5,
+        clipDurationSeconds: 2,
+        fadeInSeconds: 0.5,
+        fadeOutSeconds: 0.5,
+        crossfadeInSeconds: 0,
+        crossfadeOutSeconds: 0,
+        fadeInCurve: 'linear',
+        fadeOutCurve: 'linear',
+      },
+      0,
+      2,
+      5
+    )
+
+    expect(curve[0]).toBeCloseTo(0)
+    expect(curve[2]).toBeCloseTo(0.5)
+    expect(curve[4]).toBeCloseTo(0)
+  })
+
+  it('applies the sampled envelope to rendered buffers', () => {
+    const channelData = new Float32Array([1, 1, 1, 1])
+    const buffer = {
+      sampleRate: 2,
+      numberOfChannels: 1,
+      getChannelData: () => channelData,
+    } as unknown as AudioBuffer
+
+    applyClipEnvelopeToBuffer(buffer, {
+      gain: 0.5,
+      clipDurationSeconds: 2,
+      fadeInSeconds: 0,
+      fadeOutSeconds: 0,
+      crossfadeInSeconds: 0,
+      crossfadeOutSeconds: 0,
+      fadeInCurve: 'linear',
+      fadeOutCurve: 'linear',
+    })
+
+    expect([...channelData]).toEqual([0.5, 0.5, 0.5, 0.5])
+  })
+
+  it('applies the same sampled envelope curve to an audio param', () => {
     const param = {
       cancelScheduledValues: vi.fn(),
       setValueAtTime: vi.fn(),
@@ -121,10 +205,13 @@ describe('clip envelope calculations', () => {
       param,
       {
         gain: 0.8,
+        clipDurationSeconds: 2,
         fadeInSeconds: 0.25,
-        fadeOutSeconds: 0,
+        fadeOutSeconds: 0.25,
         crossfadeInSeconds: 0,
-        crossfadeOutSeconds: 0.5,
+        crossfadeOutSeconds: 0,
+        fadeInCurve: 'linear',
+        fadeOutCurve: 'linear',
       },
       1,
       2
@@ -132,7 +219,34 @@ describe('clip envelope calculations', () => {
 
     expect(param.cancelScheduledValues).toHaveBeenCalledWith(1)
     expect(param.setValueAtTime).toHaveBeenCalledWith(0, 1)
-    expect(param.linearRampToValueAtTime).toHaveBeenCalledWith(0.8, 1.25)
-    expect(param.setValueCurveAtTime).toHaveBeenCalledWith(expect.any(Float32Array), 2.5, 0.5)
+    expect(param.linearRampToValueAtTime).not.toHaveBeenCalled()
+    expect(param.setValueCurveAtTime).toHaveBeenCalledWith(expect.any(Float32Array), 1, 2)
+  })
+
+  it('falls back to scheduled sampled values when native curves are unavailable', () => {
+    const param = {
+      cancelScheduledValues: vi.fn(),
+      setValueAtTime: vi.fn(),
+    }
+
+    applyClipGainEnvelope(
+      param,
+      {
+        gain: 0.8,
+        clipDurationSeconds: 2,
+        fadeInSeconds: 0.25,
+        fadeOutSeconds: 0.25,
+        crossfadeInSeconds: 0,
+        crossfadeOutSeconds: 0,
+        fadeInCurve: 'linear',
+        fadeOutCurve: 'linear',
+      },
+      1,
+      2
+    )
+
+    expect(param.setValueAtTime).toHaveBeenCalledWith(0, 1)
+    expect(param.setValueAtTime).toHaveBeenCalledWith(expect.closeTo(0, 5), 3)
+    expect(param.setValueAtTime.mock.calls.some(([value]) => value > 0.79)).toBe(true)
   })
 })

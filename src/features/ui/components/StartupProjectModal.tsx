@@ -43,8 +43,7 @@ export function StartupProjectModal({
         className="app-confirm-modal app-startup-modal"
         role="dialog"
         aria-modal="true"
-        aria-labelledby="startup-project-title"
-        aria-describedby="startup-project-description"
+        aria-label="Create project"
         onSubmit={(event) => {
           event.preventDefault()
           handleSubmit()
@@ -67,12 +66,6 @@ export function StartupProjectModal({
           }
         }}
       >
-        <h2 id="startup-project-title" className="app-confirm-modal__title">
-          Create a New Project
-        </h2>
-        <p id="startup-project-description" className="app-confirm-modal__copy">
-          Name your project to get started.
-        </p>
         <label className="app-save-as-modal__field">
           <span className="app-save-as-modal__label">Project name</span>
           <input

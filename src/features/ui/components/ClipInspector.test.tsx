@@ -25,6 +25,11 @@ const audioClip: Clip = {
   color: '#ffadad',
   audioAssetId: 'asset-1',
   waveformData: [0, 0.5, -0.4],
+  clipGain: 1,
+  fadeInBeats: 0.5,
+  fadeOutBeats: 0.25,
+  fadeInCurve: 'linear',
+  fadeOutCurve: 'equal-power',
 }
 
 describe('ClipInspector', () => {
@@ -89,5 +94,29 @@ describe('ClipInspector', () => {
       startTime: { bars: 3, beats: 0, sixteenths: 0 },
     })
     expect(onClipChange).toHaveBeenCalledWith({ color: '#99c9ff' })
+  })
+
+  it('emits audio fade, curve, and gain edits from the inspector', () => {
+    const onClipChange = vi.fn()
+
+    render(
+      <ClipInspector
+        clip={audioClip}
+        track={{ id: 'track-1', name: 'Track 1' }}
+        onClipChange={onClipChange}
+      />
+    )
+
+    fireEvent.change(screen.getByLabelText('Clip Gain'), { target: { value: '1.5' } })
+    fireEvent.change(screen.getByLabelText('Fade In duration'), { target: { value: '1.25' } })
+    fireEvent.change(screen.getByLabelText('Fade Out duration'), { target: { value: '0.75' } })
+    fireEvent.change(screen.getByLabelText('Fade In curve type'), { target: { value: 'slow' } })
+    fireEvent.change(screen.getByLabelText('Fade Out curve type'), { target: { value: 'fast' } })
+
+    expect(onClipChange).toHaveBeenCalledWith({ clipGain: 1.5 })
+    expect(onClipChange).toHaveBeenCalledWith({ fadeInBeats: 1.25 })
+    expect(onClipChange).toHaveBeenCalledWith({ fadeOutBeats: 0.75 })
+    expect(onClipChange).toHaveBeenCalledWith({ fadeInCurve: 'slow' })
+    expect(onClipChange).toHaveBeenCalledWith({ fadeOutCurve: 'fast' })
   })
 })

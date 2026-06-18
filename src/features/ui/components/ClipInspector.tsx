@@ -1,4 +1,4 @@
-import type { Clip, TimePosition } from '../../timeline/types'
+import type { Clip, ClipFadeCurveType, TimePosition } from '../../timeline/types'
 
 export interface ClipInspectorTrack {
   id: string
@@ -38,6 +38,16 @@ const getAudioClipFade = (value: number | undefined): number =>
   Math.max(0, getSafeNumberValue(value, 0))
 
 const formatGain = (gain: number): string => `${Math.round(gain * 100)}%`
+
+const FADE_CURVE_OPTIONS: Array<{ value: ClipFadeCurveType; label: string }> = [
+  { value: 'linear', label: 'Linear' },
+  { value: 'slow', label: 'Slow' },
+  { value: 'fast', label: 'Fast' },
+  { value: 'equal-power', label: 'Equal Power' },
+]
+
+const getAudioClipFadeCurve = (value: ClipFadeCurveType | undefined): ClipFadeCurveType =>
+  value && FADE_CURVE_OPTIONS.some((option) => option.value === value) ? value : 'linear'
 
 const sanitizeTimeValue = (field: TimeField, value: string): number => {
   const parsed = Number.parseInt(value, 10)
@@ -172,6 +182,7 @@ export const ClipInspector = ({
               <span>Clip Gain</span>
               <input
                 type="range"
+                aria-label="Clip Gain"
                 min="0"
                 max="2"
                 step="0.01"
@@ -183,9 +194,10 @@ export const ClipInspector = ({
               <strong>{formatGain(getAudioClipGain(clip))}</strong>
             </label>
             <label className="clip-inspector__control">
-              <span>Fade in</span>
+              <span>Fade In duration</span>
               <input
                 type="number"
+                aria-label="Fade In duration"
                 min="0"
                 step="0.25"
                 value={getAudioClipFade(clip.fadeInBeats)}
@@ -195,9 +207,10 @@ export const ClipInspector = ({
               />
             </label>
             <label className="clip-inspector__control">
-              <span>Fade out</span>
+              <span>Fade Out duration</span>
               <input
                 type="number"
+                aria-label="Fade Out duration"
                 min="0"
                 step="0.25"
                 value={getAudioClipFade(clip.fadeOutBeats)}
@@ -205,6 +218,38 @@ export const ClipInspector = ({
                   onClipChange?.({ fadeOutBeats: Number.parseFloat(event.target.value) || 0 })
                 }
               />
+            </label>
+            <label className="clip-inspector__control">
+              <span>Fade In curve type</span>
+              <select
+                aria-label="Fade In curve type"
+                value={getAudioClipFadeCurve(clip.fadeInCurve)}
+                onChange={(event) =>
+                  onClipChange?.({ fadeInCurve: event.target.value as ClipFadeCurveType })
+                }
+              >
+                {FADE_CURVE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="clip-inspector__control">
+              <span>Fade Out curve type</span>
+              <select
+                aria-label="Fade Out curve type"
+                value={getAudioClipFadeCurve(clip.fadeOutCurve)}
+                onChange={(event) =>
+                  onClipChange?.({ fadeOutCurve: event.target.value as ClipFadeCurveType })
+                }
+              >
+                {FADE_CURVE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
             </label>
             <div className="clip-inspector__meta">
               <span>Fade unit</span>

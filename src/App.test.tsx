@@ -37,7 +37,7 @@ describe('App file menu new project', () => {
     clickNewProject()
 
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Create a New Project' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
   })
 
   it('creates a named new project from the File menu', () => {
@@ -49,7 +49,7 @@ describe('App file menu new project', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
     expect(screen.getByText('Menu Session')).toBeInTheDocument()
   })
 
@@ -93,7 +93,7 @@ describe('App file menu new project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Create a New Project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
     expect(screen.getByText('Fresh Session')).toBeInTheDocument()
     expect(screen.queryByText('Fresh Session *')).not.toBeInTheDocument()
     expect(

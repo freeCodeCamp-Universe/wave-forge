@@ -76,12 +76,18 @@ export const createProject = (
   }
 }
 
+const CLIP_FADE_CURVE_TYPES = new Set(['linear', 'slow', 'fast', 'equal-power'])
+
 export const normalizeClip = (clip: Clip): Clip => {
   const normalizedClip = {
     ...clip,
     clipGain: Number.isFinite(clip.clipGain) ? Math.max(0, Math.min(2, clip.clipGain ?? 1)) : 1,
     fadeInBeats: Number.isFinite(clip.fadeInBeats) ? Math.max(0, clip.fadeInBeats ?? 0) : 0,
     fadeOutBeats: Number.isFinite(clip.fadeOutBeats) ? Math.max(0, clip.fadeOutBeats ?? 0) : 0,
+    fadeInCurve: CLIP_FADE_CURVE_TYPES.has(String(clip.fadeInCurve)) ? clip.fadeInCurve : 'linear',
+    fadeOutCurve: CLIP_FADE_CURVE_TYPES.has(String(clip.fadeOutCurve))
+      ? clip.fadeOutCurve
+      : 'linear',
   }
 
   if (clip.type === 'midi') {

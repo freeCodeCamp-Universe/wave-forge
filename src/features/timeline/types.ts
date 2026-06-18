@@ -12,6 +12,7 @@ export interface TimeRange {
 export type ClipId = string
 export type TrackId = string
 export type TrackType = 'audio' | 'midi'
+export type ClipFadeCurveType = 'linear' | 'slow' | 'fast' | 'equal-power'
 
 export interface MidiNote {
   id: string
@@ -80,6 +81,8 @@ export interface Clip {
   clipGain?: number
   fadeInBeats?: number
   fadeOutBeats?: number
+  fadeInCurve?: ClipFadeCurveType
+  fadeOutCurve?: ClipFadeCurveType
   type?: 'audio' | 'midi'
   audioBufferId?: string
   audioAssetId?: string
@@ -149,6 +152,8 @@ export const createClip = (
   clipGain: 1,
   fadeInBeats: 0,
   fadeOutBeats: 0,
+  fadeInCurve: 'linear',
+  fadeOutCurve: 'linear',
   audioBufferId,
   waveformData,
 })
@@ -169,6 +174,8 @@ export const createMidiClip = (
   clipGain: 1,
   fadeInBeats: 0,
   fadeOutBeats: 0,
+  fadeInCurve: 'linear',
+  fadeOutCurve: 'linear',
   type: 'midi',
   notes,
 })

@@ -26,8 +26,10 @@ const HEADER_HEIGHT = 30
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 10
 const RESIZE_HANDLE_WIDTH = 8
-const FADE_HANDLE_HIT_RADIUS = 9
+const FADE_DURATION_HANDLE_HIT_WIDTH = 12
+const FADE_DURATION_HANDLE_HIT_HEIGHT = 22
 const FADE_HANDLE_VISUAL_RADIUS = 4
+const MAX_FADE_DURATION_RATIO = 0.95
 const LOOP_HANDLE_HIT_WIDTH = 10
 const SNAP_RESOLUTION = 0.25
 const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
@@ -480,22 +482,18 @@ export const hitTestClip = (
 
       if ((clip.type ?? 'audio') === 'audio' && clipWidth > 24) {
         const manualFades = getClipManualFadeBeats(clip, clipDurationBeats)
-        const fadeInHandleX = clipX + manualFades.fadeInBeats * pixelsPerBeat
-        const fadeOutHandleX = clipX + clipWidth - manualFades.fadeOutBeats * pixelsPerBeat
-        const fadeHandleY = 10 + laneOffset
+        const fadeHit = hitTestFadeControls({
+          x: xInTimeline,
+          y,
+          clipX,
+          clipY,
+          clipWidth,
+          fadeInWidth: manualFades.fadeInBeats * pixelsPerBeat,
+          fadeOutWidth: manualFades.fadeOutBeats * pixelsPerBeat,
+        })
 
-        if (
-          Math.hypot(xInTimeline - fadeInHandleX, y - trackTop - fadeHandleY) <=
-          FADE_HANDLE_HIT_RADIUS
-        ) {
-          return { clip, trackIndex, edge: 'fade-in' }
-        }
-
-        if (
-          Math.hypot(xInTimeline - fadeOutHandleX, y - trackTop - fadeHandleY) <=
-          FADE_HANDLE_HIT_RADIUS
-        ) {
-          return { clip, trackIndex, edge: 'fade-out' }
+        if (fadeHit) {
+          return { clip, trackIndex, edge: fadeHit }
         }
       }
 
@@ -576,6 +574,68 @@ export const getClipsIntersectingMarquee = (
     )
     .map((clipRect) => clipRect.clipId)
 
+export const getMaxFadeDurationBeats = (clipDurationBeats: number): number =>
+  Math.max(0, clipDurationBeats * MAX_FADE_DURATION_RATIO)
+
+export const clampFadeDurationBeats = (fadeBeats: number, clipDurationBeats: number): number => {
+  if (!Number.isFinite(fadeBeats)) return 0
+  return Math.max(0, Math.min(getMaxFadeDurationBeats(clipDurationBeats), fadeBeats))
+}
+
+export const getFadeDurationFromDrag = ({
+  edge,
+  originalFadeBeats,
+  dragOffsetPixels,
+  pixelsPerBeat,
+  clipDurationBeats,
+}: {
+  edge: 'fade-in' | 'fade-out'
+  originalFadeBeats: number
+  dragOffsetPixels: number
+  pixelsPerBeat: number
+  clipDurationBeats: number
+}): number => {
+  const deltaBeats = pixelsPerBeat > 0 ? dragOffsetPixels / pixelsPerBeat : 0
+  const nextFadeBeats =
+    edge === 'fade-in' ? originalFadeBeats + deltaBeats : originalFadeBeats - deltaBeats
+
+  return clampFadeDurationBeats(nextFadeBeats, clipDurationBeats)
+}
+
+type FadeHitEdge = NonNullable<ClipHitResult['edge']>
+
+const isWithinFadeHandleY = (relativeY: number): boolean =>
+  relativeY >= 6 && relativeY <= 6 + FADE_DURATION_HANDLE_HIT_HEIGHT
+
+const hitTestFadeControls = ({
+  x,
+  y,
+  clipX,
+  clipY,
+  clipWidth,
+  fadeInWidth,
+  fadeOutWidth,
+}: {
+  x: number
+  y: number
+  clipX: number
+  clipY: number
+  clipWidth: number
+  fadeInWidth: number
+  fadeOutWidth: number
+}): FadeHitEdge | null => {
+  const relativeY = y - clipY
+  const fadeInHandleX = clipX + fadeInWidth
+  const fadeOutHandleX = clipX + clipWidth - fadeOutWidth
+
+  if (isWithinFadeHandleY(relativeY)) {
+    if (Math.abs(x - fadeInHandleX) <= FADE_DURATION_HANDLE_HIT_WIDTH / 2) return 'fade-in'
+    if (Math.abs(x - fadeOutHandleX) <= FADE_DURATION_HANDLE_HIT_WIDTH / 2) return 'fade-out'
+  }
+
+  return null
+}
+
 interface DraggedClipPosition {
   clipId: string
   originalStartBeats: number
@@ -586,11 +646,15 @@ export interface DragState {
   clipId: string
   edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out'
   startX: number
+  startY: number
   originalStartBeats: number
   originalDurationBeats: number
+  originalFadeInBeats: number
+  originalFadeOutBeats: number
   originalTrackIndex: number
   currentTrackIndex: number
   dragOffsetPixels: number
+  dragOffsetY: number
   draggedClips: DraggedClipPosition[]
 }
 
@@ -1345,7 +1409,18 @@ const drawAudioClip = (
     drawClipWaveform(ctx, clip.waveformData, x, waveformY, width, waveformHeight, '#f5f6f7')
   }
 
-  drawAudioClipFadeOverlays(ctx, clip, x, y, width, height, durationBeats, overlapVisual, dragState)
+  drawAudioClipFadeOverlays(
+    ctx,
+    clip,
+    x,
+    y,
+    width,
+    height,
+    durationBeats,
+    overlapVisual,
+    dragState,
+    isSelected
+  )
 
   if (width > 40) {
     ctx.fillStyle = 'rgba(10, 10, 35, 0.74)'
@@ -1384,17 +1459,28 @@ const getDisplayedManualFadeBeats = (
   if (!dragState || dragState.clipId !== clip.id || width <= 0) return manualFades
 
   const beatsPerPixel = durationBeats / width
-  const deltaBeats = dragState.dragOffsetPixels * beatsPerPixel
   if (dragState.edge === 'fade-in') {
     return {
       ...manualFades,
-      fadeInBeats: Math.max(0, Math.min(durationBeats, manualFades.fadeInBeats + deltaBeats)),
+      fadeInBeats: getFadeDurationFromDrag({
+        edge: 'fade-in',
+        originalFadeBeats: dragState.originalFadeInBeats,
+        dragOffsetPixels: dragState.dragOffsetPixels,
+        pixelsPerBeat: 1 / beatsPerPixel,
+        clipDurationBeats: durationBeats,
+      }),
     }
   }
   if (dragState.edge === 'fade-out') {
     return {
       ...manualFades,
-      fadeOutBeats: Math.max(0, Math.min(durationBeats, manualFades.fadeOutBeats - deltaBeats)),
+      fadeOutBeats: getFadeDurationFromDrag({
+        edge: 'fade-out',
+        originalFadeBeats: dragState.originalFadeOutBeats,
+        dragOffsetPixels: dragState.dragOffsetPixels,
+        pixelsPerBeat: 1 / beatsPerPixel,
+        clipDurationBeats: durationBeats,
+      }),
     }
   }
 
@@ -1410,7 +1496,8 @@ const drawAudioClipFadeOverlays = (
   height: number,
   durationBeats: number,
   overlapVisual: ClipOverlapVisual,
-  dragState: DragState | null
+  dragState: DragState | null,
+  isSelected: boolean
 ): void => {
   if (width <= 20 || height <= 20 || durationBeats <= 0) return
 
@@ -1433,12 +1520,7 @@ const drawAudioClipFadeOverlays = (
     const startX = direction === 'in' ? x : x + width - fadeWidth
     const endX = direction === 'in' ? x + fadeWidth : x + width
     ctx.fillStyle = 'rgba(241, 190, 50, 0.12)'
-    ctx.beginPath()
-    ctx.moveTo(startX, bottomY)
-    ctx.lineTo(endX, direction === 'in' ? topY : bottomY)
-    ctx.lineTo(endX, direction === 'in' ? bottomY : topY)
-    ctx.closePath()
-    ctx.fill()
+    ctx.fillRect(startX, y + 3, fadeWidth, height - 6)
     ctx.strokeStyle = 'rgba(241, 190, 50, 0.92)'
     ctx.lineWidth = 1.3
     ctx.beginPath()
@@ -1479,9 +1561,16 @@ const drawAudioClipFadeOverlays = (
   ctx.lineWidth = 1
   const fadeInHandleX = x + fadeInWidth
   const fadeOutHandleX = x + width - fadeOutWidth
-  for (const handleX of [fadeInHandleX, fadeOutHandleX]) {
+  const showFadeInHandle = isSelected || fadeInWidth > 1
+  const showFadeOutHandle = isSelected || fadeOutWidth > 1
+  for (const handleX of [
+    showFadeInHandle ? fadeInHandleX : null,
+    showFadeOutHandle ? fadeOutHandleX : null,
+  ]) {
+    if (handleX === null) continue
+    const handleWidth = FADE_HANDLE_VISUAL_RADIUS * 2
     ctx.beginPath()
-    ctx.arc(handleX, topY + 2, FADE_HANDLE_VISUAL_RADIUS, 0, Math.PI * 2)
+    ctx.roundRect(handleX - handleWidth / 2, topY - 3, handleWidth, 18, 3)
     ctx.fill()
     ctx.stroke()
   }
@@ -2228,30 +2317,14 @@ export const TimelineCanvas = ({
       }
     } else if (drag.edge === 'fade-in' || drag.edge === 'fade-out') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
-      const nextFadeBeats =
-        drag.edge === 'fade-in'
-          ? drag.originalDurationBeats === 0
-            ? 0
-            : Math.max(
-                0,
-                Math.min(
-                  drag.originalDurationBeats,
-                  (timelineRef.current.tracks
-                    .flatMap((track) => track.clips)
-                    .find((clip) => clip.id === drag.clipId)?.fadeInBeats ?? 0) +
-                    drag.dragOffsetPixels / pixelsPerBeat
-                )
-              )
-          : Math.max(
-              0,
-              Math.min(
-                drag.originalDurationBeats,
-                (timelineRef.current.tracks
-                  .flatMap((track) => track.clips)
-                  .find((clip) => clip.id === drag.clipId)?.fadeOutBeats ?? 0) -
-                  drag.dragOffsetPixels / pixelsPerBeat
-              )
-            )
+      const nextFadeBeats = getFadeDurationFromDrag({
+        edge: drag.edge,
+        originalFadeBeats:
+          drag.edge === 'fade-in' ? drag.originalFadeInBeats : drag.originalFadeOutBeats,
+        dragOffsetPixels: drag.dragOffsetPixels,
+        pixelsPerBeat,
+        clipDurationBeats: drag.originalDurationBeats,
+      })
 
       const snappedFadeBeats = onSnapEnabled
         ? Math.round(nextFadeBeats / SNAP_RESOLUTION) * SNAP_RESOLUTION
@@ -2263,7 +2336,7 @@ export const TimelineCanvas = ({
     }
 
     dragRef.current = null
-  }, [onClipGroupMove, onClipMove, onClipResize, onSnapEnabled])
+  }, [onClipChange, onClipGroupMove, onClipMove, onClipResize, onSnapEnabled])
 
   const commitLoopDrag = useCallback(() => {
     const loopDrag = loopDragRef.current
@@ -2429,20 +2502,25 @@ export const TimelineCanvas = ({
           hit.clip.startTime,
           viewportRef.current.timeSignature
         )
-        const originalDurationBeats = timePositionToBeats(
+        const originalDurationBeats = durationTimePositionToBeats(
           hit.clip.duration,
           viewportRef.current.timeSignature
         )
+        const originalFades = getClipManualFadeBeats(hit.clip, originalDurationBeats)
 
         dragRef.current = {
           clipId: hit.clip.id,
           edge: hit.edge || 'body',
           startX: pos.x,
+          startY: pos.y,
           originalStartBeats,
           originalDurationBeats,
+          originalFadeInBeats: originalFades.fadeInBeats,
+          originalFadeOutBeats: originalFades.fadeOutBeats,
           originalTrackIndex: hit.trackIndex,
           currentTrackIndex: hit.trackIndex,
           dragOffsetPixels: 0,
+          dragOffsetY: 0,
           draggedClips:
             (hit.edge || 'body') === 'body'
               ? timelineRef.current.tracks.flatMap((track, trackIndex) =>
