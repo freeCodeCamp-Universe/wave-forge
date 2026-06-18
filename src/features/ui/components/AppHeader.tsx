@@ -41,6 +41,10 @@ export interface AppHeaderProps {
   onCopy?: () => void
   onPaste?: () => void
   onSplitClip?: () => void
+  onLoopFromSelection?: () => void
+  onDuplicateSelection?: () => void
+  onDeleteTime?: () => void
+  onBounceSelection?: () => void
   onSelectAll?: () => void
   canUndo?: boolean
   canRedo?: boolean
@@ -48,6 +52,7 @@ export interface AppHeaderProps {
   canCopy?: boolean
   canPaste?: boolean
   canSplitClip?: boolean
+  canUseTimeSelection?: boolean
   canSelectAll?: boolean
 }
 
@@ -116,6 +121,10 @@ export function AppHeader({
   onCopy,
   onPaste,
   onSplitClip,
+  onLoopFromSelection,
+  onDuplicateSelection,
+  onDeleteTime,
+  onBounceSelection,
   onSelectAll,
   canUndo = false,
   canRedo = false,
@@ -123,6 +132,7 @@ export function AppHeader({
   canCopy = false,
   canPaste = false,
   canSplitClip = false,
+  canUseTimeSelection = false,
   canSelectAll = false,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
@@ -311,6 +321,27 @@ export function AppHeader({
                   shortcut="⌘E"
                   onClick={() => handleItem(onSplitClip)}
                   disabled={!canSplitClip}
+                />
+                <DropdownSeparator />
+                <DropdownItem
+                  label="Loop From Selection"
+                  onClick={() => handleItem(onLoopFromSelection)}
+                  disabled={!canUseTimeSelection}
+                />
+                <DropdownItem
+                  label="Duplicate Selection"
+                  onClick={() => handleItem(onDuplicateSelection)}
+                  disabled={!canUseTimeSelection}
+                />
+                <DropdownItem
+                  label="Delete Time"
+                  onClick={() => handleItem(onDeleteTime)}
+                  disabled={!canUseTimeSelection}
+                />
+                <DropdownItem
+                  label="Bounce Selection"
+                  onClick={() => handleItem(onBounceSelection)}
+                  disabled={!canUseTimeSelection || isExporting}
                 />
                 <DropdownSeparator />
                 <DropdownItem

@@ -126,4 +126,37 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: /Fit to Window/ }))
     expect(onTimelineFitToWindow).toHaveBeenCalledTimes(1)
   })
+
+  it('wires time selection edit commands to handlers', () => {
+    const onLoopFromSelection = vi.fn()
+    const onDuplicateSelection = vi.fn()
+    const onDeleteTime = vi.fn()
+    const onBounceSelection = vi.fn()
+
+    render(
+      <AppHeader
+        canUseTimeSelection
+        onLoopFromSelection={onLoopFromSelection}
+        onDuplicateSelection={onDuplicateSelection}
+        onDeleteTime={onDeleteTime}
+        onBounceSelection={onBounceSelection}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Loop From Selection' }))
+    expect(onLoopFromSelection).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate Selection' }))
+    expect(onDuplicateSelection).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Time' }))
+    expect(onDeleteTime).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bounce Selection' }))
+    expect(onBounceSelection).toHaveBeenCalledTimes(1)
+  })
 })

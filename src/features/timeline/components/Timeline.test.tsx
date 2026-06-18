@@ -984,6 +984,37 @@ describe('Timeline track controls', () => {
     )
   })
 
+  it('creates a transient time selection by dragging across the ruler', () => {
+    const onTimeSelectionChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimeSelectionChange={onTimeSelectionChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, {
+      clientX: 230,
+      clientY: 32,
+    })
+    fireEvent.mouseMove(canvas, {
+      clientX: 330,
+      clientY: 32,
+    })
+    fireEvent.mouseUp(canvas)
+
+    expect(onTimeSelectionChange).toHaveBeenCalledTimes(1)
+    const nextTimeline = onTimeSelectionChange.mock.calls[0][0] as TimelineState
+    expect(nextTimeline.timeSelection).toEqual({
+      start: { bars: 1, beats: 1, sixteenths: 0 },
+      end: { bars: 1, beats: 3, sixteenths: 0 },
+    })
+  })
+
   it('keeps recording preview clips from intercepting playhead moves', () => {
     const onSeek = vi.fn()
     const onSelectedClipChange = vi.fn()

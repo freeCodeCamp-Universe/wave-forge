@@ -119,4 +119,25 @@ describe('ClipInspector', () => {
     expect(onClipChange).toHaveBeenCalledWith({ fadeInCurve: 'slow' })
     expect(onClipChange).toHaveBeenCalledWith({ fadeOutCurve: 'fast' })
   })
+
+  it('wraps clip gain pointer drags in a continuous change lifecycle', () => {
+    const onContinuousChangeStart = vi.fn()
+    const onContinuousChangeEnd = vi.fn()
+
+    render(
+      <ClipInspector
+        clip={audioClip}
+        track={{ id: 'track-1', name: 'Track 1' }}
+        onContinuousChangeStart={onContinuousChangeStart}
+        onContinuousChangeEnd={onContinuousChangeEnd}
+      />
+    )
+
+    const gain = screen.getByLabelText('Clip Gain')
+    fireEvent.pointerDown(gain)
+    fireEvent.pointerUp(gain)
+
+    expect(onContinuousChangeStart).toHaveBeenCalledTimes(1)
+    expect(onContinuousChangeEnd).toHaveBeenCalledTimes(1)
+  })
 })

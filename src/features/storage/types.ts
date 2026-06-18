@@ -125,6 +125,7 @@ const normalizeTimelineMarker = (
 
 export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
+  timeSelection: null,
   markers: (timeline.markers ?? []).map((marker, index) =>
     normalizeTimelineMarker(marker, timeline.timeSignature, index)
   ),

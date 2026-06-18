@@ -665,6 +665,84 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Rename track: Track 1' })).toBeInTheDocument()
   })
 
+  it('creates an undoable delete-time action from a timeline time selection', () => {
+    render(<App />)
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 230, clientY: 32 })
+    fireEvent.mouseMove(canvas, { clientX: 330, clientY: 32 })
+    fireEvent.mouseUp(canvas)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Time' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Undo ⌘Z' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    expect(screen.getByRole('button', { name: 'Redo ⌘⇧Z' })).toBeEnabled()
+  })
+
+  it('groups fader drags into one undo action', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    let volume = screen.getByLabelText('Track 1 volume')
+
+    fireEvent.pointerDown(volume)
+    fireEvent.change(volume, { target: { value: '0.75' } })
+    fireEvent.change(volume, { target: { value: '0.4' } })
+    fireEvent.pointerUp(volume)
+
+    expect(screen.getByLabelText('Track 1 volume')).toHaveValue('0.4')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('Track 1 volume')).toHaveValue('1')
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
+
+    volume = screen.getByLabelText('Track 1 volume')
+    expect(volume).toHaveValue('0.4')
+  })
+
+  it('keeps keyboard pan adjustments as individual undo actions', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    fireEvent.change(screen.getByLabelText('Track 1 pan'), { target: { value: '0.25' } })
+    fireEvent.change(screen.getByLabelText('Track 1 pan'), { target: { value: '0.5' } })
+
+    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0.5')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0.25')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0')
+  })
+
+  it('groups EQ drags into one undo action', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    const eq = screen.getByLabelText('Track 1 mid EQ')
+
+    fireEvent.pointerDown(eq)
+    fireEvent.change(eq, { target: { value: '3' } })
+    fireEvent.change(eq, { target: { value: '6' } })
+    fireEvent.pointerUp(eq)
+
+    expect(screen.getByLabelText('Track 1 mid EQ')).toHaveValue('6')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('Track 1 mid EQ')).toHaveValue('0')
+  })
+
   it('opens marker navigation from the marker lane context menu', () => {
     render(<App />)
 

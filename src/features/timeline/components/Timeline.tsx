@@ -60,6 +60,7 @@ interface TimelineProps {
   onMarkerContextMenu?: (event: React.MouseEvent, markerId: string) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onTimelineChange?: (timeline: TimelineState) => void
+  onTimeSelectionChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -102,6 +103,7 @@ export const Timeline = ({
   onMarkerContextMenu,
   onClipChange,
   onTimelineChange,
+  onTimeSelectionChange,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
@@ -824,6 +826,7 @@ export const Timeline = ({
           onMarkerMove={handleMarkerMove}
           onMarkerContextMenu={onMarkerContextMenu}
           onMarkerRenameStart={beginMarkerRename}
+          onTimeSelectionChange={onTimeSelectionChange}
           onLoopRegionChange={onLoopRegionChange}
           onVolumeChange={onVolumeChange}
           onSnapEnabled={snapEnabled}

@@ -9,6 +9,8 @@ export interface ClipInspectorProps {
   clip: Clip
   track: ClipInspectorTrack
   onClipChange?: (patch: Partial<Clip>) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
   onOpenPianoRoll?: () => void
 }
 
@@ -109,6 +111,8 @@ export const ClipInspector = ({
   clip,
   track,
   onClipChange,
+  onContinuousChangeStart,
+  onContinuousChangeEnd,
   onOpenPianoRoll,
 }: ClipInspectorProps) => {
   const isMidi = getClipType(clip) === 'midi'
@@ -187,6 +191,10 @@ export const ClipInspector = ({
                 max="2"
                 step="0.01"
                 value={getAudioClipGain(clip)}
+                onPointerDown={() => onContinuousChangeStart?.()}
+                onPointerUp={() => onContinuousChangeEnd?.()}
+                onPointerCancel={() => onContinuousChangeEnd?.()}
+                onBlur={() => onContinuousChangeEnd?.()}
                 onChange={(event) =>
                   onClipChange?.({ clipGain: Number.parseFloat(event.target.value) })
                 }

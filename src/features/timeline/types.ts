@@ -9,6 +9,11 @@ export interface TimeRange {
   end: TimePosition
 }
 
+export interface TimeSelection {
+  start: TimePosition
+  end: TimePosition
+}
+
 export type ClipId = string
 export type TrackId = string
 export type TrackType = 'audio' | 'midi'
@@ -134,6 +139,7 @@ export interface TimelineState {
   loopEnabled: boolean
   loopStart: TimePosition
   loopEnd: TimePosition
+  timeSelection?: TimeSelection | null
   markers?: TimelineMarker[]
   masterAutomationLanes?: AutomationLane[]
 }
@@ -223,5 +229,6 @@ export const createTimelineState = (
   loopEnabled: false,
   loopStart: createTimePosition(1, 0, 0),
   loopEnd: createTimePosition(5, 0, 0),
+  timeSelection: null,
   markers: [],
 })

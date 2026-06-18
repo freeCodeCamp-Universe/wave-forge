@@ -48,6 +48,8 @@ type TrackInspectorProps = {
   onEqLowChange?: (value: number) => void
   onEqMidChange?: (value: number) => void
   onEqHighChange?: (value: number) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
   onAddDevice?: (insertId: string, effectType: EffectType) => void
   onToggleDevice?: (insertId: string) => void
   onRemoveDevice?: (insertId: string) => void
@@ -121,6 +123,8 @@ const TrackInspector = ({
   onEqLowChange,
   onEqMidChange,
   onEqHighChange,
+  onContinuousChangeStart,
+  onContinuousChangeEnd,
   onAddDevice,
   onToggleDevice,
   onRemoveDevice,
@@ -752,6 +756,10 @@ const TrackInspector = ({
                     step="1"
                     value={track.eqLow}
                     aria-label="EQ low gain"
+                    onPointerDown={() => onContinuousChangeStart?.()}
+                    onPointerUp={() => onContinuousChangeEnd?.()}
+                    onPointerCancel={() => onContinuousChangeEnd?.()}
+                    onBlur={() => onContinuousChangeEnd?.()}
                     onChange={(event) => onEqLowChange?.(parseFloat(event.target.value))}
                   />
                   <span className="device__slider-label">{track.eqLow} dB</span>
@@ -765,6 +773,10 @@ const TrackInspector = ({
                     step="1"
                     value={track.eqMid}
                     aria-label="EQ mid gain"
+                    onPointerDown={() => onContinuousChangeStart?.()}
+                    onPointerUp={() => onContinuousChangeEnd?.()}
+                    onPointerCancel={() => onContinuousChangeEnd?.()}
+                    onBlur={() => onContinuousChangeEnd?.()}
                     onChange={(event) => onEqMidChange?.(parseFloat(event.target.value))}
                   />
                   <span className="device__slider-label">{track.eqMid} dB</span>
@@ -778,6 +790,10 @@ const TrackInspector = ({
                     step="1"
                     value={track.eqHigh}
                     aria-label="EQ high gain"
+                    onPointerDown={() => onContinuousChangeStart?.()}
+                    onPointerUp={() => onContinuousChangeEnd?.()}
+                    onPointerCancel={() => onContinuousChangeEnd?.()}
+                    onBlur={() => onContinuousChangeEnd?.()}
                     onChange={(event) => onEqHighChange?.(parseFloat(event.target.value))}
                   />
                   <span className="device__slider-label">{track.eqHigh} dB</span>

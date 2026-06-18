@@ -41,6 +41,11 @@ import {
   updateMarkerInTimeline,
   markerPositionToBeats,
   removeMarkerFromTimeline,
+  normalizeTimeSelection,
+  setTimeSelectionInTimeline,
+  setLoopFromTimeSelection,
+  duplicateTimeSelectionInTimeline,
+  deleteTimeSelectionInTimeline,
   setCurrentTime,
   setBpm,
   setTimeSignature,
@@ -848,6 +853,87 @@ describe('TimelineState', () => {
       })
 
       expect(removeMarkerFromTimeline(state, 'marker-1').markers).toEqual([])
+    })
+  })
+
+  describe('time selection operations', () => {
+    it('normalizes reversed selections and sets loop from the selection', () => {
+      const timeline = setTimeSelectionInTimeline(createTimelineState(), 8, 4)
+
+      expect(normalizeTimeSelection(timeline.timeSelection, timeline.timeSignature)).toEqual({
+        startBeat: 4,
+        endBeat: 8,
+      })
+
+      const looped = setLoopFromTimeSelection(timeline)
+
+      expect(looped.loopEnabled).toBe(true)
+      expect(timePositionToBeats(looped.loopStart, looped.timeSignature)).toBe(4)
+      expect(timePositionToBeats(looped.loopEnd, looped.timeSignature)).toBe(8)
+    })
+
+    it('duplicates clips intersecting the selected time range after the selection', () => {
+      const timeline = createTimelineState()
+      const track = createTrack('track-1', 'Track 1')
+      track.clips = [
+        createMidiClip(
+          'clip-1',
+          'Verse',
+          createTimePosition(2, 1, 0),
+          createTimePosition(1, 3, 0),
+          '#dbb8ff',
+          [{ id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 0.8 }]
+        ),
+      ]
+      timeline.tracks = [track]
+      timeline.timeSelection = {
+        start: beatsToTimePosition(4, timeline.timeSignature),
+        end: beatsToTimePosition(8, timeline.timeSignature),
+      }
+
+      const result = duplicateTimeSelectionInTimeline(timeline)
+
+      expect(result.tracks[0].clips).toHaveLength(2)
+      expect(timePositionToBeats(result.tracks[0].clips[1].startTime, result.timeSignature)).toBe(9)
+      expect(durationTimePositionToBeats(result.tracks[0].clips[1].duration, result.timeSignature)).toBe(3)
+      expect(result.tracks[0].clips[1].notes?.[0]).toMatchObject({
+        pitch: 60,
+        startBeat: 1,
+        durationBeats: 1,
+      })
+    })
+
+    it('deletes selected time and shifts later clips and markers earlier', () => {
+      const timeline = createTimelineState()
+      timeline.tracks = [
+        {
+          ...createTrack('track-1', 'Track 1'),
+          clips: [
+            createClip('before', 'Before', createTimePosition(1, 0, 0), createTimePosition(2, 2, 0)),
+            createClip('after', 'After', createTimePosition(3, 0, 0), createTimePosition(1, 0, 0)),
+          ],
+        },
+      ]
+      timeline.markers = [
+        {
+          id: 'marker-1',
+          name: 'Chorus',
+          time: beatsToTimePosition(9, timeline.timeSignature),
+          beat: 9,
+        },
+      ]
+      timeline.timeSelection = {
+        start: beatsToTimePosition(4, timeline.timeSignature),
+        end: beatsToTimePosition(8, timeline.timeSignature),
+      }
+
+      const result = deleteTimeSelectionInTimeline(timeline)
+
+      expect(result.timeSelection).toBeNull()
+      expect(timePositionToBeats(result.tracks[0].clips[0].startTime, result.timeSignature)).toBe(0)
+      expect(durationTimePositionToBeats(result.tracks[0].clips[0].duration, result.timeSignature)).toBe(4)
+      expect(timePositionToBeats(result.tracks[0].clips[1].startTime, result.timeSignature)).toBe(4)
+      expect(markerPositionToBeats(result.markers![0], result.timeSignature)).toBe(5)
     })
   })
 

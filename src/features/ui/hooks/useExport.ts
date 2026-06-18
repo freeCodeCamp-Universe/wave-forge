@@ -21,7 +21,8 @@ interface UseExportReturn {
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
     filename?: string,
-    mixerState?: MixerState
+    mixerState?: MixerState,
+    renderRange?: { startTime: number; duration: number }
   ) => Promise<boolean>
   exportStems: (
     timeline: TimelineState,
@@ -58,11 +59,12 @@ export const useExport = (): UseExportReturn => {
       timeline: TimelineState,
       audioBlobs: Map<string, Blob>,
       filename = 'export.wav',
-      mixerState?: MixerState
+      mixerState?: MixerState,
+      renderRange?: { startTime: number; duration: number }
     ): Promise<boolean> => {
       if (status === 'exporting') return false
 
-      const duration = computeDuration(timeline)
+      const duration = renderRange?.duration ?? computeDuration(timeline)
       if (duration <= 0) {
         setError('Nothing to export. Add clips to the timeline first.')
         setStatus('error')
@@ -85,7 +87,7 @@ export const useExport = (): UseExportReturn => {
           audioBlobs,
           {
             sampleRate: 44100,
-            startTime: 0,
+            startTime: renderRange?.startTime ?? 0,
             duration,
             mixerState,
           },

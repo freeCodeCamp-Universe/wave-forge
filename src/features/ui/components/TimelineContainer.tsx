@@ -17,6 +17,7 @@ export interface TimelineContainerProps {
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
   onMarkerContextMenu?: (event: React.MouseEvent, markerId: string) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
+  onTimeSelectionChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -60,6 +61,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   onClipContextMenu,
   onMarkerContextMenu,
   onClipChange,
+  onTimeSelectionChange,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
@@ -115,6 +117,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onClipContextMenu={onClipContextMenu}
         onMarkerContextMenu={onMarkerContextMenu}
         onClipChange={onClipChange}
+        onTimeSelectionChange={onTimeSelectionChange}
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}

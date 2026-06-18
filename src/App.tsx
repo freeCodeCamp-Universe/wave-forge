@@ -18,11 +18,15 @@ import {
 import {
   beatsToTimePosition,
   addMarkerToTimeline,
+  deleteTimeSelectionInTimeline,
+  duplicateTimeSelectionInTimeline,
   durationTimePositionToBeats,
   markerPositionToBeats,
+  normalizeTimeSelection,
   removeMarkerFromTimeline,
   resolveMidiClipOverlap,
   secondsToTimePosition,
+  setLoopFromTimeSelection,
   setTimeSignature,
   toggleTrackArmInTimeline,
   timePositionToBeats,
@@ -389,6 +393,7 @@ const cloneUndoableSnapshot = (snapshot: UndoableProjectSnapshot): UndoableProje
 const normalizeTimelineForHistory = (timeline: TimelineState): TimelineState => ({
   ...timeline,
   currentTime: initialTimeline.currentTime,
+  timeSelection: null,
   tracks: timeline.tracks.map((track) => ({
     ...track,
     clips: track.clips.filter((clip) => !clip.isRecordingPreview),
@@ -655,6 +660,8 @@ function App() {
     future: UndoableProjectSnapshot[]
   }>({ past: [], future: [] })
   const [, setHistoryVersion] = useState(0)
+  const undoGroupInProgressRef = useRef(false)
+  const undoGroupSnapshotPushedRef = useRef(false)
   const automationEditInProgressRef = useRef(false)
 
   const createUndoSnapshot = useCallback(
@@ -683,6 +690,8 @@ function App() {
   }, [])
 
   const recordUndoSnapshot = useCallback(() => {
+    if (undoGroupInProgressRef.current) return
+
     const currentSnapshot = createUndoSnapshot()
     const history = historyRef.current
     const previousSnapshot = history.past[history.past.length - 1]
@@ -694,6 +703,40 @@ function App() {
     history.past = [...history.past, currentSnapshot].slice(-HISTORY_LIMIT)
     history.future = []
     refreshHistoryState()
+  }, [createUndoSnapshot, refreshHistoryState])
+
+  const beginUndoGroup = useCallback(() => {
+    if (undoGroupInProgressRef.current) return
+
+    const currentSnapshot = createUndoSnapshot()
+    const history = historyRef.current
+    const previousSnapshot = history.past[history.past.length - 1]
+
+    undoGroupSnapshotPushedRef.current = false
+    if (!previousSnapshot || !areSnapshotsEqual(previousSnapshot, currentSnapshot)) {
+      history.past = [...history.past, currentSnapshot].slice(-HISTORY_LIMIT)
+      history.future = []
+      refreshHistoryState()
+      undoGroupSnapshotPushedRef.current = true
+    }
+
+    undoGroupInProgressRef.current = true
+  }, [createUndoSnapshot, refreshHistoryState])
+
+  const endUndoGroup = useCallback(() => {
+    if (undoGroupSnapshotPushedRef.current) {
+      const currentSnapshot = createUndoSnapshot()
+      const history = historyRef.current
+      const groupSnapshot = history.past[history.past.length - 1]
+
+      if (groupSnapshot && areSnapshotsEqual(groupSnapshot, currentSnapshot)) {
+        history.past = history.past.slice(0, -1)
+        refreshHistoryState()
+      }
+    }
+
+    undoGroupSnapshotPushedRef.current = false
+    undoGroupInProgressRef.current = false
   }, [createUndoSnapshot, refreshHistoryState])
 
   const applyUndoSnapshot = useCallback((snapshot: UndoableProjectSnapshot) => {
@@ -895,6 +938,11 @@ function App() {
     selectedClipBounds !== null &&
     currentPlayheadBeat > selectedClipBounds.startBeat &&
     currentPlayheadBeat < selectedClipBounds.endBeat
+  const activeTimeSelection = useMemo(
+    () => normalizeTimeSelection(timeline.timeSelection, timeline.timeSignature),
+    [timeline.timeSelection, timeline.timeSignature]
+  )
+  const hasTimeSelection = activeTimeSelection !== null
   const pendingDeleteTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === pendingDeleteTrackId) ?? null,
     [pendingDeleteTrackId, timeline.tracks]
@@ -1771,6 +1819,26 @@ function App() {
     await exportWAV(timeline, blobMap, getProjectWavFilename(projectName), mixerState)
   }, [exportWAV, loadAudioAssetBlob, mixerState, projectName, timeline])
 
+  const handleBounceTimeSelection = useCallback(async () => {
+    if (!activeTimeSelection) return
+
+    setPlaybackMessage(null)
+    const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
+    const beatsPerSecond = timeline.bpm / 60
+    const startTime = activeTimeSelection.startBeat / beatsPerSecond
+    const duration = (activeTimeSelection.endBeat - activeTimeSelection.startBeat) / beatsPerSecond
+    const filename = getProjectWavFilename(`${projectName}-selection`)
+
+    await exportWAV(timeline, blobMap, filename, mixerState, { startTime, duration })
+  }, [
+    activeTimeSelection,
+    exportWAV,
+    loadAudioAssetBlob,
+    mixerState,
+    projectName,
+    timeline,
+  ])
+
   const collectTimelineAudioBlobs = useCallback(
     async (sourceTimeline: TimelineState, requirePlayableAudio = false) =>
       collectAudioBlobsForTimeline(sourceTimeline, {
@@ -2173,6 +2241,38 @@ function App() {
     },
     [markProjectDirty, recordUndoSnapshot]
   )
+
+  const handleTimeSelectionChange = useCallback((nextTimeline: TimelineState) => {
+    setTimeline(nextTimeline)
+  }, [])
+
+  const handleLoopFromTimeSelection = useCallback(() => {
+    if (!activeTimeSelection) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => setLoopFromTimeSelection(current))
+    setPlaybackMessage(null)
+  }, [activeTimeSelection, markProjectDirty, recordUndoSnapshot])
+
+  const handleDuplicateTimeSelection = useCallback(() => {
+    if (!activeTimeSelection) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => duplicateTimeSelectionInTimeline(current))
+    setPlaybackMessage(null)
+  }, [activeTimeSelection, markProjectDirty, recordUndoSnapshot])
+
+  const handleDeleteTimeSelection = useCallback(() => {
+    if (!activeTimeSelection) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => deleteTimeSelectionInTimeline(current))
+    selectClip(null)
+    setPlaybackMessage(null)
+  }, [activeTimeSelection, markProjectDirty, recordUndoSnapshot, selectClip])
 
   const handleAutomationEditStart = useCallback(() => {
     if (automationEditInProgressRef.current) return
@@ -3912,6 +4012,8 @@ function App() {
           clip={selectedClip}
           track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
           onClipChange={handleClipMetadataChange}
+          onContinuousChangeStart={beginUndoGroup}
+          onContinuousChangeEnd={endUndoGroup}
           onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
         />
       ) : selectedTrackId ? (
@@ -3959,6 +4061,8 @@ function App() {
               onEqLowChange={(value) => handleEqLowChange(track.id, value)}
               onEqMidChange={(value) => handleEqMidChange(track.id, value)}
               onEqHighChange={(value) => handleEqHighChange(track.id, value)}
+              onContinuousChangeStart={beginUndoGroup}
+              onContinuousChangeEnd={endUndoGroup}
               onAddDevice={(insertId, effectType) =>
                 handleAddInsertEffect(track.id, insertId, effectType)
               }
@@ -4000,6 +4104,7 @@ function App() {
       onClipContextMenu={handleClipContextMenu}
       onMarkerContextMenu={handleMarkerContextMenu}
       onClipChange={handleTimelineClipChange}
+      onTimeSelectionChange={handleTimeSelectionChange}
       onCreateMidiClip={handleCreateMidiClip}
       onSeek={handleSeek}
       onLoopRegionChange={handleLoopRegionChange}
@@ -4048,11 +4153,18 @@ function App() {
         onCopy={handleCopyClips}
         onPaste={handlePasteClips}
         onSplitClip={handleSplitSelectedClip}
+        onLoopFromSelection={handleLoopFromTimeSelection}
+        onDuplicateSelection={handleDuplicateTimeSelection}
+        onDeleteTime={handleDeleteTimeSelection}
+        onBounceSelection={() => {
+          void handleBounceTimeSelection()
+        }}
         onSelectAll={handleSelectAllClips}
         canCut={activeSelectedClipIds.length > 0}
         canCopy={activeSelectedClipIds.length > 0}
         canPaste={clipboardClips.length > 0}
         canSplitClip={canSplitSelectedClip}
+        canUseTimeSelection={hasTimeSelection}
         canSelectAll={timeline.tracks.some((track) => track.clips.length > 0)}
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
@@ -4898,6 +5010,8 @@ function App() {
                   onEqLowChange={handleEqLowChange}
                   onEqMidChange={handleEqMidChange}
                   onEqHighChange={handleEqHighChange}
+                  onContinuousChangeStart={beginUndoGroup}
+                  onContinuousChangeEnd={endUndoGroup}
                   onToggleInsertEnabled={handleToggleInsertEnabled}
                   onAddInsertEffect={handleAddInsertEffect}
                   onRemoveInsertEffect={handleRemoveInsertEffect}

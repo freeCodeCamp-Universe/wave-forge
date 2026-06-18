@@ -27,6 +27,8 @@ export interface MixerWorkspaceProps {
   onEqLowChange: (trackId: string, value: number) => void
   onEqMidChange: (trackId: string, value: number) => void
   onEqHighChange: (trackId: string, value: number) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
   onToggleInsertEnabled: (trackId: string, insertId: string) => void
   onAddInsertEffect: (trackId: string, insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect: (trackId: string, insertId: string) => void
@@ -74,6 +76,8 @@ const MixerWorkspace = memo(
     onEqLowChange,
     onEqMidChange,
     onEqHighChange,
+    onContinuousChangeStart,
+    onContinuousChangeEnd,
     onToggleInsertEnabled,
     onAddInsertEffect,
     onRemoveInsertEffect,
@@ -161,6 +165,8 @@ const MixerWorkspace = memo(
           onEqLowChange={onEqLowChange}
           onEqMidChange={onEqMidChange}
           onEqHighChange={onEqHighChange}
+          onContinuousChangeStart={onContinuousChangeStart}
+          onContinuousChangeEnd={onContinuousChangeEnd}
           onToggleInsertEnabled={onToggleInsertEnabled}
           onAddInsertEffect={onAddInsertEffect}
           onRemoveInsertEffect={onRemoveInsertEffect}
@@ -179,6 +185,8 @@ const MixerWorkspace = memo(
             muted={auxBus.muted}
             inserts={auxBus.inserts}
             onVolumeChange={(volume) => onAuxVolumeChange(auxBus.id, volume)}
+            onContinuousChangeStart={onContinuousChangeStart}
+            onContinuousChangeEnd={onContinuousChangeEnd}
             onToggleMute={() => onToggleAuxMute(auxBus.id)}
             onToggleInsertEnabled={(insertId) => onToggleAuxInsertEnabled(auxBus.id, insertId)}
             onAddInsertEffect={(insertId, effectType) =>
@@ -200,6 +208,8 @@ const MixerWorkspace = memo(
           inserts={mixerState.masterChannel.inserts}
           variant="master"
           onVolumeChange={onMasterVolumeChange}
+          onContinuousChangeStart={onContinuousChangeStart}
+          onContinuousChangeEnd={onContinuousChangeEnd}
           onToggleInsertEnabled={onToggleMasterInsertEnabled}
           onAddInsertEffect={onAddMasterInsertEffect}
           onRemoveInsertEffect={onRemoveMasterInsertEffect}

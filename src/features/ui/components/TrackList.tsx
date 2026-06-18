@@ -62,6 +62,8 @@ export interface TrackListProps {
   onEqLowChange?: (trackId: string, value: number) => void
   onEqMidChange?: (trackId: string, value: number) => void
   onEqHighChange?: (trackId: string, value: number) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
   onToggleInsertEnabled?: (trackId: string, insertId: string) => void
   onAddInsertEffect?: (trackId: string, insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (trackId: string, insertId: string) => void
@@ -149,6 +151,8 @@ export const TrackList = memo(
     onEqLowChange,
     onEqMidChange,
     onEqHighChange,
+    onContinuousChangeStart,
+    onContinuousChangeEnd,
     onToggleInsertEnabled,
     onAddInsertEffect,
     onRemoveInsertEffect,
@@ -497,6 +501,10 @@ export const TrackList = memo(
                       value={track.eqLow}
                       title={`EQ Low: ${track.eqLow}dB`}
                       aria-label={`${track.name} low EQ`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
                       onChange={handleEqLowChange(track.id)}
                       className="track-eq-slider track-eq-slider--low"
                     />
@@ -511,6 +519,10 @@ export const TrackList = memo(
                       value={track.eqMid}
                       title={`EQ Mid: ${track.eqMid}dB`}
                       aria-label={`${track.name} mid EQ`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
                       onChange={handleEqMidChange(track.id)}
                       className="track-eq-slider track-eq-slider--mid"
                     />
@@ -525,6 +537,10 @@ export const TrackList = memo(
                       value={track.eqHigh}
                       title={`EQ High: ${track.eqHigh}dB`}
                       aria-label={`${track.name} high EQ`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
                       onChange={handleEqHighChange(track.id)}
                       className="track-eq-slider track-eq-slider--high"
                     />
@@ -544,6 +560,10 @@ export const TrackList = memo(
                   value={track.pan}
                   title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
                   aria-label={`${track.name} pan`}
+                  onPointerDown={() => onContinuousChangeStart?.()}
+                  onPointerUp={() => onContinuousChangeEnd?.()}
+                  onPointerCancel={() => onContinuousChangeEnd?.()}
+                  onBlur={() => onContinuousChangeEnd?.()}
                   onChange={handlePanChange(track.id)}
                   className="track-pan-slider"
                   style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
@@ -568,6 +588,10 @@ export const TrackList = memo(
                   value={track.volume}
                   title={`Volume: ${Math.round(track.volume * 100)}%`}
                   aria-label={`${track.name} volume`}
+                  onPointerDown={() => onContinuousChangeStart?.()}
+                  onPointerUp={() => onContinuousChangeEnd?.()}
+                  onPointerCancel={() => onContinuousChangeEnd?.()}
+                  onBlur={() => onContinuousChangeEnd?.()}
                   onChange={handleVolumeChange(track.id)}
                   className="track-volume-slider"
                   style={

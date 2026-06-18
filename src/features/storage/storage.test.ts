@@ -116,6 +116,26 @@ describe('StorageService', () => {
       expect(project.operationLog.operations).toEqual([])
     })
 
+    it('does not persist transient timeline time selections', () => {
+      const timeline = {
+        ...createMockTimeline(['track-1']),
+        timeSelection: {
+          start: { bars: 2, beats: 0, sixteenths: 0 },
+          end: { bars: 3, beats: 0, sixteenths: 0 },
+        },
+      }
+
+      const project = normalizeProject({
+        id: 'selection-id',
+        name: 'Selection Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.timeSelection).toBeNull()
+    })
+
     it('preserves operation log metadata when normalizing newer projects', () => {
       const timeline = createMockTimeline(['track-1'])
       const project = normalizeProject({

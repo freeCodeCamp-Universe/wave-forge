@@ -14,6 +14,8 @@ interface MasterStripProps {
   variant?: 'aux' | 'master'
   inserts?: MixerInsertSlot[]
   onVolumeChange: (volume: number) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
   onToggleMute?: () => void
   onToggleInsertEnabled?: (insertId: string) => void
   onAddInsertEffect?: (insertId: string, effectType: EffectType) => void
@@ -40,6 +42,8 @@ export function MasterStrip({
   variant = 'aux',
   inserts = [],
   onVolumeChange,
+  onContinuousChangeStart,
+  onContinuousChangeEnd,
   onToggleMute,
   onToggleInsertEnabled,
   onAddInsertEffect,
@@ -217,6 +221,10 @@ export function MasterStrip({
             value={volume}
             title={`${name} volume: ${formatVolumeDb(volumeDb)}`}
             aria-label={`${name} volume`}
+            onPointerDown={() => onContinuousChangeStart?.()}
+            onPointerUp={() => onContinuousChangeEnd?.()}
+            onPointerCancel={() => onContinuousChangeEnd?.()}
+            onBlur={() => onContinuousChangeEnd?.()}
             onChange={handleChange}
             className="master-volume-slider"
             style={{ '--volume-percent': `${volume * 50}%` } as React.CSSProperties}

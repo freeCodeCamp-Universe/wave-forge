@@ -1,4 +1,12 @@
-import type { TimePosition, Clip, Track, TimelineMarker, TimelineState, MidiNote } from './types'
+import type {
+  TimePosition,
+  Clip,
+  Track,
+  TimelineMarker,
+  TimelineState,
+  MidiNote,
+  TimeSelection,
+} from './types'
 import { createTimePosition } from './types'
 
 export type TimeSignature = [number, number]
@@ -170,6 +178,237 @@ export const getClipBeatRange = (
   return {
     startBeat,
     endBeat: startBeat + Math.max(0, durationBeats),
+  }
+}
+
+export const normalizeTimeSelection = (
+  selection: TimeSelection | null | undefined,
+  timeSignature: TimeSignature
+): { startBeat: number; endBeat: number } | null => {
+  if (!selection) return null
+
+  const startBeat = timePositionToBeats(selection.start, timeSignature)
+  const endBeat = timePositionToBeats(selection.end, timeSignature)
+  if (!Number.isFinite(startBeat) || !Number.isFinite(endBeat)) return null
+
+  const normalizedStart = Math.max(0, Math.min(startBeat, endBeat))
+  const normalizedEnd = Math.max(0, Math.max(startBeat, endBeat))
+  if (normalizedEnd <= normalizedStart) return null
+
+  return { startBeat: normalizedStart, endBeat: normalizedEnd }
+}
+
+export const setTimeSelectionInTimeline = (
+  timeline: TimelineState,
+  startBeat: number,
+  endBeat: number
+): TimelineState => {
+  const normalizedStart = Math.max(0, Math.min(startBeat, endBeat))
+  const normalizedEnd = Math.max(0, Math.max(startBeat, endBeat))
+
+  if (normalizedEnd <= normalizedStart) {
+    return { ...timeline, timeSelection: null }
+  }
+
+  return {
+    ...timeline,
+    timeSelection: {
+      start: beatsToTimePosition(normalizedStart, timeline.timeSignature),
+      end: beatsToTimePosition(normalizedEnd, timeline.timeSignature),
+    },
+  }
+}
+
+const createDuplicateId = (prefix: string): string =>
+  typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${prefix}-${Math.random().toString(36).slice(2)}`
+
+const cloneMidiNotesForDuplicate = (notes: MidiNote[] | undefined): MidiNote[] | undefined =>
+  notes?.map((note) => ({ ...note, id: createDuplicateId(note.id) }))
+
+const trimMidiNotesToDuplicateRange = (
+  notes: MidiNote[] | undefined,
+  clipStartBeat: number,
+  selectionStartBeat: number,
+  selectionEndBeat: number,
+  selectedClipStartBeat: number
+): MidiNote[] | undefined => {
+  if (!notes) return undefined
+
+  return notes.flatMap((note) => {
+    const absoluteStartBeat = clipStartBeat + note.startBeat
+    const absoluteEndBeat = absoluteStartBeat + note.durationBeats
+    const trimmedStartBeat = Math.max(absoluteStartBeat, selectionStartBeat)
+    const trimmedEndBeat = Math.min(absoluteEndBeat, selectionEndBeat)
+    if (trimmedEndBeat <= trimmedStartBeat) return []
+
+    return [
+      {
+        ...note,
+        id: createDuplicateId(note.id),
+        startBeat: trimmedStartBeat - selectedClipStartBeat,
+        durationBeats: trimmedEndBeat - trimmedStartBeat,
+      },
+    ]
+  })
+}
+
+const duplicateClipForTimeSelection = (
+  clip: Clip,
+  range: { startBeat: number; endBeat: number },
+  timeSignature: TimeSignature
+): Clip | null => {
+  const clipRange = getClipBeatRange(clip, timeSignature)
+  if (!clipsOverlap(clipRange, range)) return null
+
+  const selectedClipStartBeat = Math.max(clipRange.startBeat, range.startBeat)
+  const selectedClipEndBeat = Math.min(clipRange.endBeat, range.endBeat)
+  if (selectedClipEndBeat <= selectedClipStartBeat) return null
+
+  const selectionDurationBeats = range.endBeat - range.startBeat
+  const duplicateStartBeat = range.endBeat + selectedClipStartBeat - range.startBeat
+  const duplicateDurationBeats = selectedClipEndBeat - selectedClipStartBeat
+
+  return {
+    ...clip,
+    id: createDuplicateId(clip.id),
+    startTime: beatsToTimePosition(duplicateStartBeat, timeSignature),
+    duration: beatsToTimePosition(
+      Math.min(duplicateDurationBeats, selectionDurationBeats),
+      timeSignature
+    ),
+    notes:
+      clip.type === 'midi'
+        ? trimMidiNotesToDuplicateRange(
+            clip.notes,
+            clipRange.startBeat,
+            range.startBeat,
+            range.endBeat,
+            selectedClipStartBeat
+          )
+        : cloneMidiNotesForDuplicate(clip.notes),
+  }
+}
+
+export const duplicateTimeSelectionInTimeline = (
+  timeline: TimelineState,
+  selection: TimeSelection | null | undefined = timeline.timeSelection
+): TimelineState => {
+  const range = normalizeTimeSelection(selection, timeline.timeSignature)
+  if (!range) return timeline
+
+  return {
+    ...timeline,
+    tracks: timeline.tracks.map((track) => {
+      const duplicatedClips = track.clips
+        .map((clip) => duplicateClipForTimeSelection(clip, range, timeline.timeSignature))
+        .filter((clip): clip is Clip => Boolean(clip))
+
+      if (duplicatedClips.length === 0) return track
+
+      return duplicatedClips.some((clip) => clip.type === 'midi')
+        ? resolveMidiClipOverlap(track, duplicatedClips, timeline.timeSignature)
+        : { ...track, clips: [...track.clips, ...duplicatedClips] }
+    }),
+  }
+}
+
+const trimClipForDeletedTime = (
+  clip: Clip,
+  range: { startBeat: number; endBeat: number },
+  timeSignature: TimeSignature
+): Clip[] => {
+  const clipRange = getClipBeatRange(clip, timeSignature)
+  const deleteDurationBeats = range.endBeat - range.startBeat
+
+  if (clipRange.endBeat <= range.startBeat) return [clip]
+
+  if (clipRange.startBeat >= range.endBeat) {
+    return [
+      {
+        ...clip,
+        startTime: beatsToTimePosition(clipRange.startBeat - deleteDurationBeats, timeSignature),
+      },
+    ]
+  }
+
+  if (!clipsOverlap(clipRange, range)) return [clip]
+
+  const nextClips: Clip[] = []
+  const leftEndBeat = Math.max(clipRange.startBeat, Math.min(range.startBeat, clipRange.endBeat))
+  const rightStartBeat = Math.max(clipRange.startBeat, Math.min(range.endBeat, clipRange.endBeat))
+
+  if (leftEndBeat > clipRange.startBeat) {
+    nextClips.push({
+      ...clip,
+      duration: beatsToTimePosition(leftEndBeat - clipRange.startBeat, timeSignature),
+      notes:
+        clip.type === 'midi'
+          ? trimMidiNotesToSegment(clip.notes, 0, leftEndBeat - clipRange.startBeat)
+          : clip.notes,
+    })
+  }
+
+  if (clipRange.endBeat > rightStartBeat) {
+    const rightOffsetBeats = rightStartBeat - clipRange.startBeat
+    nextClips.push({
+      ...clip,
+      id: nextClips.length > 0 ? createDuplicateId(`${clip.id}-right`) : clip.id,
+      startTime: beatsToTimePosition(range.startBeat, timeSignature),
+      duration: beatsToTimePosition(clipRange.endBeat - rightStartBeat, timeSignature),
+      notes:
+        clip.type === 'midi'
+          ? trimMidiNotesToSegment(clip.notes, rightOffsetBeats, clipRange.endBeat - clipRange.startBeat)
+          : clip.notes,
+    })
+  }
+
+  return nextClips
+}
+
+export const deleteTimeSelectionInTimeline = (
+  timeline: TimelineState,
+  selection: TimeSelection | null | undefined = timeline.timeSelection
+): TimelineState => {
+  const range = normalizeTimeSelection(selection, timeline.timeSignature)
+  if (!range) return timeline
+
+  return {
+    ...timeline,
+    timeSelection: null,
+    tracks: timeline.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.flatMap((clip) =>
+        trimClipForDeletedTime(clip, range, timeline.timeSignature)
+      ),
+    })),
+    markers: (timeline.markers ?? []).map((marker) => {
+      const markerBeat = markerPositionToBeats(marker, timeline.timeSignature)
+      if (markerBeat < range.endBeat) return marker
+
+      const nextBeat = markerBeat - (range.endBeat - range.startBeat)
+      return {
+        ...marker,
+        time: beatsToTimePosition(nextBeat, timeline.timeSignature),
+        beat: marker.beat === undefined ? undefined : nextBeat,
+      }
+    }),
+  }
+}
+
+export const setLoopFromTimeSelection = (
+  timeline: TimelineState,
+  selection: TimeSelection | null | undefined = timeline.timeSelection
+): TimelineState => {
+  const range = normalizeTimeSelection(selection, timeline.timeSignature)
+  if (!range) return timeline
+
+  return {
+    ...timeline,
+    loopEnabled: true,
+    loopStart: beatsToTimePosition(range.startBeat, timeline.timeSignature),
+    loopEnd: beatsToTimePosition(range.endBeat, timeline.timeSignature),
   }
 }
 
