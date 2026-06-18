@@ -1,8 +1,12 @@
 import { useEffect, useRef, useState, useCallback, type DragEvent, type RefObject } from 'react'
-import { ZoomIn, ZoomOut } from 'lucide-react'
+import { MapPin, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   TimelineCanvas,
   TRACK_HEIGHT,
+  TRACK_HEADER_WIDTH,
+  MARKER_LANE_HEIGHT,
+  MARKER_TAB_HEIGHT,
+  MARKER_TAB_MAX_WIDTH,
   getAutomationLaneHeight,
   getAutomationLaneLabel,
   getAutomationLaneTargetKey,
@@ -17,12 +21,17 @@ import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../types'
 import {
   getMeasureBeatLength,
+  beatsToTimePosition,
+  timePositionToBeats,
+  addMarkerToTimeline,
+  updateMarkerInTimeline,
   moveClipInTrack,
   moveClipToTrack,
   resolveMidiClipOverlap,
   reorderTrackInTimeline,
   resizeClipInTrack,
 } from '../operations'
+import { SONG_SECTION_MARKER_NAMES, getSongSectionMarkerColor } from '../markers'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import { TrackControlButtons } from '../../ui/components/TrackList'
 
@@ -33,6 +42,13 @@ export interface TimelineViewCommand {
   action: TimelineViewCommandAction
 }
 
+export type TimelineMarkerCommandAction = 'add-marker' | 'rename-marker'
+
+export interface TimelineMarkerCommand {
+  id: number
+  action: TimelineMarkerCommandAction
+}
+
 interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
@@ -41,6 +57,7 @@ interface TimelineProps {
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
+  onMarkerContextMenu?: (event: React.MouseEvent, markerId: string) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
@@ -58,6 +75,7 @@ interface TimelineProps {
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
   viewCommand?: TimelineViewCommand | null
+  markerCommand?: TimelineMarkerCommand | null
   isPlayheadFollowActive?: boolean
   playheadFollowResetKey?: number
   automationVisible?: boolean
@@ -81,6 +99,7 @@ export const Timeline = ({
   onSelectedClipChange,
   onSelectedClipIdsChange,
   onClipContextMenu,
+  onMarkerContextMenu,
   onClipChange,
   onTimelineChange,
   onCreateMidiClip,
@@ -98,6 +117,7 @@ export const Timeline = ({
   recordingState = 'idle',
   mediaRecorder = null,
   viewCommand = null,
+  markerCommand = null,
   isPlayheadFollowActive = false,
   playheadFollowResetKey = 0,
   automationVisible = false,
@@ -118,13 +138,17 @@ export const Timeline = ({
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null)
   const [draftTrackName, setDraftTrackName] = useState('')
+  const [renamingMarkerId, setRenamingMarkerId] = useState<string | null>(null)
+  const [draftMarkerName, setDraftMarkerName] = useState('')
   const [trackDragState, setTrackDragState] = useState<{
     sourceTrackId: string
     dropIndex: number
   } | null>(null)
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
+  const handledMarkerCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
+  const renamingMarker = (timeline.markers ?? []).find((marker) => marker.id === renamingMarkerId)
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -379,6 +403,130 @@ export const Timeline = ({
     [onSeek]
   )
 
+  const handleAddMarker = useCallback(
+    (beat?: number) => {
+      if (!onTimelineChange) return
+
+      const markerBeat =
+        beat ??
+        (playheadBeat !== undefined
+          ? playheadBeat
+          : timePositionToBeats(timeline.currentTime, timeline.timeSignature))
+      const markers = timeline.markers ?? []
+      const marker = {
+        id: crypto.randomUUID(),
+        name: `Marker ${markers.length + 1}`,
+        time: beatsToTimePosition(Math.max(0, markerBeat), timeline.timeSignature),
+        color: '#f1be32',
+      }
+
+      onTimelineChange(addMarkerToTimeline(timeline, marker))
+    },
+    [onTimelineChange, playheadBeat, timeline]
+  )
+
+  const handleMarkerMove = useCallback(
+    (markerId: string, beat: number, snapped: boolean) => {
+      if (!onTimelineChange) return
+
+      const safeBeat = Number.isFinite(beat) ? Math.max(0, beat) : 0
+      onTimelineChange(
+        updateMarkerInTimeline(timeline, markerId, (marker) => ({
+          ...marker,
+          time: beatsToTimePosition(safeBeat, timeline.timeSignature),
+          beat: snapped ? undefined : safeBeat,
+        }))
+      )
+    },
+    [onTimelineChange, timeline]
+  )
+
+  const beginMarkerRename = useCallback(
+    (markerId: string) => {
+      const marker = (timeline.markers ?? []).find((item) => item.id === markerId)
+      if (!marker) return
+
+      setRenamingMarkerId(markerId)
+      setDraftMarkerName(marker.name)
+    },
+    [timeline.markers]
+  )
+
+  const handleRenameMarkerAtPlayhead = useCallback(() => {
+    if (!onTimelineChange) return
+
+    const markerBeat =
+      playheadBeat !== undefined
+        ? playheadBeat
+        : timePositionToBeats(timeline.currentTime, timeline.timeSignature)
+    const safeBeat = Math.max(0, markerBeat)
+    const existingMarker = (timeline.markers ?? []).find(
+      (marker) =>
+        Math.abs(timePositionToBeats(marker.time, timeline.timeSignature) - safeBeat) < 0.001
+    )
+
+    if (existingMarker) {
+      beginMarkerRename(existingMarker.id)
+      return
+    }
+
+    const markers = timeline.markers ?? []
+    const marker = {
+      id: crypto.randomUUID(),
+      name: `Marker ${markers.length + 1}`,
+      time: beatsToTimePosition(safeBeat, timeline.timeSignature),
+      color: '#f1be32',
+    }
+
+    onTimelineChange(addMarkerToTimeline(timeline, marker))
+    setRenamingMarkerId(marker.id)
+    setDraftMarkerName(marker.name)
+  }, [beginMarkerRename, onTimelineChange, playheadBeat, timeline])
+
+  const commitMarkerRename = useCallback(() => {
+    if (!renamingMarkerId || !renamingMarker) return
+
+    const nextName = draftMarkerName.trim() || renamingMarker.name || 'Marker'
+    setRenamingMarkerId(null)
+    setDraftMarkerName('')
+
+    if (nextName === renamingMarker.name) return
+
+    onTimelineChange?.(
+      updateMarkerInTimeline(timeline, renamingMarkerId, (marker) => ({
+        ...marker,
+        name: nextName,
+        color: getSongSectionMarkerColor(nextName) ?? marker.color,
+      }))
+    )
+  }, [draftMarkerName, onTimelineChange, renamingMarker, renamingMarkerId, timeline])
+
+  const cancelMarkerRename = useCallback(() => {
+    setRenamingMarkerId(null)
+    setDraftMarkerName('')
+  }, [])
+
+  useEffect(() => {
+    if (!markerCommand) return
+    if (handledMarkerCommandIdRef.current === markerCommand.id) return
+    handledMarkerCommandIdRef.current = markerCommand.id
+
+    if (markerCommand.action === 'add-marker') {
+      handleAddMarker()
+      return
+    }
+
+    handleRenameMarkerAtPlayhead()
+  }, [handleAddMarker, handleRenameMarkerAtPlayhead, markerCommand])
+
+  const markerRenameLeft = renamingMarker
+    ? TRACK_HEADER_WIDTH +
+      timePositionToBeats(renamingMarker.time, timeline.timeSignature) *
+        viewport.pixelsPerBeat *
+        viewport.zoom -
+      viewport.scrollX
+    : 0
+
   const handleTrackSampleDrop = useCallback(
     (trackId: string, event: DragEvent<HTMLDivElement>) => {
       const track = timeline.tracks.find((item) => item.id === trackId)
@@ -429,6 +577,14 @@ export const Timeline = ({
           Snap: {snapEnabled ? 'On' : 'Off'}
         </span>
         <div className="timeline__toolbar-actions">
+          <button
+            type="button"
+            onClick={() => handleAddMarker()}
+            className="timeline__toolbar-command"
+          >
+            <MapPin size={12} strokeWidth={2.2} aria-hidden="true" />
+            Add Marker
+          </button>
           <button type="button" onClick={onCreateMidiClip} className="timeline__toolbar-command">
             New MIDI Clip
           </button>
@@ -443,6 +599,39 @@ export const Timeline = ({
         </div>
       </div>
       <div className="timeline__canvas-area" ref={canvasAreaRef}>
+        {renamingMarker ? (
+          <input
+            className="timeline-marker-rename"
+            aria-label={`Marker name for ${renamingMarker.name}`}
+            list="timeline-marker-section-names"
+            value={draftMarkerName}
+            autoFocus
+            style={{
+              left: markerRenameLeft,
+              top: Math.floor((MARKER_LANE_HEIGHT - MARKER_TAB_HEIGHT) / 2),
+              width: MARKER_TAB_MAX_WIDTH,
+              height: MARKER_TAB_HEIGHT,
+            }}
+            onChange={(event) => setDraftMarkerName(event.target.value)}
+            onBlur={commitMarkerRename}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                event.currentTarget.blur()
+              }
+
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                cancelMarkerRename()
+              }
+            }}
+          />
+        ) : null}
+        <datalist id="timeline-marker-section-names">
+          {SONG_SECTION_MARKER_NAMES.map((name) => (
+            <option key={name} value={name} />
+          ))}
+        </datalist>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {timeline.tracks.map((track, index) => {
             const trackTop = getTrackTop(
@@ -631,6 +820,10 @@ export const Timeline = ({
           onClipChange={onClipChange}
           onClipContextMenu={onClipContextMenu}
           onSeek={handleSeek}
+          onAddMarker={handleAddMarker}
+          onMarkerMove={handleMarkerMove}
+          onMarkerContextMenu={onMarkerContextMenu}
+          onMarkerRenameStart={beginMarkerRename}
           onLoopRegionChange={onLoopRegionChange}
           onVolumeChange={onVolumeChange}
           onSnapEnabled={snapEnabled}

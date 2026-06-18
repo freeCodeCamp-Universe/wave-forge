@@ -226,6 +226,334 @@ describe('Timeline track controls', () => {
     expect(onCreateMidiClip).toHaveBeenCalledTimes(1)
   })
 
+  it('adds a marker at the playhead from the toolbar command', () => {
+    const onTimelineChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        playheadBeat={6}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+
+    expect(onTimelineChange).toHaveBeenCalledTimes(1)
+    expect(onTimelineChange.mock.calls[0][0].markers).toEqual([
+      expect.objectContaining({
+        name: 'Marker 1',
+        time: { bars: 2, beats: 2, sixteenths: 0 },
+        color: '#f1be32',
+      }),
+    ])
+  })
+
+  it('adds a marker where the ruler is double-clicked', () => {
+    const onTimelineChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.doubleClick(canvas, { clientX: 280, clientY: 8 })
+
+    expect(onTimelineChange).toHaveBeenCalledTimes(1)
+    expect(onTimelineChange.mock.calls[0][0].markers[0].time).toEqual({
+      bars: 1,
+      beats: 2,
+      sixteenths: 0,
+    })
+  })
+
+  it('keeps marker navigation in the marker lane without a list panel', () => {
+    const onSeek = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onSeek={onSeek}
+      />
+    )
+
+    expect(screen.queryByLabelText('Marker list')).not.toBeInTheDocument()
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+    fireEvent.mouseUp(document.querySelector('canvas')!)
+
+    expect(onSeek).toHaveBeenCalledWith(4)
+  })
+
+  it('delegates marker context menu requests from marker lane hits', () => {
+    const onMarkerContextMenu = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onMarkerContextMenu={onMarkerContextMenu}
+      />
+    )
+
+    fireEvent.contextMenu(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+
+    expect(onMarkerContextMenu).toHaveBeenCalledWith(expect.any(Object), 'marker-1')
+  })
+
+  it('drags markers horizontally with snapping enabled without moving the playhead', () => {
+    const onTimelineChange = vi.fn()
+    const onSeek = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+        onSeek={onSeek}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 380, clientY: 8 })
+    fireEvent.mouseMove(canvas, { clientX: 435, clientY: 8 })
+
+    expect(onSeek).not.toHaveBeenCalled()
+
+    fireEvent.mouseUp(canvas)
+
+    expect(onTimelineChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        markers: [
+          expect.objectContaining({
+            id: 'marker-1',
+            time: { bars: 2, beats: 1, sixteenths: 0 },
+            beat: undefined,
+          }),
+        ],
+      })
+    )
+    expect(onSeek).not.toHaveBeenCalled()
+  })
+
+  it('drags markers freely when snapping is disabled', () => {
+    const onTimelineChange = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+        snapEnabled={false}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 380, clientY: 8 })
+    fireEvent.mouseMove(canvas, { clientX: 435, clientY: 8 })
+    fireEvent.mouseUp(canvas)
+
+    expect(onTimelineChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        markers: [
+          expect.objectContaining({
+            id: 'marker-1',
+            beat: 5.1,
+          }),
+        ],
+      })
+    )
+  })
+
+  it('renames a marker inline with Enter', () => {
+    const onTimelineChange = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Marker 1',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+    const input = screen.getByLabelText('Marker name for Marker 1')
+    expect(input).toHaveAttribute('list', 'timeline-marker-section-names')
+    expect(
+      Array.from(document.querySelectorAll<HTMLOptionElement>('#timeline-marker-section-names option')).map(
+        (option) => option.value
+      )
+    ).toEqual(['Intro', 'Verse', 'Chorus', 'Bridge', 'Outro'])
+    fireEvent.change(input, { target: { value: 'Verse' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    expect(onTimelineChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        markers: [expect.objectContaining({ id: 'marker-1', name: 'Verse', color: '#99c9ff' })],
+      })
+    )
+  })
+
+  it('cancels marker inline rename with Escape', () => {
+    const onTimelineChange = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Marker 1',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+    const input = screen.getByLabelText('Marker name for Marker 1')
+    fireEvent.change(input, { target: { value: 'Verse' } })
+    fireEvent.keyDown(input, { key: 'Escape' })
+
+    expect(screen.queryByLabelText('Marker name for Marker 1')).not.toBeInTheDocument()
+    expect(onTimelineChange).not.toHaveBeenCalled()
+  })
+
+  it('commits marker inline rename on blur and keeps existing name when empty', () => {
+    const onTimelineChange = vi.fn()
+    const timeline = {
+      ...createTimeline(),
+      markers: [
+        {
+          id: 'marker-1',
+          name: 'Marker 1',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ],
+    }
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+    const input = screen.getByLabelText('Marker name for Marker 1')
+    fireEvent.change(input, { target: { value: '   ' } })
+    fireEvent.blur(input)
+
+    expect(onTimelineChange).not.toHaveBeenCalled()
+
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 380,
+      clientY: 8,
+    })
+    const renamedInput = screen.getByLabelText('Marker name for Marker 1')
+    fireEvent.change(renamedInput, { target: { value: 'Bridge' } })
+    fireEvent.blur(renamedInput)
+
+    expect(onTimelineChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        markers: [expect.objectContaining({ id: 'marker-1', name: 'Bridge', color: '#dbb8ff' })],
+      })
+    )
+  })
+
   it('keeps the toolbar visible without a selected track or clip', () => {
     render(
       <Timeline
@@ -404,7 +732,7 @@ describe('Timeline track controls', () => {
 
     fireEvent.mouseDown(document.querySelector('canvas')!, {
       clientX: 205,
-      clientY: 45,
+      clientY: 57,
     })
 
     expect(onSelectedClipChange).toHaveBeenCalledWith('clip-1')
@@ -437,7 +765,7 @@ describe('Timeline track controls', () => {
 
     fireEvent.contextMenu(document.querySelector('canvas')!, {
       clientX: 205,
-      clientY: 45,
+      clientY: 57,
     })
 
     expect(onSelectedClipIdsChange).toHaveBeenCalledWith(['clip-1'])
@@ -563,7 +891,7 @@ describe('Timeline track controls', () => {
 
     fireEvent.mouseDown(document.querySelector('canvas')!, {
       clientX: 305,
-      clientY: 45,
+      clientY: 57,
       shiftKey: true,
     })
 
@@ -604,11 +932,11 @@ describe('Timeline track controls', () => {
     const canvas = document.querySelector('canvas')!
     fireEvent.mouseDown(canvas, {
       clientX: 205,
-      clientY: 45,
+      clientY: 57,
     })
     fireEvent.mouseMove(canvas, {
       clientX: 255,
-      clientY: 45,
+      clientY: 57,
     })
     fireEvent.mouseUp(canvas)
 

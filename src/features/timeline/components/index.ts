@@ -1,5 +1,11 @@
 export { Timeline } from './Timeline'
-export type { TimelineProps, TimelineViewCommand, TimelineViewCommandAction } from './Timeline'
+export type {
+  TimelineMarkerCommand,
+  TimelineMarkerCommandAction,
+  TimelineProps,
+  TimelineViewCommand,
+  TimelineViewCommandAction,
+} from './Timeline'
 export { RecordingWaveformPreview } from './RecordingWaveformPreview'
 export {
   TimelineCanvas,

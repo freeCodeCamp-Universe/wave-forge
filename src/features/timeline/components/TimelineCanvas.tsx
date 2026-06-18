@@ -1,13 +1,22 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
-import type { AutomationTarget, TimelineState, TimePosition, Clip, Track } from '../types'
+import type {
+  AutomationTarget,
+  TimelineMarker,
+  TimelineState,
+  TimePosition,
+  Clip,
+  Track,
+} from '../types'
 import {
   beatsToTimePosition,
   durationTimePositionToBeats,
   getMeasureBeatLength,
   getTimeSignatureBeatUnit,
+  markerPositionToBeats,
   timePositionToBeats,
   type TimeSignature,
 } from '../operations'
+import { getMarkerDisplayColor, getMarkerSectionRegions } from '../markers'
 import {
   deleteAutomationPoint,
   findAutomationLane,
@@ -22,7 +31,13 @@ const TRACK_HEIGHT = 80
 const AUTOMATION_LANE_HEIGHT = 42
 const AUTOMATION_LANE_COLLAPSED_HEIGHT = 22
 const TRACK_HEADER_WIDTH = 180
-const HEADER_HEIGHT = 30
+const HEADER_HEIGHT = 42
+const MARKER_LANE_HEIGHT = 22
+const RULER_LANE_HEIGHT = HEADER_HEIGHT - MARKER_LANE_HEIGHT
+const MARKER_TAB_HEIGHT = 16
+const MARKER_TAB_MIN_WIDTH = 28
+const MARKER_TAB_MAX_WIDTH = 96
+const MARKER_TAB_PADDING_X = 6
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 10
 const RESIZE_HANDLE_WIDTH = 8
@@ -668,6 +683,14 @@ interface MarqueeState {
   didDrag: boolean
 }
 
+interface MarkerDragState {
+  markerId: string
+  startX: number
+  originalBeat: number
+  currentBeat: number
+  didDrag: boolean
+}
+
 interface RenderData {
   timeline: TimelineState
   viewport: TimelineViewport
@@ -679,10 +702,12 @@ interface RenderData {
   marqueeState: MarqueeState | null
   scrubBeats: number | null
   loopDragState: LoopDragState | null
+  markerDragState: MarkerDragState | null
   recordingPreviewWaveforms: Map<string, Float32Array> | null
   automationVisible: boolean
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
   selectedAutomationPointId: string | null
+  selectedMarkerId: string | null
 }
 
 interface LoopDragState {
@@ -735,15 +760,83 @@ export const getTimelineRulerTicks = (
 
 const drawRuler = (
   ctx: CanvasRenderingContext2D,
+  timeline: TimelineState,
   viewport: TimelineViewport,
   width: number,
-  startBeat: number
+  startBeat: number,
+  selectedMarkerId: string | null,
+  markerDragState: MarkerDragState | null
 ): void => {
   const gridWidth = Math.max(0, width - TRACK_HEADER_WIDTH)
   const ticks = getTimelineRulerTicks(viewport, width, startBeat)
 
   ctx.fillStyle = TIMELINE_COLORS.surface
   ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, HEADER_HEIGHT)
+  ctx.fillStyle = 'rgba(245, 246, 247, 0.025)'
+  ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, MARKER_LANE_HEIGHT)
+  ctx.strokeStyle = 'rgba(59, 59, 79, 0.62)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.moveTo(TRACK_HEADER_WIDTH, MARKER_LANE_HEIGHT + 0.5)
+  ctx.lineTo(width, MARKER_LANE_HEIGHT + 0.5)
+  ctx.stroke()
+
+  ctx.font = '10px "Fira Mono", monospace'
+  ctx.textAlign = 'left'
+  ctx.textBaseline = 'middle'
+
+  const markerBeatOverrides =
+    markerDragState === null ? new Map<string, number>() : new Map([[markerDragState.markerId, markerDragState.currentBeat]])
+  getMarkerSectionRegions(timeline, viewport, gridWidth, markerBeatOverrides).forEach((region) => {
+    const left = Math.max(TRACK_HEADER_WIDTH, TRACK_HEADER_WIDTH + region.left)
+    const right = Math.min(width, TRACK_HEADER_WIDTH + region.right)
+    if (right <= left) return
+
+    ctx.globalAlpha = 0.1
+    ctx.fillStyle = region.color
+    ctx.fillRect(left, 1, right - left, MARKER_LANE_HEIGHT - 2)
+
+    ctx.globalAlpha = 0.18
+    ctx.fillRect(left, MARKER_LANE_HEIGHT - 3, right - left, 1)
+  })
+  ctx.globalAlpha = 1
+
+  ;(timeline.markers ?? []).forEach((marker) => {
+    const previewBeat =
+      markerDragState?.markerId === marker.id ? markerDragState.currentBeat : undefined
+    const rect = getMarkerTabRect(ctx, marker, timeline, viewport, previewBeat)
+    if (rect.right < TRACK_HEADER_WIDTH || rect.left > width) return
+
+    const markerColor = getMarkerDisplayColor(marker)
+    const isSelected = marker.id === selectedMarkerId
+    ctx.globalAlpha = isSelected ? 0.94 : 0.72
+    ctx.fillStyle = markerColor
+    ctx.beginPath()
+    ctx.roundRect(rect.left, rect.top, rect.width, rect.height, 3)
+    ctx.fill()
+
+    ctx.globalAlpha = isSelected ? 0.55 : 0.26
+    ctx.strokeStyle = '#f5f6f7'
+    ctx.lineWidth = isSelected ? 1.25 : 1
+    ctx.stroke()
+
+    ctx.globalAlpha = isSelected ? 0.55 : 0.34
+    ctx.strokeStyle = markerColor
+    ctx.beginPath()
+    ctx.moveTo(rect.anchorX, rect.top + rect.height)
+    ctx.lineTo(rect.anchorX, HEADER_HEIGHT)
+    ctx.stroke()
+
+    ctx.globalAlpha = 1
+    ctx.fillStyle = '#0a0a23'
+    ctx.fillText(
+      getTruncatedMarkerLabel(ctx, marker.name, rect.width - MARKER_TAB_PADDING_X * 2),
+      rect.left + MARKER_TAB_PADDING_X,
+      rect.top + rect.height / 2
+    )
+  })
+  ctx.globalAlpha = 1
+  ctx.textBaseline = 'alphabetic'
 
   ticks
     .filter((tick) => tick.type !== 'bar')
@@ -752,7 +845,10 @@ const drawRuler = (
         tick.type === 'beat' ? 'rgba(133, 133, 145, 0.32)' : 'rgba(133, 133, 145, 0.14)'
       ctx.lineWidth = 1
       ctx.beginPath()
-      ctx.moveTo(tick.x, tick.type === 'beat' ? HEADER_HEIGHT - 8 : HEADER_HEIGHT - 4)
+      ctx.moveTo(
+        tick.x,
+        MARKER_LANE_HEIGHT + (tick.type === 'beat' ? RULER_LANE_HEIGHT - 8 : RULER_LANE_HEIGHT - 4)
+      )
       ctx.lineTo(tick.x, HEADER_HEIGHT)
       ctx.stroke()
     })
@@ -764,14 +860,58 @@ const drawRuler = (
   ticks
     .filter((tick) => tick.type === 'bar')
     .forEach((tick) => {
-      ctx.fillText(String(tick.bar), tick.x, 18)
+      ctx.fillText(String(tick.bar), tick.x, MARKER_LANE_HEIGHT + 14)
       ctx.strokeStyle = 'rgba(153, 201, 255, 0.82)'
       ctx.lineWidth = 1.25
       ctx.beginPath()
-      ctx.moveTo(tick.x, 18)
+      ctx.moveTo(tick.x, MARKER_LANE_HEIGHT)
       ctx.lineTo(tick.x, HEADER_HEIGHT)
       ctx.stroke()
     })
+}
+
+const getTruncatedMarkerLabel = (
+  ctx: CanvasRenderingContext2D,
+  label: string,
+  maxWidth: number
+): string => {
+  const cleanLabel = label.trim() || 'Marker'
+  if (ctx.measureText(cleanLabel).width <= maxWidth) return cleanLabel
+  if (maxWidth <= ctx.measureText('...').width) return ''
+
+  let truncated = cleanLabel
+  while (truncated.length > 1 && ctx.measureText(`${truncated}...`).width > maxWidth) {
+    truncated = truncated.slice(0, -1)
+  }
+
+  return `${truncated}...`
+}
+
+const getMarkerTabRect = (
+  ctx: CanvasRenderingContext2D,
+  marker: TimelineMarker,
+  timeline: TimelineState,
+  viewport: TimelineViewport,
+  previewBeat?: number
+): { left: number; right: number; top: number; width: number; height: number; anchorX: number } => {
+  const beat = previewBeat ?? markerPositionToBeats(marker, timeline.timeSignature)
+  const anchorX = timeToGridX(beat, viewport)
+  const labelWidth = ctx.measureText(marker.name.trim() || 'Marker').width
+  const width = Math.max(
+    MARKER_TAB_MIN_WIDTH,
+    Math.min(MARKER_TAB_MAX_WIDTH, labelWidth + MARKER_TAB_PADDING_X * 2)
+  )
+  const left = anchorX
+  const top = Math.floor((MARKER_LANE_HEIGHT - MARKER_TAB_HEIGHT) / 2)
+
+  return {
+    left,
+    right: left + width,
+    top,
+    width,
+    height: MARKER_TAB_HEIGHT,
+    anchorX,
+  }
 }
 
 const getLoopRangeBeats = (
@@ -812,6 +952,31 @@ const getLoopHandleHit = (
   if (Math.abs(x - endX) <= LOOP_HANDLE_HIT_WIDTH) return 'end'
 
   return null
+}
+
+const getMarkerHit = (
+  x: number,
+  y: number,
+  timeline: TimelineState,
+  viewport: TimelineViewport
+): TimelineMarker | null => {
+  if (y > MARKER_LANE_HEIGHT || x <= TRACK_HEADER_WIDTH) return null
+
+  const markerHits = (timeline.markers ?? [])
+    .map((marker) => {
+      const markerBeat = markerPositionToBeats(marker, timeline.timeSignature)
+      const markerX = timeToGridX(markerBeat, viewport)
+      const estimatedWidth = Math.max(
+        MARKER_TAB_MIN_WIDTH,
+        Math.min(MARKER_TAB_MAX_WIDTH, marker.name.length * 6 + MARKER_TAB_PADDING_X * 2)
+      )
+
+      return { marker, markerX, estimatedWidth }
+    })
+    .filter(({ markerX, estimatedWidth }) => x >= markerX && x <= markerX + estimatedWidth)
+    .sort((a, b) => Math.abs(a.markerX - x) - Math.abs(b.markerX - x))
+
+  return markerHits[0]?.marker ?? null
 }
 
 const drawLoopRegion = (
@@ -1948,7 +2113,15 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
 
   ctx.save()
   applyTimelineContentClip(ctx, canvasWidth, canvasHeight)
-  drawRuler(ctx, viewport, canvasWidth, startBeat)
+  drawRuler(
+    ctx,
+    timeline,
+    viewport,
+    canvasWidth,
+    startBeat,
+    data.selectedMarkerId,
+    data.markerDragState
+  )
   const marqueeSelectionIds =
     marqueeState && marqueeState.didDrag
       ? getClipsIntersectingMarquee(
@@ -2058,6 +2231,10 @@ interface TimelineCanvasProps {
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onClipContextMenu?: (event: React.MouseEvent<HTMLCanvasElement>, clipId: string) => void
   onSeek?: (beat: number) => void
+  onAddMarker?: (beat: number) => void
+  onMarkerMove?: (markerId: string, beat: number, snapped: boolean) => void
+  onMarkerContextMenu?: (event: React.MouseEvent<HTMLCanvasElement>, markerId: string) => void
+  onMarkerRenameStart?: (markerId: string) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onSnapEnabled?: boolean
@@ -2085,6 +2262,10 @@ export const TimelineCanvas = ({
   onClipChange,
   onClipContextMenu,
   onSeek,
+  onAddMarker,
+  onMarkerMove,
+  onMarkerContextMenu,
+  onMarkerRenameStart,
   onLoopRegionChange,
   onSnapEnabled = true,
   recordingPreviewWaveformsRef,
@@ -2100,6 +2281,7 @@ export const TimelineCanvas = ({
 
   const dragRef = useRef<DragState | null>(null)
   const loopDragRef = useRef<LoopDragState | null>(null)
+  const markerDragRef = useRef<MarkerDragState | null>(null)
   const marqueeRef = useRef<MarqueeState | null>(null)
   const scrubBeatsRef = useRef<number | null>(null)
   const isScrubbingRef = useRef(false)
@@ -2114,6 +2296,7 @@ export const TimelineCanvas = ({
     pointId: string
   } | null>(null)
   const selectedAutomationPointIdRef = useRef<string | null>(null)
+  const selectedMarkerIdRef = useRef<string | null>(null)
 
   const timelineRef = useRef(timeline)
   const viewportRef = useRef(viewport)
@@ -2394,6 +2577,21 @@ export const TimelineCanvas = ({
         if (onSeek) onSeek(Math.max(0, beats))
       }
 
+      const markerHit = getMarkerHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
+      if (markerHit) {
+        selectedMarkerIdRef.current = markerHit.id
+        const markerBeat = markerPositionToBeats(markerHit, timelineRef.current.timeSignature)
+        markerDragRef.current = {
+          markerId: markerHit.id,
+          startX: pos.x,
+          originalBeat: markerBeat,
+          currentBeat: markerBeat,
+          didDrag: false,
+        }
+        canvasRef.current!.style.cursor = 'grabbing'
+        return
+      }
+
       const loopHandle = getLoopHandleHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
       if (loopHandle) {
         const loopRange = getLoopRangeBeats(timelineRef.current)
@@ -2585,6 +2783,14 @@ export const TimelineCanvas = ({
       const pos = getMousePos(event)
       if (!pos) return
 
+      const markerHit = getMarkerHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
+      if (markerHit) {
+        event.preventDefault()
+        selectedMarkerIdRef.current = markerHit.id
+        onMarkerContextMenu?.(event, markerHit.id)
+        return
+      }
+
       const hit = hitTestClip(
         pos.x,
         pos.y,
@@ -2605,7 +2811,26 @@ export const TimelineCanvas = ({
       selectAutomationPoint(null)
       onClipContextMenu?.(event, hit.clip.id)
     },
-    [getMousePos, onClipContextMenu, selectAutomationPoint, selectClipIds]
+    [getMousePos, onClipContextMenu, onMarkerContextMenu, selectAutomationPoint, selectClipIds]
+  )
+
+  const handleDoubleClick = useCallback(
+    (event: React.MouseEvent<HTMLCanvasElement>) => {
+      const pos = getMousePos(event)
+      if (!pos || pos.y > HEADER_HEIGHT || pos.x <= TRACK_HEADER_WIDTH) return
+
+      const markerHit = getMarkerHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
+      if (markerHit) {
+        event.preventDefault()
+        selectedMarkerIdRef.current = markerHit.id
+        onMarkerRenameStart?.(markerHit.id)
+        return
+      }
+
+      event.preventDefault()
+      onAddMarker?.(Math.max(0, gridXToTime(pos.x, viewportRef.current)))
+    },
+    [getMousePos, onAddMarker, onMarkerRenameStart]
   )
 
   const handleMouseMove = useCallback(
@@ -2643,6 +2868,18 @@ export const TimelineCanvas = ({
         return
       }
 
+      if (markerDragRef.current) {
+        const markerDrag = markerDragRef.current
+        const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+        const rawBeat = Math.max(0, markerDrag.originalBeat + (pos.x - markerDrag.startX) / pixelsPerBeat)
+        markerDrag.currentBeat = onSnapEnabled
+          ? Math.round(rawBeat / SNAP_RESOLUTION) * SNAP_RESOLUTION
+          : rawBeat
+        markerDrag.didDrag = markerDrag.didDrag || Math.abs(pos.x - markerDrag.startX) > 3
+        canvasRef.current!.style.cursor = 'grabbing'
+        return
+      }
+
       if (marqueeRef.current) {
         const marquee = marqueeRef.current
         marquee.currentX = Math.max(TRACK_HEADER_WIDTH, pos.x)
@@ -2656,6 +2893,15 @@ export const TimelineCanvas = ({
       }
 
       if (!dragRef.current) {
+        const markerHit = getMarkerHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
+        if (markerHit) {
+          canvasRef.current!.style.cursor = 'pointer'
+          canvasRef.current!.title = markerHit.name
+          return
+        }
+
+        canvasRef.current!.title = ''
+
         const loopHandle = getLoopHandleHit(pos.x, pos.y, timelineRef.current, viewportRef.current)
         if (loopHandle) {
           canvasRef.current!.style.cursor = 'ew-resize'
@@ -2715,10 +2961,30 @@ export const TimelineCanvas = ({
         drag.dragOffsetPixels = deltaPixels
       }
     },
-    [getAutomationHit, getMousePos, onSeek, updateDraggedAutomationPoint]
+    [getAutomationHit, getMousePos, onSeek, onSnapEnabled, updateDraggedAutomationPoint]
   )
 
   const handleMouseUp = useCallback(() => {
+    if (markerDragRef.current) {
+      const markerDrag = markerDragRef.current
+      markerDragRef.current = null
+      canvasRef.current!.style.cursor = 'default'
+
+      if (markerDrag.didDrag) {
+        onMarkerMove?.(markerDrag.markerId, markerDrag.currentBeat, onSnapEnabled)
+      } else {
+        const marker = (timelineRef.current.markers ?? []).find(
+          (item) => item.id === markerDrag.markerId
+        )
+        const markerBeat = marker
+          ? markerPositionToBeats(marker, timelineRef.current.timeSignature)
+          : markerDrag.originalBeat
+        onSeek?.(markerBeat)
+        playheadBeatRef.current = markerBeat
+      }
+      return
+    }
+
     if (automationDragRef.current) {
       automationDragRef.current = null
       onAutomationEditEndRef.current?.()
@@ -2773,7 +3039,7 @@ export const TimelineCanvas = ({
         playheadBeatRef.current = beat
       }
     }
-  }, [commitDrag, commitLoopDrag, onSeek, selectClipIds])
+  }, [commitDrag, commitLoopDrag, onMarkerMove, onSeek, onSnapEnabled, selectClipIds])
 
   const handleKeyDown = useCallback(
     (event: React.KeyboardEvent<HTMLCanvasElement>) => {
@@ -2839,10 +3105,12 @@ export const TimelineCanvas = ({
         marqueeState: marqueeRef.current,
         scrubBeats: scrubBeatsRef.current,
         loopDragState: loopDragRef.current,
+        markerDragState: markerDragRef.current,
         recordingPreviewWaveforms: recordingPreviewWaveformsRef?.current ?? null,
         automationVisible: automationVisibleRef.current,
         automationLaneTargetsByTrack: automationLaneTargetsByTrackRef.current,
         selectedAutomationPointId: selectedAutomationPointIdRef.current,
+        selectedMarkerId: selectedMarkerIdRef.current,
       })
 
       rafRef.current = requestAnimationFrame(renderLoop)
@@ -2871,6 +3139,7 @@ export const TimelineCanvas = ({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
+      onDoubleClick={handleDoubleClick}
       onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}
       tabIndex={0}
@@ -2885,4 +3154,11 @@ export const TimelineCanvas = ({
   )
 }
 
-export { TRACK_HEIGHT, TRACK_HEADER_WIDTH, HEADER_HEIGHT }
+export {
+  TRACK_HEIGHT,
+  TRACK_HEADER_WIDTH,
+  HEADER_HEIGHT,
+  MARKER_LANE_HEIGHT,
+  MARKER_TAB_HEIGHT,
+  MARKER_TAB_MAX_WIDTH,
+}

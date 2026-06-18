@@ -1,7 +1,7 @@
 import { memo, type RefObject } from 'react'
 import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
-import type { TimelineViewCommand } from '../../timeline/components'
+import type { TimelineMarkerCommand, TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
 
 export interface TimelineContainerProps {
@@ -15,6 +15,7 @@ export interface TimelineContainerProps {
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
+  onMarkerContextMenu?: (event: React.MouseEvent, markerId: string) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
@@ -31,6 +32,7 @@ export interface TimelineContainerProps {
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
   viewCommand?: TimelineViewCommand | null
+  markerCommand?: TimelineMarkerCommand | null
   isPlayheadFollowActive?: boolean
   playheadFollowResetKey?: number
   automationVisible?: boolean
@@ -56,6 +58,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   onSelectedClipChange,
   onSelectedClipIdsChange,
   onClipContextMenu,
+  onMarkerContextMenu,
   onClipChange,
   onCreateMidiClip,
   onSeek,
@@ -72,6 +75,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   recordingState,
   mediaRecorder,
   viewCommand,
+  markerCommand,
   isPlayheadFollowActive,
   playheadFollowResetKey,
   automationVisible,
@@ -109,6 +113,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onSelectedClipChange={onSelectedClipChange}
         onSelectedClipIdsChange={onSelectedClipIdsChange}
         onClipContextMenu={onClipContextMenu}
+        onMarkerContextMenu={onMarkerContextMenu}
         onClipChange={onClipChange}
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
@@ -126,6 +131,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         recordingState={recordingState}
         mediaRecorder={mediaRecorder}
         viewCommand={viewCommand}
+        markerCommand={markerCommand}
         isPlayheadFollowActive={isPlayheadFollowActive}
         playheadFollowResetKey={playheadFollowResetKey}
         automationVisible={automationVisible}

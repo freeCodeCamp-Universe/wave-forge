@@ -81,6 +81,7 @@ describe('AppHeader', () => {
     const onShowTimeline = vi.fn()
     const onShowMixer = vi.fn()
     const onShowPianoRoll = vi.fn()
+    const onShowMarkerManager = vi.fn()
     const onTimelineZoomIn = vi.fn()
     const onTimelineZoomOut = vi.fn()
     const onTimelineFitToWindow = vi.fn()
@@ -90,6 +91,7 @@ describe('AppHeader', () => {
         onShowTimeline={onShowTimeline}
         onShowMixer={onShowMixer}
         onShowPianoRoll={onShowPianoRoll}
+        onShowMarkerManager={onShowMarkerManager}
         onTimelineZoomIn={onTimelineZoomIn}
         onTimelineZoomOut={onTimelineZoomOut}
         onTimelineFitToWindow={onTimelineFitToWindow}
@@ -107,6 +109,10 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
     expect(onShowPianoRoll).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Markers/ }))
+    expect(onShowMarkerManager).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: /Zoom In/ }))

@@ -5,6 +5,7 @@ import type {
   AutomationTarget,
   Clip,
   MidiNote,
+  TimelineMarker,
   TimelineState,
   TrackInstrumentSettings,
 } from './features/timeline/types'
@@ -16,12 +17,16 @@ import {
 } from './features/timeline/types'
 import {
   beatsToTimePosition,
+  addMarkerToTimeline,
   durationTimePositionToBeats,
+  markerPositionToBeats,
+  removeMarkerFromTimeline,
   resolveMidiClipOverlap,
   secondsToTimePosition,
   setTimeSignature,
   toggleTrackArmInTimeline,
   timePositionToBeats,
+  updateMarkerInTimeline,
 } from './features/timeline/operations'
 import {
   EMPTY_PLAYBACK_MESSAGE,
@@ -91,21 +96,40 @@ import {
 } from './features/audio/midi'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
-import type { TimelineViewCommand, TimelineViewCommandAction } from './features/timeline/components'
+import type {
+  TimelineMarkerCommand,
+  TimelineMarkerCommandAction,
+  TimelineViewCommand,
+  TimelineViewCommandAction,
+} from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 import {
   findAutomationLane,
   setAutomationLaneCollapsed,
   updateAutomationLane,
 } from './features/timeline/automation'
+import {
+  SONG_SECTION_MARKER_NAMES,
+  getMarkerDisplayColor,
+  getSongSectionMarkerColor,
+} from './features/timeline/markers'
 import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
 
+const MARKER_COLOR_CHOICES = [
+  { id: 'yellow', label: 'Yellow', color: '#f1be32' },
+  { id: 'green', label: 'Green', color: '#acd157' },
+  { id: 'blue', label: 'Blue', color: '#99c9ff' },
+  { id: 'purple', label: 'Purple', color: '#dbb8ff' },
+  { id: 'red', label: 'Red', color: '#ffadad' },
+] as const
+
 type AppContextMenuState =
   | { kind: 'clip'; x: number; y: number; clipId: string }
   | { kind: 'track'; x: number; y: number; trackId: string }
+  | { kind: 'marker'; x: number; y: number; markerId: string }
 
 type WorkspaceFocusMode = 'standard' | 'arrangement' | 'midi' | 'mixing'
 
@@ -387,6 +411,14 @@ const getFallbackSelectedTrackId = (
   return remainingTracks[Math.min(Math.max(0, deletedIndex), remainingTracks.length - 1)].id
 }
 
+function formatMarkerManagerTime(
+  marker: TimelineMarker,
+  timeSignature: TimelineState['timeSignature']
+) {
+  const position = beatsToTimePosition(markerPositionToBeats(marker, timeSignature), timeSignature)
+  return `${position.bars + 1}.${position.beats + 1}.${position.sixteenths + 1}`
+}
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -404,6 +436,7 @@ function App() {
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
+  const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
   const [pendingDeleteTrackId, setPendingDeleteTrackId] = useState<string | null>(null)
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
@@ -434,6 +467,9 @@ function App() {
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
+  const [timelineMarkerCommand, setTimelineMarkerCommand] = useState<TimelineMarkerCommand | null>(
+    null
+  )
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
   const {
     availableMidiInputs,
@@ -508,6 +544,14 @@ function App() {
     }))
   }, [])
 
+  const issueTimelineMarkerCommand = useCallback((action: TimelineMarkerCommandAction) => {
+    setActiveTab('arrangement')
+    setTimelineMarkerCommand((current) => ({
+      id: (current?.id ?? 0) + 1,
+      action,
+    }))
+  }, [])
+
   const applyWorkspaceFocusMode = useCallback((mode: Exclude<WorkspaceFocusMode, 'standard'>) => {
     setWorkspaceFocusMode(mode)
     setActiveTab(mode === 'arrangement' ? 'arrangement' : mode === 'midi' ? 'piano' : 'mixer')
@@ -576,6 +620,8 @@ function App() {
   )
   const handleShowShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(true), [])
   const handleCloseShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(false), [])
+  const handleShowMarkerManager = useCallback(() => setIsMarkerManagerOpen(true), [])
+  const handleCloseMarkerManager = useCallback(() => setIsMarkerManagerOpen(false), [])
   const handleTimelineSnapToggle = useCallback(() => {
     setActiveTab('arrangement')
     setIsTimelineSnapEnabled((current) => !current)
@@ -1643,6 +1689,12 @@ function App() {
       if (!event.metaKey && !event.ctrlKey) return
       if (isEditableTransportShortcutTarget(event.target)) return
 
+      if (event.shiftKey && event.key.toLowerCase() === 'm') {
+        event.preventDefault()
+        setIsMarkerManagerOpen(true)
+        return
+      }
+
       if (event.key === '=' || event.key === '+') {
         event.preventDefault()
         handleTimelineZoomIn()
@@ -1996,6 +2048,68 @@ function App() {
     },
     [timeline.bpm, timeline.timeSignature, setTimeline, seekToSeconds]
   )
+
+  const jumpToAdjacentMarker = useCallback(
+    (direction: -1 | 1) => {
+      const markers = [...(timeline.markers ?? [])]
+        .map((marker) => ({
+          marker,
+          beat: markerPositionToBeats(marker, timeline.timeSignature),
+        }))
+        .filter(({ beat }) => Number.isFinite(beat))
+        .sort((first, second) => first.beat - second.beat)
+
+      if (markers.length === 0) return
+
+      const playheadBeat = isPlaying
+        ? currentTime * (timeline.bpm / 60)
+        : timePositionToBeats(timeline.currentTime, timeline.timeSignature)
+      const threshold = 0.001
+      const target =
+        direction > 0
+          ? markers.find(({ beat }) => beat > playheadBeat + threshold)
+          : [...markers].reverse().find(({ beat }) => beat < playheadBeat - threshold)
+
+      if (!target) return
+
+      handleSeek(target.beat)
+    },
+    [currentTime, handleSeek, isPlaying, timeline]
+  )
+
+  useEffect(() => {
+    const handleMarkerShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+
+      const key = event.key.toLowerCase()
+
+      if (key === 'm') {
+        event.preventDefault()
+        issueTimelineMarkerCommand(event.shiftKey ? 'rename-marker' : 'add-marker')
+        return
+      }
+
+      if (activeTab !== 'arrangement' || event.shiftKey) return
+
+      if (key === ']') {
+        event.preventDefault()
+        jumpToAdjacentMarker(1)
+        return
+      }
+
+      if (key === '[') {
+        event.preventDefault()
+        jumpToAdjacentMarker(-1)
+      }
+    }
+
+    window.addEventListener('keydown', handleMarkerShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleMarkerShortcut)
+    }
+  }, [activeTab, issueTimelineMarkerCommand, jumpToAdjacentMarker])
 
   const handleBpmChange = useCallback(
     (nextBpm: number) => {
@@ -3421,6 +3535,10 @@ function App() {
     [selectClip]
   )
 
+  const handleMarkerContextMenu = useCallback((event: React.MouseEvent, markerId: string) => {
+    setContextMenu({ kind: 'marker', x: event.clientX, y: event.clientY, markerId })
+  }, [])
+
   const renameClipById = useCallback(
     (clipId: string) => {
       const clip = timeline.tracks
@@ -3512,6 +3630,106 @@ function App() {
     [handleTrackNameChange, timeline.tracks]
   )
 
+  const renameMarkerById = useCallback(
+    (markerId: string) => {
+      const marker = (timeline.markers ?? []).find((item) => item.id === markerId)
+      if (!marker) return
+
+      const nextName = window.prompt('Rename marker', marker.name)?.trim()
+      if (!nextName || nextName === marker.name) return
+
+      handleTimelineChange(
+        updateMarkerInTimeline(timeline, markerId, (item) => ({
+          ...item,
+          name: nextName,
+        }))
+      )
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const nameMarkerSectionById = useCallback(
+    (markerId: string, name: string) => {
+      const sectionColor = getSongSectionMarkerColor(name)
+
+      handleTimelineChange(
+        updateMarkerInTimeline(timeline, markerId, (marker) => ({
+          ...marker,
+          name,
+          color: sectionColor ?? marker.color,
+        }))
+      )
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const changeMarkerColor = useCallback(
+    (markerId: string, color: string) => {
+      handleTimelineChange(
+        updateMarkerInTimeline(timeline, markerId, (marker) => ({
+          ...marker,
+          color,
+        }))
+      )
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const duplicateMarkerById = useCallback(
+    (markerId: string) => {
+      const marker = (timeline.markers ?? []).find((item) => item.id === markerId)
+      if (!marker) return
+
+      const duplicateBeat = markerPositionToBeats(marker, timeline.timeSignature) + 0.25
+      handleTimelineChange(
+        addMarkerToTimeline(timeline, {
+          ...marker,
+          id: crypto.randomUUID(),
+          name: `${marker.name} Copy`,
+          time: beatsToTimePosition(duplicateBeat, timeline.timeSignature),
+          beat: marker.beat === undefined ? undefined : duplicateBeat,
+        })
+      )
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const deleteMarkerById = useCallback(
+    (markerId: string) => {
+      handleTimelineChange(removeMarkerFromTimeline(timeline, markerId))
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const moveMarkerInManager = useCallback(
+    (markerId: string, direction: -1 | 1) => {
+      const markers = [...(timeline.markers ?? [])]
+      const markerIndex = markers.findIndex((marker) => marker.id === markerId)
+      const nextIndex = markerIndex + direction
+
+      if (markerIndex < 0 || nextIndex < 0 || nextIndex >= markers.length) return
+
+      const [marker] = markers.splice(markerIndex, 1)
+      markers.splice(nextIndex, 0, marker)
+      handleTimelineChange({
+        ...timeline,
+        markers,
+      })
+    },
+    [handleTimelineChange, timeline]
+  )
+
+  const jumpToMarkerFromManager = useCallback(
+    (markerId: string) => {
+      const marker = (timeline.markers ?? []).find((item) => item.id === markerId)
+      if (!marker) return
+
+      handleSeek(markerPositionToBeats(marker, timeline.timeSignature))
+      setIsMarkerManagerOpen(false)
+    },
+    [handleSeek, timeline.markers, timeline.timeSignature]
+  )
+
   const contextMenuItems = useMemo<ContextMenuItem[]>(() => {
     if (!contextMenu) return []
 
@@ -3568,6 +3786,60 @@ function App() {
       ]
     }
 
+    if (contextMenu.kind === 'marker') {
+      const marker = (timeline.markers ?? []).find((item) => item.id === contextMenu.markerId)
+      const markerBeat = marker ? markerPositionToBeats(marker, timeline.timeSignature) : 0
+
+      return [
+        {
+          id: 'rename',
+          label: 'Rename',
+          disabled: !marker,
+          onSelect: () => renameMarkerById(contextMenu.markerId),
+        },
+        {
+          id: 'section-name',
+          label: 'Name Section',
+          disabled: !marker,
+          children: SONG_SECTION_MARKER_NAMES.map((name) => ({
+            id: `section-${name.toLowerCase()}`,
+            label: name,
+            onSelect: () => nameMarkerSectionById(contextMenu.markerId, name),
+          })),
+        },
+        {
+          id: 'jump',
+          label: 'Jump To',
+          disabled: !marker,
+          onSelect: () => handleSeek(markerBeat),
+        },
+        {
+          id: 'color',
+          label: 'Change Color',
+          disabled: !marker,
+          children: MARKER_COLOR_CHOICES.map((choice) => ({
+            id: `color-${choice.id}`,
+            label: choice.label,
+            onSelect: () => changeMarkerColor(contextMenu.markerId, choice.color),
+          })),
+        },
+        {
+          id: 'duplicate',
+          label: 'Duplicate',
+          disabled: !marker,
+          onSelect: () => duplicateMarkerById(contextMenu.markerId),
+        },
+        {
+          id: 'delete',
+          label: 'Delete',
+          danger: true,
+          separatorBefore: true,
+          disabled: !marker,
+          onSelect: () => deleteMarkerById(contextMenu.markerId),
+        },
+      ]
+    }
+
     const track = timeline.tracks.find((item) => item.id === contextMenu.trackId)
     const frozen = Boolean(track?.frozen)
 
@@ -3608,6 +3880,9 @@ function App() {
     canSplitSelectedClip,
     clipboardClips.length,
     contextMenu,
+    changeMarkerColor,
+    deleteMarkerById,
+    duplicateMarkerById,
     handleBounceSelectedTrackInPlace,
     handleConvertSelectedTrackType,
     handleCopyClips,
@@ -3617,11 +3892,16 @@ function App() {
     handleDuplicateSelectedClips,
     handleDuplicateSelectedTrack,
     handleFreezeSelectedTrack,
+    handleSeek,
     handlePasteClips,
     handleSplitSelectedClip,
     handleUnfreezeSelectedTrack,
+    nameMarkerSectionById,
     renameClipById,
+    renameMarkerById,
     renameTrackById,
+    timeline.markers,
+    timeline.timeSignature,
     timeline.tracks,
   ])
 
@@ -3718,6 +3998,7 @@ function App() {
       onSelectedClipChange={selectClip}
       onSelectedClipIdsChange={selectClips}
       onClipContextMenu={handleClipContextMenu}
+      onMarkerContextMenu={handleMarkerContextMenu}
       onClipChange={handleTimelineClipChange}
       onCreateMidiClip={handleCreateMidiClip}
       onSeek={handleSeek}
@@ -3733,6 +4014,7 @@ function App() {
       recordingState={effectiveRecordingState}
       mediaRecorder={mediaRecorder}
       viewCommand={timelineViewCommand}
+      markerCommand={timelineMarkerCommand}
       isPlayheadFollowActive={isPlaying || effectiveRecordingState === 'recording'}
       playheadFollowResetKey={playheadFollowResetKey}
       automationVisible={isAutomationVisible}
@@ -3794,6 +4076,7 @@ function App() {
         onShowTimeline={showTimelineTab}
         onShowPianoRoll={showPianoRollTab}
         onShowMixer={showMixerTab}
+        onShowMarkerManager={handleShowMarkerManager}
         onTimelineZoomIn={handleTimelineZoomIn}
         onTimelineZoomOut={handleTimelineZoomOut}
         onTimelineFitToWindow={handleTimelineFitToWindow}
@@ -4221,6 +4504,118 @@ function App() {
             </div>
           </div>
         )}
+        {isMarkerManagerOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-marker-manager-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="marker-manager-title"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  handleCloseMarkerManager()
+                }
+              }}
+            >
+              <h2 id="marker-manager-title" className="app-confirm-modal__title">
+                Marker Manager
+              </h2>
+              {(timeline.markers ?? []).length === 0 ? (
+                <p className="app-confirm-modal__copy">No markers yet.</p>
+              ) : (
+                <div className="app-marker-manager__table-wrap">
+                  <table className="app-marker-manager__table" aria-label="Markers">
+                    <thead>
+                      <tr>
+                        <th scope="col">Name</th>
+                        <th scope="col">Time</th>
+                        <th scope="col">Color</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(timeline.markers ?? []).map((marker, markerIndex, markers) => {
+                        const markerColor = getMarkerDisplayColor(marker)
+
+                        return (
+                          <tr key={marker.id}>
+                            <td>{marker.name}</td>
+                            <td>{formatMarkerManagerTime(marker, timeline.timeSignature)}</td>
+                            <td>
+                              <span className="app-marker-manager__color">
+                                <span
+                                  className="app-marker-manager__swatch"
+                                  style={{ backgroundColor: markerColor }}
+                                  aria-hidden="true"
+                                />
+                                <span>{markerColor}</span>
+                              </span>
+                            </td>
+                            <td>
+                              <div className="app-marker-manager__actions">
+                                <button
+                                  type="button"
+                                  className="app-marker-manager__btn"
+                                  onClick={() => renameMarkerById(marker.id)}
+                                  aria-label={`Rename marker: ${marker.name}`}
+                                >
+                                  Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  className="app-marker-manager__btn"
+                                  onClick={() => moveMarkerInManager(marker.id, -1)}
+                                  disabled={markerIndex === 0}
+                                  aria-label={`Move marker up: ${marker.name}`}
+                                >
+                                  Up
+                                </button>
+                                <button
+                                  type="button"
+                                  className="app-marker-manager__btn"
+                                  onClick={() => moveMarkerInManager(marker.id, 1)}
+                                  disabled={markerIndex === markers.length - 1}
+                                  aria-label={`Move marker down: ${marker.name}`}
+                                >
+                                  Down
+                                </button>
+                                <button
+                                  type="button"
+                                  className="app-marker-manager__btn"
+                                  onClick={() => jumpToMarkerFromManager(marker.id)}
+                                  aria-label={`Jump to marker: ${marker.name}`}
+                                >
+                                  Jump
+                                </button>
+                                <button
+                                  type="button"
+                                  className="app-marker-manager__btn app-marker-manager__btn--danger"
+                                  onClick={() => deleteMarkerById(marker.id)}
+                                  aria-label={`Delete marker: ${marker.name}`}
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleCloseMarkerManager}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
@@ -4535,7 +4930,7 @@ function App() {
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={closeContextMenu}
-          ariaLabel={`${contextMenu.kind === 'clip' ? 'Clip' : 'Track'} context menu`}
+          ariaLabel={`${contextMenu.kind === 'clip' ? 'Clip' : contextMenu.kind === 'track' ? 'Track' : 'Marker'} context menu`}
         />
       ) : null}
     </div>

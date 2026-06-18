@@ -37,6 +37,10 @@ import {
   toggleTrackArmInTimeline,
   removeTrackFromTimeline,
   reorderTrackInTimeline,
+  addMarkerToTimeline,
+  updateMarkerInTimeline,
+  markerPositionToBeats,
+  removeMarkerFromTimeline,
   setCurrentTime,
   setBpm,
   setTimeSignature,
@@ -676,6 +680,7 @@ describe('TimelineState', () => {
     it('creates with defaults', () => {
       const state = createTimelineState()
       expect(state.tracks).toHaveLength(0)
+      expect(state.markers).toEqual([])
       expect(state.bpm).toBe(120)
       expect(state.timeSignature).toEqual([4, 4])
       expect(state.loopEnabled).toBe(false)
@@ -774,6 +779,75 @@ describe('TimelineState', () => {
 
       expect(reordered.tracks.map((track) => track.id)).toEqual(['track-2', 'track-3', 'track-1'])
       expect(reordered.tracks[2]).toEqual(first)
+    })
+  })
+
+  describe('addMarkerToTimeline', () => {
+    it('adds markers in timeline order', () => {
+      const state = createTimelineState()
+
+      const result = addMarkerToTimeline(
+        addMarkerToTimeline(state, {
+          id: 'marker-2',
+          name: 'Chorus',
+          time: createTimePosition(3, 0, 0),
+          color: '#acd157',
+        }),
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: createTimePosition(2, 0, 0),
+          color: '#f1be32',
+        }
+      )
+
+      expect(result.markers?.map((marker) => marker.name)).toEqual(['Verse', 'Chorus'])
+    })
+  })
+
+  describe('updateMarkerInTimeline', () => {
+    it('updates a marker by id', () => {
+      const state = addMarkerToTimeline(createTimelineState(), {
+        id: 'marker-1',
+        name: 'Marker 1',
+        time: createTimePosition(1, 0, 0),
+        color: '#f1be32',
+      })
+
+      const result = updateMarkerInTimeline(state, 'marker-1', (marker) => ({
+        ...marker,
+        name: 'Verse',
+      }))
+
+      expect(result.markers?.[0].name).toBe('Verse')
+    })
+  })
+
+  describe('markerPositionToBeats', () => {
+    it('uses exact marker beat positions when available', () => {
+      expect(
+        markerPositionToBeats(
+          {
+            id: 'marker-1',
+            name: 'Marker 1',
+            time: createTimePosition(1, 1, 0),
+            beat: 1.33,
+          },
+          [4, 4]
+        )
+      ).toBe(1.33)
+    })
+  })
+
+  describe('removeMarkerFromTimeline', () => {
+    it('removes a marker by id', () => {
+      const state = addMarkerToTimeline(createTimelineState(), {
+        id: 'marker-1',
+        name: 'Marker 1',
+        time: createTimePosition(1, 0, 0),
+      })
+
+      expect(removeMarkerFromTimeline(state, 'marker-1').markers).toEqual([])
     })
   })
 

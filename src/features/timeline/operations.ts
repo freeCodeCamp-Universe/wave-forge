@@ -1,4 +1,4 @@
-import type { TimePosition, Clip, Track, TimelineState, MidiNote } from './types'
+import type { TimePosition, Clip, Track, TimelineMarker, TimelineState, MidiNote } from './types'
 import { createTimePosition } from './types'
 
 export type TimeSignature = [number, number]
@@ -552,6 +552,52 @@ export const reorderTrackInTimeline = (
     tracks,
   }
 }
+
+export const markerPositionToBeats = (
+  marker: TimelineMarker,
+  timeSignature: TimeSignature
+): number => {
+  if (Number.isFinite(marker.beat)) return Math.max(0, marker.beat ?? 0)
+  return timePositionToBeats(marker.time, timeSignature)
+}
+
+export const addMarkerToTimeline = (
+  timeline: TimelineState,
+  marker: TimelineMarker
+): TimelineState => ({
+  ...timeline,
+  markers: [...(timeline.markers ?? []), marker].sort(
+    (a, b) => markerPositionToBeats(a, timeline.timeSignature) - markerPositionToBeats(b, timeline.timeSignature)
+  ),
+})
+
+export const updateMarkerInTimeline = (
+  timeline: TimelineState,
+  markerId: string,
+  updater: (marker: TimelineMarker, index: number) => TimelineMarker
+): TimelineState => {
+  const markerIndex = (timeline.markers ?? []).findIndex((marker) => marker.id === markerId)
+  if (markerIndex < 0) return timeline
+
+  return {
+    ...timeline,
+    markers: (timeline.markers ?? [])
+      .map((marker, index) => (marker.id === markerId ? updater(marker, index) : marker))
+      .sort(
+        (a, b) =>
+          markerPositionToBeats(a, timeline.timeSignature) -
+          markerPositionToBeats(b, timeline.timeSignature)
+      ),
+  }
+}
+
+export const removeMarkerFromTimeline = (
+  timeline: TimelineState,
+  markerId: string
+): TimelineState => ({
+  ...timeline,
+  markers: (timeline.markers ?? []).filter((marker) => marker.id !== markerId),
+})
 
 export const setCurrentTime = (timeline: TimelineState, time: TimePosition): TimelineState => ({
   ...timeline,

@@ -214,6 +214,56 @@ describe('App file menu keyboard shortcuts', () => {
     expect(screen.getByText('100%')).toBeInTheDocument()
   })
 
+  it('creates and renames markers from professional marker shortcuts', async () => {
+    render(<App />)
+
+    let event = dispatchShortcut('m')
+    expect(event.defaultPrevented).toBe(true)
+    let timeline = await saveAndGetTimeline()
+    expect(timeline.markers?.[0]).toEqual(
+      expect.objectContaining({
+        name: 'Marker 1',
+        time: { bars: 1, beats: 0, sixteenths: 0 },
+      })
+    )
+
+    event = dispatchShortcut('M', { shiftKey: true })
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByLabelText('Marker name for Marker 1')).toHaveValue('Marker 1')
+  })
+
+  it('jumps to next and previous markers from marker shortcuts', async () => {
+    render(<App />)
+
+    dispatchShortcut('m')
+    fireEvent.doubleClick(document.querySelector('canvas')!, { clientX: 280, clientY: 8 })
+
+    let event = dispatchShortcut(']')
+    expect(event.defaultPrevented).toBe(true)
+    let timeline = await saveAndGetTimeline()
+    expect(timeline.currentTime).toEqual(timeline.markers?.[1].time)
+
+    event = dispatchShortcut('[')
+    expect(event.defaultPrevented).toBe(true)
+    timeline = await saveAndGetTimeline()
+    expect(timeline.currentTime).toEqual(timeline.markers?.[0].time)
+  })
+
+  it('does not fire marker shortcuts while typing in inputs', async () => {
+    render(<App />)
+
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
+    const input = screen.getByLabelText('Project name')
+
+    fireEvent.keyDown(input, { key: 'm' })
+    fireEvent.keyDown(input, { key: 'M', shiftKey: true })
+    fireEvent.keyDown(input, { key: ']' })
+
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.markers).toBeUndefined()
+    expect(screen.queryByLabelText(/Marker name for/)).not.toBeInTheDocument()
+  })
+
   it('duplicates, nudges, and deletes selected clips from timeline shortcuts', async () => {
     render(<App />)
     createSelectedMidiClip()

@@ -207,6 +207,86 @@ describe('StorageService', () => {
       ])
     })
 
+    it('preserves timeline markers when normalizing saved projects', () => {
+      const timeline = {
+        ...createMockTimeline(['track-1']),
+        markers: [
+          {
+            id: 'marker-1',
+            name: 'Verse',
+            time: { bars: 2, beats: 0, sixteenths: 0 },
+            color: '#acd157',
+          },
+        ],
+      }
+
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.markers).toEqual([
+        {
+          id: 'marker-1',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#acd157',
+        },
+      ])
+    })
+
+    it('normalizes empty marker names when loading saved projects', () => {
+      const timeline = {
+        ...createMockTimeline(['track-1']),
+        markers: [
+          {
+            id: 'marker-1',
+            name: '   ',
+            time: { bars: 2, beats: 0, sixteenths: 0 },
+            color: '#acd157',
+          },
+        ],
+      }
+
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.markers?.[0].name).toBe('Marker 1')
+    })
+
+    it('preserves exact free marker beat positions when normalizing saved projects', () => {
+      const timeline = {
+        ...createMockTimeline(['track-1']),
+        markers: [
+          {
+            id: 'marker-1',
+            name: 'Cue',
+            time: { bars: 1, beats: 1, sixteenths: 0 },
+            beat: 1.33,
+            color: '#acd157',
+          },
+        ],
+      }
+
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.markers?.[0].beat).toBe(1.33)
+    })
+
     it('migrates old clips without a type to audio clips', () => {
       const timeline = createMockTimeline(['track-1'])
       timeline.tracks[0].clips = [

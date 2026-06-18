@@ -1,5 +1,6 @@
-import type { Clip, TimelineState } from '../timeline/types'
+import type { Clip, TimelineMarker, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
+import { clampTimePositionToTimelineStart } from '../timeline/operations'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
 import { createEmptyProjectOperationLog, type ProjectOperationLog } from '../project/events'
@@ -77,6 +78,7 @@ export const createProject = (
 }
 
 const CLIP_FADE_CURVE_TYPES = new Set(['linear', 'slow', 'fast', 'equal-power'])
+const DEFAULT_MARKER_COLOR = '#f1be32'
 
 export const normalizeClip = (clip: Clip): Clip => {
   const normalizedClip = {
@@ -105,8 +107,27 @@ export const normalizeClip = (clip: Clip): Clip => {
   }
 }
 
+const normalizeTimelineMarker = (
+  marker: TimelineMarker,
+  timeSignature: TimelineState['timeSignature'],
+  index: number
+): TimelineMarker => {
+  const beat = Number.isFinite(marker.beat) ? Math.max(0, marker.beat ?? 0) : undefined
+
+  return {
+    id: marker.id || `marker-${index + 1}`,
+    name: marker.name?.trim() || `Marker ${index + 1}`,
+    time: clampTimePositionToTimelineStart(marker.time, timeSignature),
+    ...(beat === undefined ? {} : { beat }),
+    color: marker.color || DEFAULT_MARKER_COLOR,
+  }
+}
+
 export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
+  markers: (timeline.markers ?? []).map((marker, index) =>
+    normalizeTimelineMarker(marker, timeline.timeSignature, index)
+  ),
   tracks: timeline.tracks.map((track) => ({
     ...track,
     type:

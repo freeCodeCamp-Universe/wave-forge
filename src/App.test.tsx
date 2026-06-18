@@ -665,6 +665,181 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Rename track: Track 1' })).toBeInTheDocument()
   })
 
+  it('opens marker navigation from the marker lane context menu', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+    expect(screen.queryByLabelText('Marker list')).not.toBeInTheDocument()
+
+    fireEvent.contextMenu(document.querySelector('canvas')!, {
+      clientX: 184,
+      clientY: 8,
+    })
+
+    expect(screen.getByRole('menu', { name: 'Marker context menu' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Name Section' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Jump To' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Change Color' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Duplicate' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+  })
+
+  it('applies marker context menu actions with undoable timeline changes', async () => {
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('Verse')
+    render(<App />)
+
+    await createMidiClipWithNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+    const canvas = document.querySelector('canvas')!
+
+    fireEvent.contextMenu(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    expect(promptSpy).toHaveBeenCalledWith('Rename marker', 'Marker 1')
+
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.[0].name).toBe('Verse')
+
+    fireEvent.contextMenu(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.click(screen.getByRole('button', { name: 'Green' }))
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.[0].color).toBe('#acd157')
+
+    fireEvent.contextMenu(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.click(screen.getByRole('button', { name: 'Chorus' }))
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.[0]).toEqual(
+      expect.objectContaining({ name: 'Chorus', color: '#acd157' })
+    )
+
+    fireEvent.contextMenu(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.map((marker) => marker.name)).toEqual([
+      'Chorus',
+      'Chorus Copy',
+    ])
+
+    fireEvent.contextMenu(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.map((marker) => marker.name)).toEqual([
+      'Chorus Copy',
+    ])
+  })
+
+  it('opens marker manager from View and manages markers without a timeline panel', async () => {
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('Verse')
+    render(<App />)
+
+    await createMidiClipWithNote()
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+    fireEvent.doubleClick(document.querySelector('canvas')!, { clientX: 280, clientY: 8 })
+
+    expect(screen.queryByLabelText('Marker list')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: /Markers/ }))
+
+    expect(screen.getByRole('dialog', { name: 'Marker Manager' })).toBeInTheDocument()
+    const markerTable = screen.getByRole('table', { name: 'Markers' })
+    expect(within(markerTable).getByText('Marker 1')).toBeInTheDocument()
+    expect(within(markerTable).getByText('Marker 2')).toBeInTheDocument()
+    expect(within(markerTable).getByText('2.1.1')).toBeInTheDocument()
+    expect(within(markerTable).getAllByText('#f1be32')).toHaveLength(2)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename marker: Marker 1' }))
+    expect(promptSpy).toHaveBeenCalledWith('Rename marker', 'Marker 1')
+    expect(within(markerTable).getByText('Verse')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Move marker down: Verse' }))
+    const reorderedRows = within(markerTable).getAllByRole('row')
+    expect(within(reorderedRows[1]).getByText('Marker 2')).toBeInTheDocument()
+    expect(within(reorderedRows[2]).getByText('Verse')).toBeInTheDocument()
+
+    await saveProject()
+    expect(getLastSavedProject().timeline.markers?.map((marker) => marker.name)).toEqual([
+      'Marker 2',
+      'Verse',
+    ])
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete marker: Marker 2' }))
+    expect(within(markerTable).queryByText('Marker 2')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Jump to marker: Verse' }))
+    expect(screen.queryByRole('dialog', { name: 'Marker Manager' })).not.toBeInTheDocument()
+  })
+
+  it('opens marker manager from the keyboard shortcut', () => {
+    render(<App />)
+
+    fireEvent.keyDown(window, { key: 'M', metaKey: true, shiftKey: true })
+
+    expect(screen.getByRole('dialog', { name: 'Marker Manager' })).toBeInTheDocument()
+    expect(screen.getByText('No markers yet.')).toBeInTheDocument()
+  })
+
+  it('undoes and redoes inline marker renames', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 184,
+      clientY: 8,
+    })
+
+    const input = screen.getByLabelText('Marker name for Marker 1')
+    fireEvent.change(input, { target: { value: 'Verse' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 184,
+      clientY: 8,
+    })
+    expect(screen.getByLabelText('Marker name for Verse')).toHaveValue('Verse')
+    fireEvent.keyDown(screen.getByLabelText('Marker name for Verse'), { key: 'Escape' })
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 184,
+      clientY: 8,
+    })
+    expect(screen.getByLabelText('Marker name for Marker 1')).toHaveValue('Marker 1')
+    fireEvent.keyDown(screen.getByLabelText('Marker name for Marker 1'), { key: 'Escape' })
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
+    fireEvent.doubleClick(document.querySelector('canvas')!, {
+      clientX: 184,
+      clientY: 8,
+    })
+    expect(screen.getByLabelText('Marker name for Verse')).toHaveValue('Verse')
+  })
+
+  it('undoes and redoes marker drags', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add Marker' }))
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 184, clientY: 8 })
+    fireEvent.mouseMove(canvas, { clientX: 239, clientY: 8 })
+    fireEvent.mouseUp(canvas)
+
+    fireEvent.doubleClick(canvas, { clientX: 230, clientY: 8 })
+    expect(screen.getByLabelText('Marker name for Marker 1')).toHaveValue('Marker 1')
+    fireEvent.keyDown(screen.getByLabelText('Marker name for Marker 1'), { key: 'Escape' })
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    fireEvent.doubleClick(canvas, { clientX: 184, clientY: 8 })
+    expect(screen.getByLabelText('Marker name for Marker 1')).toHaveValue('Marker 1')
+    fireEvent.keyDown(screen.getByLabelText('Marker name for Marker 1'), { key: 'Escape' })
+
+    fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
+    fireEvent.doubleClick(canvas, { clientX: 230, clientY: 8 })
+    expect(screen.getByLabelText('Marker name for Marker 1')).toHaveValue('Marker 1')
+  })
+
   it('undoes and redoes a clip move', async () => {
     render(<App />)
     await createMidiClipWithNote()

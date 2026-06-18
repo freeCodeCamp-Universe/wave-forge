@@ -443,7 +443,7 @@ describe('App file menu open project', () => {
 
     fireEvent.mouseDown(document.querySelector('canvas')!, {
       clientX: 205,
-      clientY: 45,
+      clientY: 57,
     })
 
     expect(screen.getByText('Clip Inspector')).toBeInTheDocument()

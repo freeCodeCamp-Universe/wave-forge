@@ -27,6 +27,45 @@ import {
 } from './TimelineCanvas'
 import type { Clip } from '../types'
 import { createClip, createTimelineState, createTrack } from '../types'
+import { getMarkerDisplayColor, getMarkerSectionRegions } from '../markers'
+
+describe('marker section regions', () => {
+  it('derives compact song section regions from consecutive markers', () => {
+    const timeline = {
+      ...createTimelineState(),
+      markers: [
+        {
+          id: 'marker-intro',
+          name: 'Intro',
+          time: { bars: 1, beats: 0, sixteenths: 0 },
+        },
+        {
+          id: 'marker-verse',
+          name: 'Verse',
+          time: { bars: 2, beats: 0, sixteenths: 0 },
+        },
+      ],
+    }
+
+    expect(getMarkerDisplayColor(timeline.markers[1])).toBe('#99c9ff')
+    expect(getMarkerSectionRegions(timeline, getDefaultViewport(), 600)).toEqual([
+      expect.objectContaining({
+        markerId: 'marker-intro',
+        name: 'Intro',
+        color: '#f1be32',
+        left: 0,
+        right: 200,
+      }),
+      expect.objectContaining({
+        markerId: 'marker-verse',
+        name: 'Verse',
+        color: '#99c9ff',
+        left: 200,
+        right: 600,
+      }),
+    ])
+  })
+})
 
 describe('getMidiNotePreviewRects', () => {
   const midiClip: Clip = {
@@ -257,9 +296,9 @@ describe('audio clip fade handle interaction geometry', () => {
     const timeline = createAudioFadeTimeline()
     const viewport = getDefaultViewport()
 
-    const fadeInDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 50, 44, timeline, viewport)
-    const fadeInCurveAreaHit = hitTestClip(TRACK_HEADER_WIDTH + 25, 76, timeline, viewport)
-    const fadeOutDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 150, 44, timeline, viewport)
+    const fadeInDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 50, 56, timeline, viewport)
+    const fadeInCurveAreaHit = hitTestClip(TRACK_HEADER_WIDTH + 25, 88, timeline, viewport)
+    const fadeOutDurationHit = hitTestClip(TRACK_HEADER_WIDTH + 150, 56, timeline, viewport)
 
     expect(fadeInDurationHit?.edge).toBe('fade-in')
     expect(fadeInCurveAreaHit?.edge).toBe('body')
@@ -270,9 +309,9 @@ describe('audio clip fade handle interaction geometry', () => {
     const timeline = createAudioFadeTimeline()
     const viewport = getDefaultViewport()
 
-    const bodyHit = hitTestClip(TRACK_HEADER_WIDTH + 100, 78, timeline, viewport)
-    const leftResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 2, 78, timeline, viewport)
-    const rightResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 198, 78, timeline, viewport)
+    const bodyHit = hitTestClip(TRACK_HEADER_WIDTH + 100, 90, timeline, viewport)
+    const leftResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 2, 90, timeline, viewport)
+    const rightResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 198, 90, timeline, viewport)
 
     expect(bodyHit?.edge).toBe('body')
     expect(leftResizeHit?.edge).toBe('left')
@@ -291,7 +330,7 @@ describe('automation lane geometry', () => {
     expect(rects[0]).toEqual(
       expect.objectContaining({
         trackId: 'track-1',
-        top: 110,
+        top: 122,
         height: 42,
       })
     )

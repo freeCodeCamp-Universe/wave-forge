@@ -30,6 +30,7 @@ export interface AppHeaderProps {
   onShowTimeline?: () => void
   onShowPianoRoll?: () => void
   onShowMixer?: () => void
+  onShowMarkerManager?: () => void
   onTimelineZoomIn?: () => void
   onTimelineZoomOut?: () => void
   onTimelineFitToWindow?: () => void
@@ -104,6 +105,7 @@ export function AppHeader({
   onShowTimeline,
   onShowPianoRoll,
   onShowMixer,
+  onShowMarkerManager,
   onTimelineZoomIn,
   onTimelineZoomOut,
   onTimelineFitToWindow,
@@ -334,6 +336,11 @@ export function AppHeader({
                 <DropdownItem label="Timeline" onClick={() => handleItem(onShowTimeline)} />
                 <DropdownItem label="Mixer" onClick={() => handleItem(onShowMixer)} />
                 <DropdownItem label="Piano Roll" onClick={() => handleItem(onShowPianoRoll)} />
+                <DropdownItem
+                  label="Markers"
+                  shortcut="⌘⇧M"
+                  onClick={() => handleItem(onShowMarkerManager)}
+                />
                 <DropdownSeparator />
                 <DropdownItem
                   label="Zoom In"

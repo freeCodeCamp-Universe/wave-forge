@@ -14,6 +14,14 @@ export type TrackId = string
 export type TrackType = 'audio' | 'midi'
 export type ClipFadeCurveType = 'linear' | 'slow' | 'fast' | 'equal-power'
 
+export interface TimelineMarker {
+  id: string
+  name: string
+  time: TimePosition
+  beat?: number
+  color?: string
+}
+
 export interface MidiNote {
   id: string
   pitch: number
@@ -126,6 +134,7 @@ export interface TimelineState {
   loopEnabled: boolean
   loopStart: TimePosition
   loopEnd: TimePosition
+  markers?: TimelineMarker[]
   masterAutomationLanes?: AutomationLane[]
 }
 
@@ -214,4 +223,5 @@ export const createTimelineState = (
   loopEnabled: false,
   loopStart: createTimePosition(1, 0, 0),
   loopEnd: createTimePosition(5, 0, 0),
+  markers: [],
 })
