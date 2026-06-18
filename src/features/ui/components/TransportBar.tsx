@@ -303,6 +303,9 @@ export const TransportBar = ({
   const isMissingSelectedDevice = Boolean(selectedMidiInputId) && selectedMidiInput === null
   const midiSelectValue = selectedMidiInputId ?? ''
   const hasRecordingDestinationLabel = Boolean(recordingDestinationLabel)
+  const timingValidationDescriptionId = transportValidationMessage
+    ? 'transport-timing-validation'
+    : undefined
 
   return (
     <div className="transport">
@@ -366,7 +369,7 @@ export const TransportBar = ({
           inputMode="decimal"
           maxLength={6}
           title="Project tempo in quarter-note beats per minute"
-          aria-describedby="transport-timing-validation"
+          aria-describedby={timingValidationDescriptionId}
           value={bpmInput}
           onChange={(event) => setBpmInput(sanitizeBpmInput(event.target.value))}
           onBlur={() => {
@@ -420,7 +423,7 @@ export const TransportBar = ({
             step={1}
             maxLength={2}
             aria-label="Time signature numerator"
-            aria-describedby="transport-timing-validation"
+            aria-describedby={timingValidationDescriptionId}
             value={numeratorInput}
             onChange={(event) => setNumeratorInput(event.target.value.replace(/[^0-9]/g, ''))}
             onBlur={() => {
@@ -454,7 +457,7 @@ export const TransportBar = ({
             className="transport-signature__input transport-signature__select transport-daw-input"
             aria-label="Time signature denominator"
             title="Beats per bar and beat unit"
-            aria-describedby="transport-timing-validation"
+            aria-describedby={timingValidationDescriptionId}
             value={denominatorInput}
             onChange={(event) => {
               const nextDenominatorInput = event.target.value
@@ -483,14 +486,16 @@ export const TransportBar = ({
             <option value="16">16</option>
           </select>
         </div>
-        <span
-          id="transport-timing-validation"
-          className="transport-validation-message"
-          role="status"
-          aria-live="polite"
-        >
-          {transportValidationMessage}
-        </span>
+        {transportValidationMessage && (
+          <span
+            id="transport-timing-validation"
+            className="transport-validation-message"
+            role="status"
+            aria-live="polite"
+          >
+            {transportValidationMessage}
+          </span>
+        )}
         <label className="transport-bpm-label" htmlFor="transport-count-in">
           Count
         </label>
