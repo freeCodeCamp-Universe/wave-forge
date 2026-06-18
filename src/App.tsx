@@ -135,8 +135,6 @@ type AppContextMenuState =
   | { kind: 'track'; x: number; y: number; trackId: string }
   | { kind: 'marker'; x: number; y: number; markerId: string }
 
-type WorkspaceFocusMode = 'standard' | 'arrangement' | 'midi' | 'mixing'
-
 const AUTOMATABLE_INSERT_PARAMS: Partial<
   Record<EffectType, Array<{ parameterId: string; parameterName: string }>>
 > = {
@@ -468,7 +466,6 @@ function App() {
   const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
-  const [workspaceFocusMode, setWorkspaceFocusMode] = useState<WorkspaceFocusMode>('standard')
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
@@ -557,59 +554,15 @@ function App() {
     }))
   }, [])
 
-  const applyWorkspaceFocusMode = useCallback((mode: Exclude<WorkspaceFocusMode, 'standard'>) => {
-    setWorkspaceFocusMode(mode)
-    setActiveTab(mode === 'arrangement' ? 'arrangement' : mode === 'midi' ? 'piano' : 'mixer')
-  }, [])
-
-  const restoreDefaultWorkspaceLayout = useCallback(() => {
-    setWorkspaceFocusMode('standard')
-  }, [])
-
   const showTimelineTab = useCallback(() => {
-    setWorkspaceFocusMode('standard')
     setActiveTab('arrangement')
   }, [])
   const showPianoRollTab = useCallback(() => {
-    setWorkspaceFocusMode('standard')
     setActiveTab('piano')
   }, [])
   const showMixerTab = useCallback(() => {
-    setWorkspaceFocusMode('standard')
     setActiveTab('mixer')
   }, [])
-
-  useEffect(() => {
-    const handleWorkspaceFocusShortcut = (event: KeyboardEvent) => {
-      if (
-        !event.altKey ||
-        event.metaKey ||
-        event.ctrlKey ||
-        event.shiftKey ||
-        isEditableTransportShortcutTarget(event.target)
-      ) {
-        return
-      }
-
-      if (event.key === '1') {
-        event.preventDefault()
-        applyWorkspaceFocusMode('arrangement')
-      } else if (event.key === '2') {
-        event.preventDefault()
-        applyWorkspaceFocusMode('midi')
-      } else if (event.key === '3') {
-        event.preventDefault()
-        applyWorkspaceFocusMode('mixing')
-      } else if (event.key === '0') {
-        event.preventDefault()
-        restoreDefaultWorkspaceLayout()
-      }
-    }
-
-    window.addEventListener('keydown', handleWorkspaceFocusShortcut)
-
-    return () => window.removeEventListener('keydown', handleWorkspaceFocusShortcut)
-  }, [applyWorkspaceFocusMode, restoreDefaultWorkspaceLayout])
 
   const handleTimelineZoomIn = useCallback(
     () => issueTimelineViewCommand('zoom-in'),
@@ -964,9 +917,7 @@ function App() {
         : 'No track armed for recording.'
     }
 
-    return armedRecordingTargetLabel
-      ? `Ready to record: ${armedRecordingTargetLabel}`
-      : 'No track armed. Click R on a track to arm it.'
+    return armedRecordingTargetLabel ? `Ready to record: ${armedRecordingTargetLabel}` : ''
   }, [armedRecordingTargetLabel, effectiveRecordingState, recordingTargetLabel])
 
   useEffect(() => {
@@ -1975,7 +1926,7 @@ function App() {
 
     const targetTrackIds = resolveRecordingTargetTrackIds()
     if (targetTrackIds.length === 0) {
-      setRecordingError('No track armed for recording.')
+      setRecordingError('No track armed for recording. Click R on a track to arm it.')
       return
     }
 
@@ -4136,8 +4087,6 @@ function App() {
     />
   )
 
-  const shouldShowWorkspaceInspector = workspaceFocusMode === 'standard'
-
   return (
     <div className="app">
       <AppHeader
@@ -4521,27 +4470,6 @@ function App() {
               </h2>
               <div className="app-shortcuts-modal__grid">
                 <section>
-                  <h3>Workspace Focus</h3>
-                  <dl>
-                    <div>
-                      <dt>Alt+1</dt>
-                      <dd>Arrangement Focus</dd>
-                    </div>
-                    <div>
-                      <dt>Alt+2</dt>
-                      <dd>MIDI Edit Focus</dd>
-                    </div>
-                    <div>
-                      <dt>Alt+3</dt>
-                      <dd>Mixing Focus</dd>
-                    </div>
-                    <div>
-                      <dt>Alt+0</dt>
-                      <dd>Default Layout</dd>
-                    </div>
-                  </dl>
-                </section>
-                <section>
                   <h3>Timeline</h3>
                   <dl>
                     <div>
@@ -4795,7 +4723,7 @@ function App() {
           )}
           {recordingError && (
             <div className="status-bar status-bar--error" role="alert">
-              {recordingError}
+              <span>{recordingError}</span>
               <button
                 type="button"
                 className="status-bar__dismiss"
@@ -4923,58 +4851,8 @@ function App() {
                 Mixer
               </button>
             </div>
-            <div className="workspace-focus-modes" role="group" aria-label="Workspace focus modes">
-              <span className="workspace-focus-modes__label">
-                Focus:{' '}
-                {workspaceFocusMode === 'standard'
-                  ? 'Default Layout'
-                  : workspaceFocusMode === 'arrangement'
-                    ? 'Arrangement'
-                    : workspaceFocusMode === 'midi'
-                      ? 'MIDI Edit'
-                      : 'Mixing'}
-              </span>
-              <button
-                className={`workspace-focus-mode${workspaceFocusMode === 'standard' ? ' workspace-focus-mode--active' : ''}`}
-                type="button"
-                title="Default Layout (Alt+0)"
-                aria-pressed={workspaceFocusMode === 'standard'}
-                onClick={restoreDefaultWorkspaceLayout}
-              >
-                Default Layout
-              </button>
-              <button
-                className={`workspace-focus-mode${workspaceFocusMode === 'arrangement' ? ' workspace-focus-mode--active' : ''}`}
-                type="button"
-                title="Arrangement Focus (Alt+1)"
-                aria-pressed={workspaceFocusMode === 'arrangement'}
-                onClick={() => applyWorkspaceFocusMode('arrangement')}
-              >
-                Arrangement Focus
-              </button>
-              <button
-                className={`workspace-focus-mode${workspaceFocusMode === 'midi' ? ' workspace-focus-mode--active' : ''}`}
-                type="button"
-                title="MIDI Edit Focus (Alt+2)"
-                aria-pressed={workspaceFocusMode === 'midi'}
-                onClick={() => applyWorkspaceFocusMode('midi')}
-              >
-                MIDI Edit Focus
-              </button>
-              <button
-                className={`workspace-focus-mode${workspaceFocusMode === 'mixing' ? ' workspace-focus-mode--active' : ''}`}
-                type="button"
-                title="Mixing Focus (Alt+3)"
-                aria-pressed={workspaceFocusMode === 'mixing'}
-                onClick={() => applyWorkspaceFocusMode('mixing')}
-              >
-                Mixing Focus
-              </button>
-            </div>
           </div>
-          <div
-            className={`daw-workspace daw-workspace--focus-${workspaceFocusMode}${activeTab === 'mixer' ? ' daw-workspace--mixer' : ''}`}
-          >
+          <div className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer' : ''}`}>
             {activeTab === 'arrangement' ? (
               timelineWorkspace
             ) : activeTab === 'piano' ? (
@@ -5034,7 +4912,7 @@ function App() {
                 />
               </Suspense>
             )}
-            {shouldShowWorkspaceInspector ? workspaceInspector : null}
+            {workspaceInspector}
           </div>
         </div>
       </main>

@@ -569,15 +569,6 @@ export const Timeline = ({
         >
           <ZoomIn size={13} strokeWidth={2.2} aria-hidden="true" />
         </button>
-        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
-          BPM: {timeline.bpm}
-        </span>
-        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
-          Tracks: {timeline.tracks.length}
-        </span>
-        <span className="timeline__toolbar-label timeline__toolbar-label--spaced">
-          Snap: {snapEnabled ? 'On' : 'Off'}
-        </span>
         <div className="timeline__toolbar-actions">
           <button
             type="button"

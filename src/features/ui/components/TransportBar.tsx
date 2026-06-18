@@ -138,24 +138,6 @@ export const TransportBar = ({
     availableMidiInputs.find((input) => input.id === selectedMidiInputId) ?? null
   const hasMidiInputs = availableMidiInputs.length > 0
   const isMissingSelectedDevice = Boolean(selectedMidiInputId) && selectedMidiInput === null
-  const isWaitingForDevice =
-    isMissingSelectedDevice ||
-    midiConnectionStatus === 'requesting' ||
-    (midiConnectionStatus === 'ready' && !hasMidiInputs)
-  const midiStatusLabel =
-    selectedMidiInput?.connectionState === 'connected'
-      ? 'Connected'
-      : selectedMidiInput?.connectionState === 'disconnected'
-        ? 'Disconnected'
-        : isWaitingForDevice
-          ? 'Waiting for device'
-          : 'Disconnected'
-  const midiStatusClass =
-    midiStatusLabel === 'Connected'
-      ? 'transport-midi__status--connected'
-      : midiStatusLabel === 'Waiting for device'
-        ? 'transport-midi__status--waiting'
-        : 'transport-midi__status--disconnected'
   const midiSelectValue = selectedMidiInputId ?? ''
   const hasRecordingDestinationLabel = Boolean(recordingDestinationLabel)
 
@@ -306,7 +288,7 @@ export const TransportBar = ({
                   : 'No MIDI inputs'}
             </option>
             {isMissingSelectedDevice && (
-              <option value={selectedMidiInputId ?? ''}>Waiting for selected device</option>
+              <option value={selectedMidiInputId ?? ''}>Selected device unavailable</option>
             )}
             {availableMidiInputs.map((input) => (
               <option key={input.id} value={input.id}>
@@ -315,13 +297,6 @@ export const TransportBar = ({
               </option>
             ))}
           </select>
-          <span
-            className={`transport-midi__status ${midiStatusClass}`}
-            role="status"
-            aria-live="polite"
-          >
-            {midiStatusLabel}
-          </span>
         </div>
         {hasRecordingDestinationLabel && (
           <div

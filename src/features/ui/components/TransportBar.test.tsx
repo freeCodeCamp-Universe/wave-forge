@@ -46,7 +46,7 @@ describe('TransportBar MIDI selector', () => {
     })
 
     expect(screen.getByLabelText('MIDI')).toHaveDisplayValue('No MIDI inputs')
-    expect(screen.getByRole('status')).toHaveTextContent('Waiting for device')
+    expect(screen.queryByText('Waiting for device')).not.toBeInTheDocument()
   })
 
   it('shows connected and disconnected device names', () => {
@@ -71,7 +71,6 @@ describe('TransportBar MIDI selector', () => {
 
     expect(screen.getByLabelText('MIDI')).toHaveDisplayValue('Launchkey Mini MK3')
     expect(screen.getByRole('option', { name: 'Studio Keyboard (Disconnected)' })).toBeVisible()
-    expect(screen.getByRole('status')).toHaveTextContent('Connected')
   })
 
   it('selects the active MIDI input', () => {
@@ -112,7 +111,6 @@ describe('TransportBar MIDI selector', () => {
     })
 
     expect(screen.getByLabelText('MIDI')).toHaveDisplayValue('Launchkey Mini MK3 (Disconnected)')
-    expect(screen.getByRole('status')).toHaveTextContent('Disconnected')
   })
 })
 
