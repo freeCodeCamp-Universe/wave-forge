@@ -193,6 +193,81 @@ describe('mixer operations', () => {
     ).toBeTruthy()
   })
 
+  it('orders mixer track channels to match reordered timeline tracks while preserving channel state', () => {
+    const state = createMixerStateFromTracks([
+      {
+        id: 'track-1',
+        name: 'Lead',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+      {
+        id: 'track-2',
+        name: 'Bass',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ])
+    const withMixerEdits = setChannelVolume(
+      setSendLevel(state, 'track-1', 'track-1-send-aux-reverb', 0.6),
+      'track-2',
+      -9
+    )
+
+    const next = reconcileMixerStateWithTracks(
+      [
+        {
+          id: 'track-2',
+          name: 'Bass',
+          volume: 1,
+          pan: 0,
+          muted: false,
+          solo: false,
+          isArmed: true,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+        {
+          id: 'track-1',
+          name: 'Lead',
+          volume: 1,
+          pan: 0,
+          muted: false,
+          solo: false,
+          isArmed: false,
+          clips: [],
+          eqLow: 0,
+          eqMid: 0,
+          eqHigh: 0,
+        },
+      ],
+      withMixerEdits
+    )
+
+    expect(next.trackChannels.map((channel) => channel.trackId)).toEqual(['track-2', 'track-1'])
+    expect(next.trackChannels[0].volumeDb).toBe(-9)
+    expect(next.trackChannels[0].armed).toBe(true)
+    expect(
+      next.trackChannels[1].sends.find((send) => send.destinationChannelId === 'aux-reverb')?.level
+    ).toBe(0.6)
+  })
+
   it('mirrors timeline arm, mute, and solo flags when reconciling tracks', () => {
     const staleMixerState = createState()
     staleMixerState.trackChannels[0] = {

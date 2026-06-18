@@ -36,6 +36,7 @@ import {
   updateTrackInTimeline,
   toggleTrackArmInTimeline,
   removeTrackFromTimeline,
+  reorderTrackInTimeline,
   setCurrentTime,
   setBpm,
   setTimeSignature,
@@ -738,6 +739,41 @@ describe('TimelineState', () => {
       state = addTrackToTimeline(state, createTrack('track-1', 'Test'))
       state = removeTrackFromTimeline(state, 'track-1')
       expect(state.tracks).toHaveLength(0)
+    })
+  })
+
+  describe('reorderTrackInTimeline', () => {
+    it('reorders a track while preserving track contents and state', () => {
+      const timeline = createTimelineState()
+      const first = {
+        ...createTrack('track-1', 'Lead'),
+        isArmed: true,
+        automationLanes: [
+          {
+            id: 'automation-1',
+            target: { type: 'track-volume' as const, trackId: 'track-1' },
+            points: [{ id: 'point-1', beat: 0, value: 0.5 }],
+          },
+        ],
+        clips: [
+          createClip(
+            'clip-1',
+            'Take',
+            createTimePosition(),
+            createTimePosition(1, 1, 0),
+            '#99c9ff',
+            'audio-1'
+          ),
+        ],
+      }
+      const second = createTrack('track-2', 'Bass')
+      const third = createTrack('track-3', 'Drums')
+      timeline.tracks = [first, second, third]
+
+      const reordered = reorderTrackInTimeline(timeline, 'track-1', 2)
+
+      expect(reordered.tracks.map((track) => track.id)).toEqual(['track-2', 'track-3', 'track-1'])
+      expect(reordered.tracks[2]).toEqual(first)
     })
   })
 

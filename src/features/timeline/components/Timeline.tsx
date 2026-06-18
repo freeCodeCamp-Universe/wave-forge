@@ -20,6 +20,7 @@ import {
   moveClipInTrack,
   moveClipToTrack,
   resolveMidiClipOverlap,
+  reorderTrackInTimeline,
   resizeClipInTrack,
 } from '../operations'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
@@ -117,6 +118,10 @@ export const Timeline = ({
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
   const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null)
   const [draftTrackName, setDraftTrackName] = useState('')
+  const [trackDragState, setTrackDragState] = useState<{
+    sourceTrackId: string
+    dropIndex: number
+  } | null>(null)
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
@@ -202,6 +207,48 @@ export const Timeline = ({
     },
     [onSelectTrack]
   )
+
+  const getTrackDropIndex = useCallback((event: DragEvent, trackIndex: number): number => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return event.clientY < rect.top + rect.height / 2 ? trackIndex : trackIndex + 1
+  }, [])
+
+  const handleTrackDragStart = useCallback((event: DragEvent, trackId: string) => {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('application/x-waveforge-track', trackId)
+    setTrackDragState({ sourceTrackId: trackId, dropIndex: -1 })
+  }, [])
+
+  const handleTrackDragOver = useCallback(
+    (event: DragEvent, trackIndex: number) => {
+      const sourceTrackId =
+        trackDragState?.sourceTrackId || event.dataTransfer.getData('application/x-waveforge-track')
+      if (!sourceTrackId) return
+
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'move'
+      setTrackDragState({ sourceTrackId, dropIndex: getTrackDropIndex(event, trackIndex) })
+    },
+    [getTrackDropIndex, trackDragState?.sourceTrackId]
+  )
+
+  const handleTrackDrop = useCallback(
+    (event: DragEvent, trackIndex: number) => {
+      const sourceTrackId =
+        trackDragState?.sourceTrackId || event.dataTransfer.getData('application/x-waveforge-track')
+      if (!sourceTrackId || !onTimelineChange) return
+
+      event.preventDefault()
+      const dropIndex = getTrackDropIndex(event, trackIndex)
+      setTrackDragState(null)
+      onTimelineChange(reorderTrackInTimeline(timeline, sourceTrackId, dropIndex))
+    },
+    [getTrackDropIndex, onTimelineChange, timeline, trackDragState?.sourceTrackId]
+  )
+
+  const handleTrackDragEnd = useCallback(() => {
+    setTrackDragState(null)
+  }, [])
 
   const beginTrackRename = useCallback(
     (trackId: string) => {
@@ -409,12 +456,19 @@ export const Timeline = ({
               track,
               automationLaneTargetsByTrack[track.id]
             )
+            const dropBefore =
+              trackDragState?.sourceTrackId !== track.id && trackDragState?.dropIndex === index
+            const dropAfter =
+              trackDragState?.sourceTrackId !== track.id && trackDragState?.dropIndex === index + 1
 
             return (
               <div key={track.id}>
                 <div
-                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}`}
+                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
                   style={{ top: trackTop }}
+                  draggable={!renamingTrackId}
+                  onDragStart={(event) => handleTrackDragStart(event, track.id)}
+                  onDragEnd={handleTrackDragEnd}
                   onClick={() => handleTrackSelect(track.id)}
                   onContextMenu={(event) => {
                     event.preventDefault()
@@ -425,6 +479,10 @@ export const Timeline = ({
                   role="button"
                   tabIndex={0}
                   onDragOver={(event) => {
+                    if (trackDragState?.sourceTrackId) {
+                      handleTrackDragOver(event, index)
+                      return
+                    }
                     if (
                       track.type === 'midi' &&
                       Array.from(event.dataTransfer.items).some((item) =>
@@ -435,7 +493,13 @@ export const Timeline = ({
                       event.dataTransfer.dropEffect = 'copy'
                     }
                   }}
-                  onDrop={(event) => handleTrackSampleDrop(track.id, event)}
+                  onDrop={(event) => {
+                    if (trackDragState?.sourceTrackId) {
+                      handleTrackDrop(event, index)
+                      return
+                    }
+                    handleTrackSampleDrop(track.id, event)
+                  }}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault()

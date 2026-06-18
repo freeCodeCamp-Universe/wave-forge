@@ -182,6 +182,31 @@ describe('StorageService', () => {
       expect(project.mixerState.trackChannels[1].volumeDb).toBe(0)
     })
 
+    it('preserves reordered track order when normalizing saved projects', () => {
+      const timeline = createMockTimeline(['track-3', 'track-1', 'track-2'])
+      const mixerState = createMixerStateFromTracks([...timeline.tracks.slice().reverse()])
+
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        timeline,
+        mixerState,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.tracks.map((track) => track.id)).toEqual([
+        'track-3',
+        'track-1',
+        'track-2',
+      ])
+      expect(project.mixerState.trackChannels.map((channel) => channel.trackId)).toEqual([
+        'track-3',
+        'track-1',
+        'track-2',
+      ])
+    })
+
     it('migrates old clips without a type to audio clips', () => {
       const timeline = createMockTimeline(['track-1'])
       timeline.tracks[0].clips = [

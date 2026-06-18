@@ -158,6 +158,57 @@ describe('Timeline track controls', () => {
     expect(onSampleDrop).toHaveBeenCalledWith('track-2', sample)
   })
 
+  it('reorders tracks by dragging track headers', () => {
+    const onTimelineChange = vi.fn()
+    const data = new Map<string, string>()
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      items: [],
+      setData: vi.fn((type: string, value: string) => data.set(type, value)),
+      getData: vi.fn((type: string) => data.get(type) ?? ''),
+    }
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onTimelineChange={onTimelineChange}
+      />
+    )
+
+    const firstRow = screen
+      .getByRole('button', { name: 'Rename track: Track 1' })
+      .closest('.timeline-track-controls__row')
+    const secondRow = screen
+      .getByRole('button', { name: 'Rename track: Track 2' })
+      .closest('.timeline-track-controls__row')
+
+    expect(firstRow).not.toBeNull()
+    expect(secondRow).not.toBeNull()
+    vi.spyOn(secondRow!, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 80,
+      top: 80,
+      left: 0,
+      bottom: 160,
+      right: 180,
+      width: 180,
+      height: 80,
+      toJSON: () => ({}),
+    })
+
+    fireEvent.dragStart(firstRow!, { dataTransfer })
+    fireEvent.dragOver(secondRow!, { dataTransfer, clientY: 140 })
+    fireEvent.drop(secondRow!, { dataTransfer, clientY: 140 })
+
+    expect(onTimelineChange).toHaveBeenCalledTimes(1)
+    expect(
+      onTimelineChange.mock.calls[0][0].tracks.map((track: { id: string }) => track.id)
+    ).toEqual(['track-2', 'track-1'])
+  })
+
   it('exposes a command for creating a MIDI clip', () => {
     const onCreateMidiClip = vi.fn()
 

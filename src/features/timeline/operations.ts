@@ -530,6 +530,29 @@ export const removeTrackFromTimeline = (
   tracks: timeline.tracks.filter((track) => track.id !== trackId),
 })
 
+export const reorderTrackInTimeline = (
+  timeline: TimelineState,
+  sourceTrackId: string,
+  targetIndex: number
+): TimelineState => {
+  const sourceIndex = timeline.tracks.findIndex((track) => track.id === sourceTrackId)
+  if (sourceIndex < 0) return timeline
+
+  const tracks = [...timeline.tracks]
+  const [movedTrack] = tracks.splice(sourceIndex, 1)
+  const nextIndex = Math.max(0, Math.min(tracks.length, targetIndex))
+  tracks.splice(nextIndex, 0, movedTrack)
+
+  if (tracks.every((track, index) => track.id === timeline.tracks[index]?.id)) {
+    return timeline
+  }
+
+  return {
+    ...timeline,
+    tracks,
+  }
+}
+
 export const setCurrentTime = (timeline: TimelineState, time: TimePosition): TimelineState => ({
   ...timeline,
   currentTime: clampTimePositionToTimelineStart(time, timeline.timeSignature),

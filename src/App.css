@@ -1896,6 +1896,29 @@ button.mixer-slot {
   cursor: pointer;
 }
 
+.timeline-track-controls__row--drop-before::before,
+.timeline-track-controls__row--drop-after::after {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--highlight-color, #99c9ff);
+  box-shadow:
+    0 0 0 1px rgba(10, 10, 35, 0.9),
+    0 0 10px rgba(153, 201, 255, 0.58);
+  content: '';
+  pointer-events: none;
+}
+
+.timeline-track-controls__row--drop-before::before {
+  top: 2px;
+}
+
+.timeline-track-controls__row--drop-after::after {
+  bottom: 2px;
+}
+
 .timeline-track-controls__name,
 .timeline-track-controls__name-input {
   width: 100%;
