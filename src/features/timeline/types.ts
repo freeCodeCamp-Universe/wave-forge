@@ -77,6 +77,9 @@ export interface Clip {
   startTime: TimePosition
   duration: TimePosition
   color: string
+  clipGain?: number
+  fadeInBeats?: number
+  fadeOutBeats?: number
   type?: 'audio' | 'midi'
   audioBufferId?: string
   audioAssetId?: string
@@ -143,6 +146,9 @@ export const createClip = (
   startTime,
   duration,
   color,
+  clipGain: 1,
+  fadeInBeats: 0,
+  fadeOutBeats: 0,
   audioBufferId,
   waveformData,
 })
@@ -160,6 +166,9 @@ export const createMidiClip = (
   startTime,
   duration,
   color,
+  clipGain: 1,
+  fadeInBeats: 0,
+  fadeOutBeats: 0,
   type: 'midi',
   notes,
 })

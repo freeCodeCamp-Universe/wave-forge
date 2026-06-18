@@ -18,6 +18,11 @@ import type {
   MixerState,
   MixerTrackChannel,
 } from '../../mixer/types'
+import {
+  applyClipGainEnvelope,
+  getClipEnvelopeSeconds,
+  type SchedulableAudioParam,
+} from '../clipEnvelope'
 
 export interface TrackSignalChain {
   input: Tone.Gain
@@ -71,6 +76,7 @@ export class MultiTrackPlaybackEngine {
   private trackChains: Map<string, TrackSignalChain> = new Map()
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
+  private clipGainNodes: Map<string, Tone.Gain> = new Map()
   private midiSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
   private midiSynthSignatures: Map<string, string> = new Map()
   private midiAuditionSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
@@ -528,7 +534,14 @@ export class MultiTrackPlaybackEngine {
           continue
         }
 
+        const envelope = getClipEnvelopeSeconds({
+          clip,
+          track,
+          timeSignature: timeline.timeSignature,
+          bpm: timeline.bpm,
+        })
         const player = new Tone.Player()
+        const clipGain = new Tone.Gain(envelope.gain)
         const loadPromise = new Promise<void>((resolve) => {
           player
             .load(clip.audioBufferId!)
@@ -544,10 +557,23 @@ export class MultiTrackPlaybackEngine {
 
         loadPromises.push(loadPromise)
 
-        player.connect(chain.gain)
+        player.connect(clipGain)
+        clipGain.connect(chain.gain)
         player.sync().start(scheduledStartTime, offset, scheduledDuration)
 
+        const envelopeEventId = Tone.getTransport().scheduleOnce((audioTime: number) => {
+          applyClipGainEnvelope(
+            clipGain.gain as unknown as SchedulableAudioParam,
+            envelope,
+            audioTime,
+            scheduledDuration,
+            offset
+          )
+        }, scheduledStartTime)
+        this.automationEventIds.push(Number(envelopeEventId))
+
         this.players.set(clip.id, player)
+        this.clipGainNodes.set(clip.id, clipGain)
         stats.audioClipCount++
       }
     }
@@ -1105,6 +1131,11 @@ export class MultiTrackPlaybackEngine {
       player.dispose()
     }
     this.players.clear()
+    for (const clipGain of this.clipGainNodes.values()) {
+      clipGain.disconnect()
+      clipGain.dispose()
+    }
+    this.clipGainNodes.clear()
   }
 
   private disposeTrackChains(): void {

@@ -1,5 +1,5 @@
 import { memo, type RefObject } from 'react'
-import type { AutomationTarget, TimelineState, TimePosition } from '../../timeline/types'
+import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
 import type { TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
@@ -15,6 +15,7 @@ export interface TimelineContainerProps {
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
+  onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -55,6 +56,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   onSelectedClipChange,
   onSelectedClipIdsChange,
   onClipContextMenu,
+  onClipChange,
   onCreateMidiClip,
   onSeek,
   onLoopRegionChange,
@@ -107,6 +109,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onSelectedClipChange={onSelectedClipChange}
         onSelectedClipIdsChange={onSelectedClipIdsChange}
         onClipContextMenu={onClipContextMenu}
+        onClipChange={onClipChange}
         onCreateMidiClip={onCreateMidiClip}
         onTimelineChange={onTimelineChange}
         onSeek={onSeek}

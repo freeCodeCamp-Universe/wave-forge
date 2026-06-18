@@ -7,22 +7,15 @@ import {
   setInsertParams,
 } from '../../mixer/operations'
 
-const { loadFromBlobMock, encodeWAVMock } = vi.hoisted(() => ({
-  loadFromBlobMock: vi.fn(),
+const { encodeWAVMock } = vi.hoisted(() => ({
   encodeWAVMock: vi.fn(),
-}))
-
-vi.mock('./AudioBufferLoader', () => ({
-  audioBufferLoader: {
-    loadFromBlob: loadFromBlobMock,
-  },
 }))
 
 vi.mock('./wav-encoder', () => ({
   encodeWAV: encodeWAVMock,
 }))
 
-import { OfflineRenderer } from './OfflineRenderer'
+import { OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE, OfflineRenderer } from './OfflineRenderer'
 
 const createTimeline = (): TimelineState => ({
   tracks: [],
@@ -58,6 +51,7 @@ describe('OfflineRenderer', () => {
       cancelScheduledValues: ReturnType<typeof vi.fn>
       setValueAtTime: ReturnType<typeof vi.fn>
       linearRampToValueAtTime: ReturnType<typeof vi.fn>
+      setValueCurveAtTime: ReturnType<typeof vi.fn>
     }
     connect: ReturnType<typeof vi.fn>
     disconnect: ReturnType<typeof vi.fn>
@@ -117,6 +111,7 @@ describe('OfflineRenderer', () => {
         cancelScheduledValues: vi.fn(),
         setValueAtTime: vi.fn(),
         linearRampToValueAtTime: vi.fn(),
+        setValueCurveAtTime: vi.fn(),
       },
       connect: vi.fn(),
       disconnect: vi.fn(),
@@ -180,10 +175,19 @@ describe('OfflineRenderer', () => {
     return delay
   })
   const startRenderingMock = vi.fn(async () => renderedBuffer)
+  const decodedAudioBuffer = {
+    sampleRate: 44100,
+    numberOfChannels: 1,
+    length: 132300,
+    duration: 3,
+    getChannelData: () => new Float32Array(132300),
+  } as unknown as AudioBuffer
+  const decodeAudioDataMock = vi.fn(async () => decodedAudioBuffer)
 
   const offlineAudioContextCtor = vi.fn(() => ({
     destination: { id: 'dest' },
     currentTime: 0,
+    decodeAudioData: decodeAudioDataMock,
     createGain: createGainMock,
     createBufferSource: createBufferSourceMock,
     createOscillator: createOscillatorMock,
@@ -209,7 +213,7 @@ describe('OfflineRenderer', () => {
     })
 
     encodeWAVMock.mockReturnValue(wavBlob)
-    loadFromBlobMock.mockResolvedValue({ id: 'decoded-buffer' })
+    decodeAudioDataMock.mockResolvedValue(decodedAudioBuffer)
   })
 
   it('renders and returns the rendered buffer and encoded wav blob', async () => {
@@ -221,6 +225,63 @@ describe('OfflineRenderer', () => {
     expect(startRenderingMock).toHaveBeenCalledTimes(1)
     expect(encodeWAVMock).toHaveBeenCalledWith(renderedBuffer, createConfig())
     expect(result).toEqual({ audioBuffer: renderedBuffer, blob: wavBlob })
+  })
+
+  it('renders without referencing AudioContext when it is unavailable', async () => {
+    Object.defineProperty(globalThis, 'AudioContext', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    })
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await expect(
+      renderer.render(
+        timeline,
+        new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+        createConfig()
+      )
+    ).resolves.toEqual({ audioBuffer: renderedBuffer, blob: wavBlob })
+    expect(decodeAudioDataMock).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails gracefully when offline audio rendering is unavailable', async () => {
+    Object.defineProperty(globalThis, 'OfflineAudioContext', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    })
+    const renderer = new OfflineRenderer()
+
+    await expect(renderer.render(createTimeline(), new Map(), createConfig())).rejects.toThrow(
+      OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE
+    )
+    expect(offlineAudioContextCtor).not.toHaveBeenCalled()
   })
 
   it('reports expected phase progression with final completion', async () => {
@@ -292,8 +353,7 @@ describe('OfflineRenderer', () => {
 
     await renderer.render(timeline, blobs, createConfig())
 
-    expect(loadFromBlobMock).toHaveBeenCalledTimes(1)
-    expect(loadFromBlobMock).toHaveBeenCalledWith('audio-a', expect.any(Blob))
+    expect(decodeAudioDataMock).toHaveBeenCalledTimes(1)
   })
 
   it('schedules clips in seconds and applies track gain in linear scale', async () => {
@@ -307,7 +367,7 @@ describe('OfflineRenderer', () => {
       getChannelData: () => new Float32Array(1000),
     } as unknown as AudioBuffer
 
-    loadFromBlobMock.mockResolvedValue(decodedBuffer)
+    decodeAudioDataMock.mockResolvedValue(decodedBuffer)
 
     const timeline = createTimeline()
     timeline.bpm = 120
@@ -342,18 +402,20 @@ describe('OfflineRenderer', () => {
       createConfig({ startTime: 0.5 })
     )
 
-    expect(createGainMock).toHaveBeenCalledTimes(1)
+    expect(createGainMock).toHaveBeenCalledTimes(2)
     expect(createdGainNodes[0].gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
 
     expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
     expect(createdSourceNodes[0].buffer).toBe(decodedBuffer)
+    expect(createdSourceNodes[0].connect).toHaveBeenCalledWith(createdGainNodes[1])
+    expect(createdGainNodes[1].connect).toHaveBeenCalledWith(createdGainNodes[0])
     expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 2)
   })
 
   it('clips scheduled audio duration to the decoded buffer length', async () => {
     const renderer = new OfflineRenderer()
 
-    loadFromBlobMock.mockResolvedValue({
+    decodeAudioDataMock.mockResolvedValue({
       sampleRate: 44100,
       numberOfChannels: 1,
       length: 44100,
@@ -399,7 +461,7 @@ describe('OfflineRenderer', () => {
   it('preserves timeline volume values that are already linear gain', async () => {
     const renderer = new OfflineRenderer()
 
-    loadFromBlobMock.mockResolvedValue({ id: 'decoded-buffer' })
+    decodeAudioDataMock.mockResolvedValue(decodedAudioBuffer)
 
     const timeline = createTimeline()
     timeline.tracks = [
@@ -434,6 +496,59 @@ describe('OfflineRenderer', () => {
     )
 
     expect(createdGainNodes[0].gain.value).toBe(0.5)
+  })
+
+  it('applies clip gain and fade envelopes during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+
+    decodeAudioDataMock.mockResolvedValue({
+      sampleRate: 44100,
+      numberOfChannels: 1,
+      length: 88200,
+      duration: 2,
+      getChannelData: () => new Float32Array(88200),
+    } as unknown as AudioBuffer)
+
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 4, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+            clipGain: 0.6,
+            fadeInBeats: 1,
+            fadeOutBeats: 1,
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ duration: 2 })
+    )
+
+    const clipGainNode = createdGainNodes[1]
+    expect(clipGainNode.gain.setValueAtTime).toHaveBeenCalledWith(0, 0)
+    expect(clipGainNode.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.6, 0.5)
+    expect(clipGainNode.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2)
   })
 
   it('applies compressor and filter mixer inserts during offline rendering', async () => {
@@ -684,7 +799,7 @@ describe('OfflineRenderer', () => {
             id: 'rendered',
             name: 'Rendered',
             startTime: { bars: 1, beats: 0, sixteenths: 0 },
-            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
             color: '#f1be32',
             audioBufferId: 'audio-rendered',
           },
@@ -785,7 +900,7 @@ describe('OfflineRenderer', () => {
             id: 'audio-clip',
             name: 'Audio Clip',
             startTime: { bars: 1, beats: 0, sixteenths: 0 },
-            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
             color: '#99c9ff',
             audioBufferId: 'audio-a',
           },

@@ -28,6 +28,17 @@ const getAudioAssetStatus = (clip: Clip): string => {
 const getWaveformStatus = (clip: Clip): string =>
   clip.waveformData && clip.waveformData.length > 0 ? 'Available' : 'Missing'
 
+const getSafeNumberValue = (value: number | undefined, fallback: number): number =>
+  Number.isFinite(value) ? (value ?? fallback) : fallback
+
+const getAudioClipGain = (clip: Clip): number =>
+  Math.max(0, Math.min(2, getSafeNumberValue(clip.clipGain, 1)))
+
+const getAudioClipFade = (value: number | undefined): number =>
+  Math.max(0, getSafeNumberValue(value, 0))
+
+const formatGain = (gain: number): string => `${Math.round(gain * 100)}%`
+
 const sanitizeTimeValue = (field: TimeField, value: string): number => {
   const parsed = Number.parseInt(value, 10)
   const fallback = field === 'bars' ? 1 : 0
@@ -156,6 +167,48 @@ export const ClipInspector = ({
             <div className="clip-inspector__meta">
               <span>Audio asset</span>
               <strong>{getAudioAssetStatus(clip)}</strong>
+            </div>
+            <label className="clip-inspector__control clip-inspector__control--stacked">
+              <span>Clip Gain</span>
+              <input
+                type="range"
+                min="0"
+                max="2"
+                step="0.01"
+                value={getAudioClipGain(clip)}
+                onChange={(event) =>
+                  onClipChange?.({ clipGain: Number.parseFloat(event.target.value) })
+                }
+              />
+              <strong>{formatGain(getAudioClipGain(clip))}</strong>
+            </label>
+            <label className="clip-inspector__control">
+              <span>Fade in</span>
+              <input
+                type="number"
+                min="0"
+                step="0.25"
+                value={getAudioClipFade(clip.fadeInBeats)}
+                onChange={(event) =>
+                  onClipChange?.({ fadeInBeats: Number.parseFloat(event.target.value) || 0 })
+                }
+              />
+            </label>
+            <label className="clip-inspector__control">
+              <span>Fade out</span>
+              <input
+                type="number"
+                min="0"
+                step="0.25"
+                value={getAudioClipFade(clip.fadeOutBeats)}
+                onChange={(event) =>
+                  onClipChange?.({ fadeOutBeats: Number.parseFloat(event.target.value) || 0 })
+                }
+              />
+            </label>
+            <div className="clip-inspector__meta">
+              <span>Fade unit</span>
+              <strong>Beats</strong>
             </div>
           </>
         )}

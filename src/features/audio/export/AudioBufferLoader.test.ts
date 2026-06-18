@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AudioBufferLoader } from './AudioBufferLoader'
+import { AUDIO_DECODING_UNSUPPORTED_MESSAGE, AudioBufferLoader } from './AudioBufferLoader'
 
 const createMockAudioBuffer = (): AudioBuffer => {
   return {
@@ -21,6 +21,7 @@ const createBlobLike = (payload: string): Blob => {
 describe('AudioBufferLoader', () => {
   let loader: AudioBufferLoader
   let originalAudioContext: typeof globalThis.AudioContext | undefined
+  let originalWebkitAudioContext: unknown
 
   const closeSpy = vi.fn(async () => undefined)
   const decodeAudioDataSpy = vi.fn(async () => createMockAudioBuffer())
@@ -32,6 +33,9 @@ describe('AudioBufferLoader', () => {
   beforeEach(() => {
     loader = new AudioBufferLoader()
     originalAudioContext = globalThis.AudioContext
+    originalWebkitAudioContext = (
+      globalThis as typeof globalThis & { webkitAudioContext?: unknown }
+    ).webkitAudioContext
 
     closeSpy.mockClear()
     decodeAudioDataSpy.mockClear()
@@ -51,6 +55,11 @@ describe('AudioBufferLoader', () => {
       writable: true,
       configurable: true,
       value: originalAudioContext,
+    })
+    Object.defineProperty(globalThis, 'webkitAudioContext', {
+      writable: true,
+      configurable: true,
+      value: originalWebkitAudioContext,
     })
   })
 
@@ -103,5 +112,39 @@ describe('AudioBufferLoader', () => {
     await loader.loadFromBlob('second', createBlobLike('y'))
 
     expect(audioContextCtor).toHaveBeenCalledTimes(2)
+  })
+
+  it('uses webkitAudioContext when standard AudioContext is unavailable', async () => {
+    Object.defineProperty(globalThis, 'AudioContext', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    })
+    Object.defineProperty(globalThis, 'webkitAudioContext', {
+      writable: true,
+      configurable: true,
+      value: audioContextCtor,
+    })
+
+    await loader.loadFromBlob('webkit', createBlobLike('x'))
+
+    expect(audioContextCtor).toHaveBeenCalledTimes(1)
+  })
+
+  it('fails clearly when no audio context constructor is available', async () => {
+    Object.defineProperty(globalThis, 'AudioContext', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    })
+    Object.defineProperty(globalThis, 'webkitAudioContext', {
+      writable: true,
+      configurable: true,
+      value: undefined,
+    })
+
+    await expect(loader.loadFromBlob('unsupported', createBlobLike('x'))).rejects.toThrow(
+      AUDIO_DECODING_UNSUPPORTED_MESSAGE
+    )
   })
 })

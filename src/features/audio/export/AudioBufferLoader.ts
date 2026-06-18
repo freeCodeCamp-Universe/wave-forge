@@ -1,10 +1,36 @@
+type AudioContextConstructor = new () => AudioContext
+
+const getBrowserGlobal = (): typeof globalThis & {
+  webkitAudioContext?: AudioContextConstructor
+} =>
+  (typeof window !== 'undefined' ? window : globalThis) as typeof globalThis & {
+    webkitAudioContext?: AudioContextConstructor
+  }
+
+export const AUDIO_DECODING_UNSUPPORTED_MESSAGE = 'Audio decoding is not supported in this browser.'
+
+export const getAudioContextConstructor = (): AudioContextConstructor | null => {
+  const browserGlobal = getBrowserGlobal()
+  return (
+    (globalThis.AudioContext as AudioContextConstructor | undefined) ??
+    (browserGlobal.AudioContext as AudioContextConstructor | undefined) ??
+    browserGlobal.webkitAudioContext ??
+    null
+  )
+}
+
 export class AudioBufferLoader {
   private cache: Map<string, AudioBuffer> = new Map()
   private context: AudioContext | null = null
 
   private getContext(): AudioContext {
     if (!this.context) {
-      this.context = new AudioContext()
+      const AudioContextCtor = getAudioContextConstructor()
+      if (!AudioContextCtor) {
+        throw new Error(AUDIO_DECODING_UNSUPPORTED_MESSAGE)
+      }
+
+      this.context = new AudioContextCtor()
     }
     return this.context
   }

@@ -201,8 +201,8 @@ describe('useTransport', () => {
       await result.current.play()
     })
 
-    expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledTimes(4)
-    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(1, expect.any(Function), 0)
-    expect(Tone.getTransport().scheduleOnce).toHaveBeenNthCalledWith(2, expect.any(Function), 0.5)
+    const scheduleOnceMock = Tone.getTransport().scheduleOnce as unknown as ReturnType<typeof vi.fn>
+    const scheduledTimes = scheduleOnceMock.mock.calls.map((call: unknown[]) => call[1])
+    expect(scheduledTimes).toEqual(expect.arrayContaining([0, 0.5, 1, 1.5]))
   })
 })

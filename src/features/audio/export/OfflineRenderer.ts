@@ -9,11 +9,40 @@ import type { MixerInsertSlot } from '../../mixer/types'
 import { midiClipToScheduledNotes } from '../scheduler'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
+import { applyClipGainEnvelope, getClipEnvelopeSeconds } from '../clipEnvelope'
+import { getClipAudioRenderId, getInstrumentSampleRenderId } from './audioAssetResolver'
 import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './types'
-import { audioBufferLoader } from './AudioBufferLoader'
 import { encodeWAV } from './wav-encoder'
 
 type ProgressCallback = (progress: RenderProgress) => void
+type OfflineAudioContextConstructor = new (
+  numberOfChannels: number,
+  length: number,
+  sampleRate: number
+) => OfflineAudioContext
+
+export const OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE =
+  'Offline audio rendering is not supported in this browser.'
+
+const getBrowserGlobal = (): typeof globalThis & {
+  webkitOfflineAudioContext?: OfflineAudioContextConstructor
+} =>
+  (typeof window !== 'undefined' ? window : globalThis) as typeof globalThis & {
+    webkitOfflineAudioContext?: OfflineAudioContextConstructor
+  }
+
+export const getOfflineAudioContextConstructor = (): OfflineAudioContextConstructor | null => {
+  const browserGlobal = getBrowserGlobal()
+  return (
+    (globalThis.OfflineAudioContext as OfflineAudioContextConstructor | undefined) ??
+    (browserGlobal.OfflineAudioContext as OfflineAudioContextConstructor | undefined) ??
+    browserGlobal.webkitOfflineAudioContext ??
+    null
+  )
+}
+
+const blobToArrayBuffer = async (blob: Blob): Promise<ArrayBuffer> =>
+  typeof blob.arrayBuffer === 'function' ? blob.arrayBuffer() : new Response(blob).arrayBuffer()
 
 export class OfflineRenderer {
   private onProgress: ProgressCallback | null = null
@@ -35,15 +64,20 @@ export class OfflineRenderer {
   ): Promise<RenderResult> {
     this.reportProgress('loading', 0)
 
-    const trackBuffers = await this.loadAudioBuffers(timeline, audioBuffers)
-    this.reportProgress('loading', 1)
-    this.reportProgress('rendering', 0)
+    const OfflineAudioContextCtor = getOfflineAudioContextConstructor()
+    if (!OfflineAudioContextCtor) {
+      throw new Error(OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE)
+    }
 
-    const offlineContext = new OfflineAudioContext(
+    const offlineContext = new OfflineAudioContextCtor(
       2,
       Math.ceil(config.duration * config.sampleRate),
       config.sampleRate
     )
+
+    const trackBuffers = await this.loadAudioBuffers(offlineContext, timeline, audioBuffers)
+    this.reportProgress('loading', 1)
+    this.reportProgress('rendering', 0)
 
     await this.scheduleClips(offlineContext, timeline, trackBuffers, config)
     this.reportProgress('rendering', 1)
@@ -59,6 +93,7 @@ export class OfflineRenderer {
   }
 
   private async loadAudioBuffers(
+    context: OfflineAudioContext,
     timeline: TimelineState,
     audioBuffers: Map<string, Blob>
   ): Promise<Map<string, AudioBuffer>> {
@@ -67,13 +102,15 @@ export class OfflineRenderer {
 
     for (const track of timeline.tracks) {
       for (const clip of track.clips) {
-        if (clip.audioBufferId) {
-          usedIds.add(clip.audioBufferId)
+        const audioRenderId = getClipAudioRenderId(clip)
+        if (audioRenderId) {
+          usedIds.add(audioRenderId)
         }
       }
 
-      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
-        usedIds.add(track.instrument.sampleBufferId)
+      const sampleRenderId = getInstrumentSampleRenderId(track.instrument)
+      if (track.instrument?.kind === 'sampler' && sampleRenderId) {
+        usedIds.add(sampleRenderId)
       }
     }
 
@@ -83,7 +120,8 @@ export class OfflineRenderer {
     for (const id of usedIds) {
       const blob = audioBuffers.get(id)
       if (blob) {
-        const buffer = await audioBufferLoader.loadFromBlob(id, blob)
+        const arrayBuffer = await blobToArrayBuffer(blob)
+        const buffer = await context.decodeAudioData(arrayBuffer.slice(0))
         loaded.set(id, buffer)
       }
       loadedCount++
@@ -146,7 +184,8 @@ export class OfflineRenderer {
           continue
         }
 
-        const audioBuffer = clip.audioBufferId ? trackBuffers.get(clip.audioBufferId) : undefined
+        const audioRenderId = getClipAudioRenderId(clip)
+        const audioBuffer = audioRenderId ? trackBuffers.get(audioRenderId) : undefined
 
         if (!audioBuffer) continue
 
@@ -163,8 +202,24 @@ export class OfflineRenderer {
         if (scheduledDurationSeconds <= 0 || scheduledStartSeconds >= config.duration) continue
 
         const clipSource = context.createBufferSource()
+        const clipGain = context.createGain()
+        const envelope = getClipEnvelopeSeconds({
+          clip,
+          track,
+          timeSignature: timeline.timeSignature,
+          bpm: timeline.bpm,
+        })
+
         clipSource.buffer = audioBuffer
-        clipSource.connect(trackGain)
+        clipSource.connect(clipGain)
+        clipGain.connect(trackGain)
+        applyClipGainEnvelope(
+          clipGain.gain,
+          envelope,
+          scheduledStartSeconds,
+          scheduledDurationSeconds,
+          offsetSeconds
+        )
         clipSource.start(scheduledStartSeconds, offsetSeconds, scheduledDurationSeconds)
       }
     }
@@ -382,12 +437,13 @@ export class OfflineRenderer {
 
     if (scheduledNotes.length === 0) return
 
+    const sampleRenderId = getInstrumentSampleRenderId(instrument)
     const synth =
-      instrument?.kind === 'sampler' && instrument.sampleBufferId
+      instrument?.kind === 'sampler' && sampleRenderId
         ? new SamplerInstrument({
             context,
             output: trackGain,
-            sampleBuffer: trackBuffers.get(instrument.sampleBufferId),
+            sampleBuffer: trackBuffers.get(sampleRenderId),
             rootPitch: instrument.rootPitch,
             attackSeconds: instrument.attackSeconds,
             decaySeconds: instrument.decaySeconds,

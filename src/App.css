@@ -3055,6 +3055,7 @@ button.mixer-slot {
 }
 
 .clip-inspector__control input[type='text'],
+.clip-inspector__control input[type='number'],
 .clip-inspector__time-control input {
   min-width: 0;
   background: var(--primary-background, #0a0a23);
@@ -3064,6 +3065,22 @@ button.mixer-slot {
   font-family: var(--font-mono);
   font-size: 0.65rem;
   padding: 0.3rem 0.45rem;
+}
+
+.clip-inspector__control input[type='range'] {
+  min-width: 0;
+  accent-color: var(--highlight-color, #99c9ff);
+}
+
+.clip-inspector__control--stacked {
+  grid-template-columns: 72px minmax(0, 1fr) 44px;
+}
+
+.clip-inspector__control--stacked strong {
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.64rem;
+  text-align: right;
 }
 
 .clip-inspector__control--color input {

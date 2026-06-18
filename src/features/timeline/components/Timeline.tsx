@@ -14,7 +14,7 @@ import {
   getTrackTop,
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
-import type { AutomationTarget, TimelineState, TimePosition } from '../types'
+import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../types'
 import {
   getMeasureBeatLength,
   moveClipInTrack,
@@ -40,6 +40,7 @@ interface TimelineProps {
   onSelectedClipChange: (clipId: string | null) => void
   onSelectedClipIdsChange?: (clipIds: string[]) => void
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
+  onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onCreateMidiClip?: () => void
   onSeek?: (beat: number) => void
@@ -79,6 +80,7 @@ export const Timeline = ({
   onSelectedClipChange,
   onSelectedClipIdsChange,
   onClipContextMenu,
+  onClipChange,
   onTimelineChange,
   onCreateMidiClip,
   onSeek,
@@ -562,6 +564,7 @@ export const Timeline = ({
           onClipMove={handleClipMove}
           onClipGroupMove={handleClipGroupMove}
           onClipResize={handleClipResize}
+          onClipChange={onClipChange}
           onClipContextMenu={onClipContextMenu}
           onSeek={handleSeek}
           onLoopRegionChange={onLoopRegionChange}

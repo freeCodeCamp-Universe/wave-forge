@@ -1,7 +1,23 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createTimelineState } from '../../timeline/types'
-import { RenderWorkerClient } from './RenderWorkerClient'
 import type { RenderWorkerResponse } from './renderWorkerProtocol'
+
+const { mainThreadRenderMock, setProgressCallbackMock } = vi.hoisted(() => ({
+  mainThreadRenderMock: vi.fn(),
+  setProgressCallbackMock: vi.fn(),
+}))
+
+vi.mock('./OfflineRenderer', () => ({
+  OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE:
+    'Offline audio rendering is not supported in this browser.',
+  OfflineRenderer: vi.fn(() => ({
+    setProgressCallback: setProgressCallbackMock,
+    render: mainThreadRenderMock,
+  })),
+}))
+
+import { RenderWorkerClient } from './RenderWorkerClient'
+import { OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE } from './OfflineRenderer'
 
 class MockWorker {
   onmessage: ((event: MessageEvent<RenderWorkerResponse>) => void) | null = null
@@ -26,6 +42,11 @@ const flushPromises = async () => {
 }
 
 describe('RenderWorkerClient', () => {
+  beforeEach(() => {
+    mainThreadRenderMock.mockReset()
+    setProgressCallbackMock.mockReset()
+  })
+
   it('creates a worker lazily and resolves successful renders', async () => {
     const worker = new MockWorker()
     const onProgress = vi.fn()
@@ -108,5 +129,37 @@ describe('RenderWorkerClient', () => {
     client.dispose()
 
     expect(worker.terminate).toHaveBeenCalledTimes(1)
+  })
+
+  it('falls back to main-thread rendering when the worker lacks OfflineAudioContext', async () => {
+    const worker = new MockWorker()
+    const onProgress = vi.fn()
+    const wavBlob = new Blob(['wav'], { type: 'audio/wav' })
+    mainThreadRenderMock.mockResolvedValue({ blob: wavBlob })
+    const client = new RenderWorkerClient(() => worker as unknown as Worker)
+    const timeline = createTimelineState()
+    const audioBlob = {
+      type: 'audio/wav',
+      arrayBuffer: vi.fn().mockResolvedValue(new Uint8Array([4]).buffer),
+    } as unknown as Blob
+    const audioBlobs = new Map([['audio-a', audioBlob]])
+    const config = createConfig()
+
+    const renderPromise = client.render(timeline, audioBlobs, config, onProgress)
+
+    await flushPromises()
+    const request = worker.postMessage.mock.calls[0][0]
+    worker.emit({
+      type: 'error',
+      requestId: request.requestId,
+      message: OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE,
+    })
+
+    const result = await renderPromise
+
+    expect(worker.terminate).toHaveBeenCalledTimes(1)
+    expect(setProgressCallbackMock).toHaveBeenCalledWith(onProgress)
+    expect(mainThreadRenderMock).toHaveBeenCalledWith(timeline, audioBlobs, config)
+    expect(result.blob).toBe(wavBlob)
   })
 })

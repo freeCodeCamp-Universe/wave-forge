@@ -70,6 +70,10 @@ import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
 import { RenderWorkerClient } from './features/audio/export/RenderWorkerClient'
 import {
+  MissingAudioAssetError,
+  collectTimelineAudioBlobs as collectAudioBlobsForTimeline,
+} from './features/audio/export/audioAssetResolver'
+import {
   createCountInSchedule,
   LightweightMetronome,
   type CountInMode,
@@ -1189,6 +1193,7 @@ function App() {
     listProjects,
     loadSavedProject,
     deleteSavedProject,
+    loadAudioAssetBlob,
   } = useStorage()
 
   const applyLoadedProject = useCallback(
@@ -1710,54 +1715,18 @@ function App() {
   const handleExport = useCallback(async () => {
     setPlaybackMessage(null)
 
-    // Collect blob:// audio buffers referenced by clips in the timeline
-    const blobMap = new Map<string, Blob>()
-    const audioBufferIds = new Set<string>()
-    for (const track of timeline.tracks) {
-      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
-        audioBufferIds.add(track.instrument.sampleBufferId)
-      }
-      for (const clip of track.clips) {
-        if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
-      }
-    }
-    for (const id of audioBufferIds) {
-      try {
-        const response = await fetch(id)
-        const blob = await response.blob()
-        blobMap.set(id, blob)
-      } catch {
-        // Skip buffers that can't be fetched (e.g. expired object URLs)
-      }
-    }
+    const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
     await exportWAV(timeline, blobMap, getProjectWavFilename(projectName), mixerState)
-  }, [exportWAV, mixerState, projectName, timeline])
+  }, [exportWAV, loadAudioAssetBlob, mixerState, projectName, timeline])
 
-  const collectTimelineAudioBlobs = useCallback(async (sourceTimeline: TimelineState) => {
-    const blobMap = new Map<string, Blob>()
-    const audioBufferIds = new Set<string>()
-
-    for (const track of sourceTimeline.tracks) {
-      if (track.instrument?.kind === 'sampler' && track.instrument.sampleBufferId) {
-        audioBufferIds.add(track.instrument.sampleBufferId)
-      }
-      for (const clip of track.clips) {
-        if (clip.audioBufferId) audioBufferIds.add(clip.audioBufferId)
-      }
-    }
-
-    for (const id of audioBufferIds) {
-      try {
-        const response = await fetch(id)
-        const blob = await response.blob()
-        blobMap.set(id, blob)
-      } catch {
-        // Expired or unavailable buffers are skipped by the renderer.
-      }
-    }
-
-    return blobMap
-  }, [])
+  const collectTimelineAudioBlobs = useCallback(
+    async (sourceTimeline: TimelineState, requirePlayableAudio = false) =>
+      collectAudioBlobsForTimeline(sourceTimeline, {
+        loadAudioAssetBlob,
+        requirePlayableAudio,
+      }),
+    [loadAudioAssetBlob]
+  )
 
   const handleExportStems = useCallback(async () => {
     setPlaybackMessage(null)
@@ -1771,7 +1740,7 @@ function App() {
       if (!track) return null
 
       const renderTimeline = createTrackRenderTimeline(timeline, trackId)
-      const audioBlobs = await collectTimelineAudioBlobs(renderTimeline)
+      const audioBlobs = await collectTimelineAudioBlobs(renderTimeline, true)
       const renderer = new RenderWorkerClient()
       const duration = getTrackRenderDurationSeconds(timeline, track)
       try {
@@ -2258,6 +2227,28 @@ function App() {
       }))
     },
     [markProjectDirty, recordUndoSnapshot, selectedClipId]
+  )
+
+  const handleTimelineClipChange = useCallback(
+    (clipId: string, patch: Partial<Clip>) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === clipId
+              ? {
+                  ...clip,
+                  ...patch,
+                }
+              : clip
+          ),
+        })),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleOpenSelectedClipInPianoRoll = useCallback(() => {
@@ -2992,7 +2983,11 @@ function App() {
         setTrackRenderMessage(`${trackName} frozen.`)
       } catch (error) {
         logError('Failed to freeze track:', error)
-        setTrackRenderMessage(`Could not freeze ${trackName}. Try again after audio is ready.`)
+        setTrackRenderMessage(
+          error instanceof MissingAudioAssetError
+            ? `Could not freeze ${trackName}. ${error.message}`
+            : `Could not freeze ${trackName}. Try again after audio is ready.`
+        )
       }
     },
     [
@@ -3045,7 +3040,11 @@ function App() {
         setTrackRenderMessage(`${trackName} bounced in place.`)
       } catch (error) {
         logError('Failed to bounce track:', error)
-        setTrackRenderMessage(`Could not bounce ${trackName}. Try again after audio is ready.`)
+        setTrackRenderMessage(
+          error instanceof MissingAudioAssetError
+            ? `Could not bounce ${trackName}. ${error.message}`
+            : `Could not bounce ${trackName}. Try again after audio is ready.`
+        )
       }
     },
     [
@@ -3719,6 +3718,7 @@ function App() {
       onSelectedClipChange={selectClip}
       onSelectedClipIdsChange={selectClips}
       onClipContextMenu={handleClipContextMenu}
+      onClipChange={handleTimelineClipChange}
       onCreateMidiClip={handleCreateMidiClip}
       onSeek={handleSeek}
       onLoopRegionChange={handleLoopRegionChange}

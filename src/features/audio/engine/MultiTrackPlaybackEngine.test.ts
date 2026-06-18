@@ -25,6 +25,17 @@ import {
 import { setAutomationPoint } from '../../timeline/automation'
 import { SimpleSynth, SamplerInstrument } from '../synth'
 
+const getToneGainMock = () =>
+  Tone.Gain as unknown as {
+    mock: {
+      results: Array<{
+        value: {
+          gain: { value: number }
+        }
+      }>
+    }
+  }
+
 const createTimeline = (): TimelineState => {
   const track1 = {
     ...createTrack('track-1', 'Track 1'),
@@ -101,6 +112,94 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
 
     expect(track1?.gain.gain.value).toBe(0)
     expect(track2?.gain.gain.value).toBe(0)
+
+    engine.dispose()
+  })
+
+  it('applies clip gain above unity to scheduled audio clips', async () => {
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        ...timeline.tracks[0],
+        clips: [{ ...timeline.tracks[0].clips[0], clipGain: 1.5 }],
+      },
+    ]
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks)
+    const gainMock = getToneGainMock()
+    const gainCountBeforeSchedule = gainMock.mock.results.length
+
+    await engine.scheduleClips(timeline)
+
+    const scheduledClipGain = gainMock.mock.results[gainCountBeforeSchedule].value
+    expect(scheduledClipGain.gain.value).toBeCloseTo(1.5)
+
+    engine.dispose()
+  })
+
+  it('applies clip gain below unity to scheduled audio clips', async () => {
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        ...timeline.tracks[0],
+        clips: [{ ...timeline.tracks[0].clips[0], clipGain: 0.5 }],
+      },
+    ]
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks)
+    const gainMock = getToneGainMock()
+    const gainCountBeforeSchedule = gainMock.mock.results.length
+
+    await engine.scheduleClips(timeline)
+
+    const scheduledClipGain = gainMock.mock.results[gainCountBeforeSchedule].value
+    expect(scheduledClipGain.gain.value).toBeCloseTo(0.5)
+
+    engine.dispose()
+  })
+
+  it('keeps track gain and clip gain as separate multiplicative stages', async () => {
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        ...timeline.tracks[0],
+        volume: 0.5,
+        clips: [{ ...timeline.tracks[0].clips[0], clipGain: 1.5 }],
+      },
+    ]
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks)
+    const trackChain = engine.getTrackChain('track-1')
+    const gainMock = getToneGainMock()
+    const gainCountBeforeSchedule = gainMock.mock.results.length
+
+    await engine.scheduleClips(timeline)
+
+    const scheduledClipGain = gainMock.mock.results[gainCountBeforeSchedule].value
+    expect(trackChain?.gain.gain.value).toBeCloseTo(0.5)
+    expect(scheduledClipGain.gain.value).toBeCloseTo(1.5)
+
+    engine.dispose()
+  })
+
+  it('does not schedule audio clip gain for muted tracks', async () => {
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        ...timeline.tracks[0],
+        muted: true,
+        clips: [{ ...timeline.tracks[0].clips[0], clipGain: 1.5 }],
+      },
+    ]
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks)
+    const gainMock = getToneGainMock()
+    const gainCountBeforeSchedule = gainMock.mock.results.length
+
+    await engine.scheduleClips(timeline)
+
+    expect(engine.getLastScheduleStats().skippedClipCount).toBe(1)
+    expect(gainMock.mock.results).toHaveLength(gainCountBeforeSchedule)
 
     engine.dispose()
   })

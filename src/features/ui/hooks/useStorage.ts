@@ -9,6 +9,11 @@ import {
 } from '../../storage/types'
 import type { TimelineState } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
+import {
+  getClipAudioAssetId,
+  getInstrumentSampleAssetId,
+  isObjectUrl,
+} from '../../audio/export/audioAssetResolver'
 
 export type StorageStatus = 'idle' | 'saving' | 'error'
 
@@ -34,23 +39,6 @@ export interface PortableProjectBundle {
   projectJson: string
   assets: PortableProjectAsset[]
 }
-
-const isObjectUrl = (value: string | undefined): value is string =>
-  typeof value === 'string' && value.startsWith('blob:')
-
-const getClipAudioAssetId = (
-  clip: TimelineState['tracks'][number]['clips'][number]
-): string | null =>
-  clip.audioAssetId ??
-  (clip.audioBufferId && !isObjectUrl(clip.audioBufferId) ? clip.audioBufferId : null)
-
-const getInstrumentSampleAssetId = (
-  instrument: TimelineState['tracks'][number]['instrument']
-): string | null =>
-  instrument?.sampleAssetId ??
-  (instrument?.sampleBufferId && !isObjectUrl(instrument.sampleBufferId)
-    ? instrument.sampleBufferId
-    : null)
 
 const createPersistentTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
@@ -248,6 +236,7 @@ interface UseStorageReturn {
   listProjects: () => Promise<ProjectListItem[] | null>
   loadSavedProject: (projectId: string) => Promise<Project | null>
   deleteSavedProject: (projectId: string) => Promise<boolean>
+  loadAudioAssetBlob: (assetId: string) => Promise<Blob | null>
 }
 
 const createJsonExportProject = (project: Project): Project =>
@@ -702,6 +691,19 @@ export const useStorage = (): UseStorageReturn => {
     [getService]
   )
 
+  const loadAudioAssetBlob = useCallback(
+    async (assetId: string): Promise<Blob | null> => {
+      try {
+        const service = await getService()
+        const record = await service.loadAudioBuffer(assetId)
+        return record?.blob ?? null
+      } catch {
+        return null
+      }
+    },
+    [getService]
+  )
+
   return {
     status,
     error,
@@ -718,5 +720,6 @@ export const useStorage = (): UseStorageReturn => {
     listProjects,
     loadSavedProject,
     deleteSavedProject,
+    loadAudioAssetBlob,
   }
 }

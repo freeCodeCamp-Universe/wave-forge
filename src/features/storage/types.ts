@@ -77,16 +77,23 @@ export const createProject = (
 }
 
 export const normalizeClip = (clip: Clip): Clip => {
+  const normalizedClip = {
+    ...clip,
+    clipGain: Number.isFinite(clip.clipGain) ? Math.max(0, Math.min(2, clip.clipGain ?? 1)) : 1,
+    fadeInBeats: Number.isFinite(clip.fadeInBeats) ? Math.max(0, clip.fadeInBeats ?? 0) : 0,
+    fadeOutBeats: Number.isFinite(clip.fadeOutBeats) ? Math.max(0, clip.fadeOutBeats ?? 0) : 0,
+  }
+
   if (clip.type === 'midi') {
     return {
-      ...clip,
+      ...normalizedClip,
       type: 'midi',
       notes: clip.notes ?? [],
     }
   }
 
   return {
-    ...clip,
+    ...normalizedClip,
     type: 'audio',
     notes: undefined,
   }

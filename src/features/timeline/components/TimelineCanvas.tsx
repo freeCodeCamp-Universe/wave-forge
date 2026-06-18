@@ -16,6 +16,7 @@ import {
   sortAutomationPoints,
   updateAutomationPoint,
 } from '../automation'
+import { getClipManualFadeBeats, normalizeClipGain } from '../../audio/clipEnvelope'
 
 const TRACK_HEIGHT = 80
 const AUTOMATION_LANE_HEIGHT = 42
@@ -25,6 +26,8 @@ const HEADER_HEIGHT = 30
 const MIN_ZOOM = 0.1
 const MAX_ZOOM = 10
 const RESIZE_HANDLE_WIDTH = 8
+const FADE_HANDLE_HIT_RADIUS = 9
+const FADE_HANDLE_VISUAL_RADIUS = 4
 const LOOP_HANDLE_HIT_WIDTH = 10
 const SNAP_RESOLUTION = 0.25
 const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
@@ -58,7 +61,7 @@ export interface TimelineViewport {
 export interface ClipHitResult {
   clip: Clip
   trackIndex: number
-  edge: 'left' | 'right' | 'body' | null
+  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out' | null
 }
 
 export interface TimelineClipRect {
@@ -80,6 +83,8 @@ export interface TimelineMarqueeRect {
 interface ClipOverlapVisual {
   lane: number
   hasOverlap: boolean
+  crossfadeInBeats: number
+  crossfadeOutBeats: number
 }
 
 interface MidiNotePreviewRect {
@@ -372,6 +377,8 @@ const getClipOverlapVisuals = (
       visuals.set(clip.id, {
         lane: Math.min(lane, MAX_CLIP_OVERLAP_LANES - 1),
         hasOverlap: false,
+        crossfadeInBeats: 0,
+        crossfadeOutBeats: 0,
       })
     })
 
@@ -387,6 +394,29 @@ const getClipOverlapVisuals = (
       }
       if (secondVisual) {
         secondVisual.hasOverlap = true
+      }
+
+      if ((ranges[index].clip.type ?? 'audio') !== 'audio') continue
+      if ((ranges[compareIndex].clip.type ?? 'audio') !== 'audio') continue
+
+      const overlapBeats =
+        Math.min(ranges[index].endBeat, ranges[compareIndex].endBeat) -
+        Math.max(ranges[index].startBeat, ranges[compareIndex].startBeat)
+      if (overlapBeats <= 0) continue
+
+      const earlier =
+        ranges[index].startBeat <= ranges[compareIndex].startBeat
+          ? ranges[index]
+          : ranges[compareIndex]
+      const later = earlier === ranges[index] ? ranges[compareIndex] : ranges[index]
+      const earlierVisual = visuals.get(earlier.clip.id)
+      const laterVisual = visuals.get(later.clip.id)
+
+      if (earlierVisual) {
+        earlierVisual.crossfadeOutBeats = Math.max(earlierVisual.crossfadeOutBeats, overlapBeats)
+      }
+      if (laterVisual) {
+        laterVisual.crossfadeInBeats = Math.max(laterVisual.crossfadeInBeats, overlapBeats)
       }
     }
   }
@@ -447,6 +477,27 @@ export const hitTestClip = (
 
     if (xInTimeline >= clipX && xInTimeline <= clipX + clipWidth) {
       let edge: 'left' | 'right' | 'body' | null = 'body'
+
+      if ((clip.type ?? 'audio') === 'audio' && clipWidth > 24) {
+        const manualFades = getClipManualFadeBeats(clip, clipDurationBeats)
+        const fadeInHandleX = clipX + manualFades.fadeInBeats * pixelsPerBeat
+        const fadeOutHandleX = clipX + clipWidth - manualFades.fadeOutBeats * pixelsPerBeat
+        const fadeHandleY = 10 + laneOffset
+
+        if (
+          Math.hypot(xInTimeline - fadeInHandleX, y - trackTop - fadeHandleY) <=
+          FADE_HANDLE_HIT_RADIUS
+        ) {
+          return { clip, trackIndex, edge: 'fade-in' }
+        }
+
+        if (
+          Math.hypot(xInTimeline - fadeOutHandleX, y - trackTop - fadeHandleY) <=
+          FADE_HANDLE_HIT_RADIUS
+        ) {
+          return { clip, trackIndex, edge: 'fade-out' }
+        }
+      }
 
       if (xInTimeline <= clipX + RESIZE_HANDLE_WIDTH) {
         edge = 'left'
@@ -533,7 +584,7 @@ interface DraggedClipPosition {
 
 export interface DragState {
   clipId: string
-  edge: 'left' | 'right' | 'body'
+  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out'
   startX: number
   originalStartBeats: number
   originalDurationBeats: number
@@ -851,7 +902,9 @@ const drawClip = (
     height,
     isSelected,
     isGroupSelected,
-    overlapVisual.hasOverlap
+    overlapVisual,
+    dragState,
+    viewport.timeSignature
   )
 }
 
@@ -1250,8 +1303,11 @@ const drawAudioClip = (
   height: number,
   isSelected: boolean,
   isGroupSelected: boolean,
-  hasOverlap: boolean
+  overlapVisual: ClipOverlapVisual,
+  dragState: DragState | null,
+  timeSignature: TimeSignature
 ): void => {
+  const hasOverlap = overlapVisual.hasOverlap
   ctx.save()
   if (hasOverlap) {
     ctx.shadowColor = 'rgba(153, 201, 255, 0.18)'
@@ -1283,15 +1339,13 @@ const drawAudioClip = (
   const titleBarHeight = width > 40 ? 24 : 0
   const waveformY = y + titleBarHeight
   const waveformHeight = Math.max(0, height - titleBarHeight)
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
 
   if (clip.waveformData && clip.waveformData.length > 0) {
     drawClipWaveform(ctx, clip.waveformData, x, waveformY, width, waveformHeight, '#f5f6f7')
   }
 
-  if (hasOverlap && width > 24) {
-    ctx.fillStyle = 'rgba(153, 201, 255, 0.42)'
-    ctx.fillRect(x + 6, y + 5, Math.min(22, width - 12), 2)
-  }
+  drawAudioClipFadeOverlays(ctx, clip, x, y, width, height, durationBeats, overlapVisual, dragState)
 
   if (width > 40) {
     ctx.fillStyle = 'rgba(10, 10, 35, 0.74)'
@@ -1303,11 +1357,136 @@ const drawAudioClip = (
     ctx.fillText(clip.name, x + 6, y + 20)
   }
 
+  const clipGain = normalizeClipGain(clip)
+  if (width > 78 && Math.abs(clipGain - 1) > 0.005) {
+    ctx.fillStyle = 'rgba(10, 10, 35, 0.82)'
+    ctx.fillRect(Math.max(x + 6, x + width - 52), y + height - 18, 46, 13)
+    ctx.fillStyle = '#99c9ff'
+    ctx.font = '9px "Fira Mono", monospace'
+    ctx.textAlign = 'right'
+    ctx.fillText(`${Math.round(clipGain * 100)}%`, x + width - 9, y + height - 8)
+  }
+
   if (isSelected && width > 20) {
     ctx.fillStyle = isGroupSelected ? '#f1be3288' : '#ffffff80'
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
+}
+
+const getDisplayedManualFadeBeats = (
+  clip: Clip,
+  durationBeats: number,
+  dragState: DragState | null,
+  width: number
+): { fadeInBeats: number; fadeOutBeats: number } => {
+  const manualFades = getClipManualFadeBeats(clip, durationBeats)
+  if (!dragState || dragState.clipId !== clip.id || width <= 0) return manualFades
+
+  const beatsPerPixel = durationBeats / width
+  const deltaBeats = dragState.dragOffsetPixels * beatsPerPixel
+  if (dragState.edge === 'fade-in') {
+    return {
+      ...manualFades,
+      fadeInBeats: Math.max(0, Math.min(durationBeats, manualFades.fadeInBeats + deltaBeats)),
+    }
+  }
+  if (dragState.edge === 'fade-out') {
+    return {
+      ...manualFades,
+      fadeOutBeats: Math.max(0, Math.min(durationBeats, manualFades.fadeOutBeats - deltaBeats)),
+    }
+  }
+
+  return manualFades
+}
+
+const drawAudioClipFadeOverlays = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  durationBeats: number,
+  overlapVisual: ClipOverlapVisual,
+  dragState: DragState | null
+): void => {
+  if (width <= 20 || height <= 20 || durationBeats <= 0) return
+
+  const manualFades = getDisplayedManualFadeBeats(clip, durationBeats, dragState, width)
+  const pixelsPerBeat = width / durationBeats
+  const fadeInWidth = Math.min(width, manualFades.fadeInBeats * pixelsPerBeat)
+  const fadeOutWidth = Math.min(width, manualFades.fadeOutBeats * pixelsPerBeat)
+  const crossfadeInWidth = Math.min(width, overlapVisual.crossfadeInBeats * pixelsPerBeat)
+  const crossfadeOutWidth = Math.min(width, overlapVisual.crossfadeOutBeats * pixelsPerBeat)
+  const topY = y + 8
+  const bottomY = y + height - 8
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.clip()
+
+  const drawLinearFade = (direction: 'in' | 'out', fadeWidth: number) => {
+    if (fadeWidth <= 1) return
+    const startX = direction === 'in' ? x : x + width - fadeWidth
+    const endX = direction === 'in' ? x + fadeWidth : x + width
+    ctx.fillStyle = 'rgba(241, 190, 50, 0.12)'
+    ctx.beginPath()
+    ctx.moveTo(startX, bottomY)
+    ctx.lineTo(endX, direction === 'in' ? topY : bottomY)
+    ctx.lineTo(endX, direction === 'in' ? bottomY : topY)
+    ctx.closePath()
+    ctx.fill()
+    ctx.strokeStyle = 'rgba(241, 190, 50, 0.92)'
+    ctx.lineWidth = 1.3
+    ctx.beginPath()
+    ctx.moveTo(startX, direction === 'in' ? bottomY : topY)
+    ctx.lineTo(endX, direction === 'in' ? topY : bottomY)
+    ctx.stroke()
+  }
+
+  const drawCrossfade = (direction: 'in' | 'out', fadeWidth: number) => {
+    if (fadeWidth <= 1) return
+    const startX = direction === 'in' ? x : x + width - fadeWidth
+    const endX = direction === 'in' ? x + fadeWidth : x + width
+    ctx.fillStyle = 'rgba(153, 201, 255, 0.18)'
+    ctx.fillRect(startX, y + 3, fadeWidth, height - 6)
+    ctx.strokeStyle = 'rgba(153, 201, 255, 0.88)'
+    ctx.lineWidth = 1.15
+    ctx.beginPath()
+    const steps = 18
+    for (let index = 0; index <= steps; index++) {
+      const progress = index / steps
+      const curveProgress =
+        direction === 'in' ? Math.sin(progress * (Math.PI / 2)) : Math.cos(progress * (Math.PI / 2))
+      const pointX = startX + progress * (endX - startX)
+      const pointY = bottomY - curveProgress * (bottomY - topY)
+      if (index === 0) ctx.moveTo(pointX, pointY)
+      else ctx.lineTo(pointX, pointY)
+    }
+    ctx.stroke()
+  }
+
+  drawCrossfade('in', crossfadeInWidth)
+  drawCrossfade('out', crossfadeOutWidth)
+  drawLinearFade('in', fadeInWidth)
+  drawLinearFade('out', fadeOutWidth)
+
+  ctx.fillStyle = '#f1be32'
+  ctx.strokeStyle = 'rgba(10, 10, 35, 0.86)'
+  ctx.lineWidth = 1
+  const fadeInHandleX = x + fadeInWidth
+  const fadeOutHandleX = x + width - fadeOutWidth
+  for (const handleX of [fadeInHandleX, fadeOutHandleX]) {
+    ctx.beginPath()
+    ctx.arc(handleX, topY + 2, FADE_HANDLE_VISUAL_RADIUS, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }
+
+  ctx.restore()
 }
 
 export interface AutomationLaneRect {
@@ -1572,7 +1751,12 @@ const drawTracks = (
       .map((clip, clipIndex) => ({
         clip,
         clipIndex,
-        overlapVisual: overlapVisuals.get(clip.id) ?? { lane: 0, hasOverlap: false },
+        overlapVisual: overlapVisuals.get(clip.id) ?? {
+          lane: 0,
+          hasOverlap: false,
+          crossfadeInBeats: 0,
+          crossfadeOutBeats: 0,
+        },
       }))
       .sort(
         (a, b) =>
@@ -1782,6 +1966,7 @@ interface TimelineCanvasProps {
     moves: Array<{ clipId: string; newStartTime: TimePosition; trackIndex: number }>
   ) => void
   onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
+  onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onClipContextMenu?: (event: React.MouseEvent<HTMLCanvasElement>, clipId: string) => void
   onSeek?: (beat: number) => void
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
@@ -1808,6 +1993,7 @@ export const TimelineCanvas = ({
   onClipMove,
   onClipGroupMove,
   onClipResize,
+  onClipChange,
   onClipContextMenu,
   onSeek,
   onLoopRegionChange,
@@ -2040,6 +2226,40 @@ export const TimelineCanvas = ({
       if (snapped.bars > 0 || snapped.beats > 0 || snapped.sixteenths > 0) {
         onClipResize(drag.clipId, snapped)
       }
+    } else if (drag.edge === 'fade-in' || drag.edge === 'fade-out') {
+      const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
+      const nextFadeBeats =
+        drag.edge === 'fade-in'
+          ? drag.originalDurationBeats === 0
+            ? 0
+            : Math.max(
+                0,
+                Math.min(
+                  drag.originalDurationBeats,
+                  (timelineRef.current.tracks
+                    .flatMap((track) => track.clips)
+                    .find((clip) => clip.id === drag.clipId)?.fadeInBeats ?? 0) +
+                    drag.dragOffsetPixels / pixelsPerBeat
+                )
+              )
+          : Math.max(
+              0,
+              Math.min(
+                drag.originalDurationBeats,
+                (timelineRef.current.tracks
+                  .flatMap((track) => track.clips)
+                  .find((clip) => clip.id === drag.clipId)?.fadeOutBeats ?? 0) -
+                  drag.dragOffsetPixels / pixelsPerBeat
+              )
+            )
+
+      const snappedFadeBeats = onSnapEnabled
+        ? Math.round(nextFadeBeats / SNAP_RESOLUTION) * SNAP_RESOLUTION
+        : nextFadeBeats
+
+      onClipChange?.(drag.clipId, {
+        [drag.edge === 'fade-in' ? 'fadeInBeats' : 'fadeOutBeats']: snappedFadeBeats,
+      })
     }
 
     dragRef.current = null
@@ -2412,6 +2632,8 @@ export const TimelineCanvas = ({
       } else if (drag.edge === 'right') {
         drag.dragOffsetPixels = deltaPixels
       } else if (drag.edge === 'left') {
+        drag.dragOffsetPixels = deltaPixels
+      } else if (drag.edge === 'fade-in' || drag.edge === 'fade-out') {
         drag.dragOffsetPixels = deltaPixels
       }
     },

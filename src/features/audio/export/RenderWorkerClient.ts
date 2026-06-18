@@ -1,6 +1,11 @@
 import type { TimelineState } from '../../timeline/types'
+import { OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE, OfflineRenderer } from './OfflineRenderer'
 import type { RenderConfig, RenderProgress } from './types'
-import type { RenderWorkerRequest, RenderWorkerResponse, WorkerAudioBufferPayload } from './renderWorkerProtocol'
+import type {
+  RenderWorkerRequest,
+  RenderWorkerResponse,
+  WorkerAudioBufferPayload,
+} from './renderWorkerProtocol'
 
 export interface WorkerRenderResult {
   blob: Blob
@@ -30,6 +35,32 @@ export class RenderWorkerClient {
   constructor(private readonly workerFactory: RenderWorkerFactory = createDefaultWorker) {}
 
   async render(
+    timeline: TimelineState,
+    audioBlobs: Map<string, Blob>,
+    config: RenderConfig,
+    onProgress?: (progress: RenderProgress) => void
+  ): Promise<WorkerRenderResult> {
+    try {
+      return await this.renderInWorker(timeline, audioBlobs, config, onProgress)
+    } catch (error) {
+      if (
+        !(error instanceof Error) ||
+        error.message !== OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE
+      ) {
+        throw error
+      }
+
+      this.dispose()
+      const renderer = new OfflineRenderer()
+      if (onProgress) {
+        renderer.setProgressCallback(onProgress)
+      }
+      const result = await renderer.render(timeline, audioBlobs, config)
+      return { blob: result.blob }
+    }
+  }
+
+  private async renderInWorker(
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
     config: RenderConfig,
