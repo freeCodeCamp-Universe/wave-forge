@@ -1,6 +1,7 @@
 import * as Tone from 'tone'
 import type { AutomationTarget, TimelineState, Track } from '../../timeline/types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
+import { getEffectiveTrackControls, isFolderTrack } from '../../timeline/trackFolders'
 import {
   beatsToSeconds,
   getLoopRegion,
@@ -88,6 +89,7 @@ export class MultiTrackPlaybackEngine {
   private masterAnalyser: Tone.Analyser | null = null
   private masterEffectsChain: EffectsChain | null = null
   private mixerState: MixerState | null = null
+  private timelineTracks: Track[] = []
   private insertSignatures: Map<string, string> = new Map()
   private lastScheduleStats: PlaybackScheduleStats = createEmptyScheduleStats()
 
@@ -97,6 +99,7 @@ export class MultiTrackPlaybackEngine {
     this.disposeAuxBusChains()
     this.disposeMasterBus()
     this.mixerState = mixerState ?? null
+    this.timelineTracks = tracks
 
     // Create master bus
     this.masterGain = new Tone.Gain(this.getMasterGainValue())
@@ -112,6 +115,7 @@ export class MultiTrackPlaybackEngine {
     }
 
     for (const track of tracks) {
+      if (isFolderTrack(track)) continue
       const mixerChannel = this.getMixerChannelForTrack(track.id)
       const input = new Tone.Gain(1)
       const gain = new Tone.Gain(this.getTrackGainValue(track, mixerChannel))
@@ -672,16 +676,18 @@ export class MultiTrackPlaybackEngine {
   }
 
   private getTrackGainValue(track: Track, mixerChannel?: MixerTrackChannel): number {
+    const effective = getEffectiveTrackControls(this.timelineTracks, track)
     if (!mixerChannel) {
-      return track.volume
+      return effective.muted ? 0 : effective.volume
     }
 
     const hasSolo = this.mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
-    if (mixerChannel.muted || (hasSolo && !mixerChannel.soloed)) {
+    const folderVolume = track.volume > 0 ? effective.volume / track.volume : effective.volume
+    if (effective.muted || mixerChannel.muted || (hasSolo && !effective.solo && !mixerChannel.soloed)) {
       return 0
     }
 
-    return this.dbToGain(mixerChannel.volumeDb)
+    return this.dbToGain(mixerChannel.volumeDb) * folderVolume
   }
 
   private getMasterGainValue(): number {
@@ -706,19 +712,24 @@ export class MultiTrackPlaybackEngine {
 
   private hasSoloedTrack(timeline: TimelineState): boolean {
     if (this.mixerState) {
-      return this.mixerState.trackChannels.some((channel) => channel.soloed)
+      return (
+        this.mixerState.trackChannels.some((channel) => channel.soloed) ||
+        timeline.tracks.some((track) => getEffectiveTrackControls(timeline.tracks, track).solo)
+      )
     }
 
-    return timeline.tracks.some((track) => track.solo)
+    return timeline.tracks.some((track) => getEffectiveTrackControls(timeline.tracks, track).solo)
   }
 
   private shouldPlayTrack(track: Track, hasSolo: boolean): boolean {
+    if (isFolderTrack(track)) return false
+    const effective = getEffectiveTrackControls(this.timelineTracks, track)
     const mixerChannel = this.getMixerChannelForTrack(track.id)
     if (!mixerChannel) {
-      return hasSolo ? track.solo : !track.muted
+      return hasSolo ? effective.solo : !effective.muted
     }
 
-    return hasSolo ? mixerChannel.soloed : !mixerChannel.muted
+    return hasSolo ? effective.solo || mixerChannel.soloed : !effective.muted && !mixerChannel.muted
   }
 
   private shouldAuditionTrack(track: Track): boolean {

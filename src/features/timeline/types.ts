@@ -16,7 +16,7 @@ export interface TimeSelection {
 
 export type ClipId = string
 export type TrackId = string
-export type TrackType = 'audio' | 'midi'
+export type TrackType = 'audio' | 'midi' | 'folder'
 export type ClipFadeCurveType = 'linear' | 'slow' | 'fast' | 'equal-power'
 
 export interface TimelineMarker {
@@ -117,6 +117,8 @@ export interface Track {
   id: TrackId
   name: string
   type?: TrackType
+  parentFolderId?: TrackId | null
+  folderCollapsed?: boolean
   volume: number
   pan: number
   muted: boolean
@@ -206,6 +208,8 @@ export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'
   id,
   name,
   type,
+  parentFolderId: null,
+  folderCollapsed: false,
   volume: 1,
   pan: 0,
   muted: false,
@@ -216,6 +220,12 @@ export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'
   eqMid: 0,
   eqHigh: 0,
   instrument: createDefaultInstrumentSettings(),
+})
+
+export const createFolderTrack = (id: TrackId, name = 'Folder'): Track => ({
+  ...createTrack(id, name, 'folder'),
+  clips: [],
+  instrument: undefined,
 })
 
 export const createTimelineState = (

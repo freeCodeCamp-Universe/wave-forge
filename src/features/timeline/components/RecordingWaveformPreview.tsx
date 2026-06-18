@@ -2,8 +2,9 @@ import { LiveAudioVisualizer } from 'react-audio-visualize'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import type { TimelineState } from '../types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../operations'
+import { getVisibleTracks, isFolderTrack } from '../trackFolders'
 import type { TimelineViewport } from './TimelineCanvas'
-import { HEADER_HEIGHT, TRACK_HEADER_WIDTH, TRACK_HEIGHT } from './TimelineCanvas'
+import { getTrackTop, TRACK_HEADER_WIDTH, TRACK_HEIGHT } from './TimelineCanvas'
 
 interface RecordingWaveformPreviewProps {
   timeline: TimelineState
@@ -24,8 +25,10 @@ export const RecordingWaveformPreview = ({
 
   const pixelsPerBeat = viewport.pixelsPerBeat * viewport.zoom
   const startBeat = viewport.scrollX / pixelsPerBeat
-  const previewClips = timeline.tracks.flatMap((track, trackIndex) =>
-    track.clips
+  const previewClips = getVisibleTracks(timeline).flatMap(({ track, index: trackIndex }) =>
+    isFolderTrack(track)
+      ? []
+      : track.clips
       .filter((clip) => clip.isRecordingPreview === true)
       .map((clip) => ({ clip, trackIndex }))
   )
@@ -40,7 +43,7 @@ export const RecordingWaveformPreview = ({
         const clipStartBeats = timePositionToBeats(clip.startTime, viewport.timeSignature)
         const clipDurationBeats = durationTimePositionToBeats(clip.duration, viewport.timeSignature)
         const x = (clipStartBeats - startBeat) * pixelsPerBeat + TRACK_HEADER_WIDTH
-        const y = trackIndex * TRACK_HEIGHT + HEADER_HEIGHT + 4
+        const y = getTrackTop(timeline, trackIndex) + 4
         const width = Math.max(1, clipDurationBeats * pixelsPerBeat)
         const height = TRACK_HEIGHT - 8
 

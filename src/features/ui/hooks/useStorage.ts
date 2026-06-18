@@ -237,6 +237,8 @@ interface UseStorageReturn {
   loadSavedProject: (projectId: string) => Promise<Project | null>
   deleteSavedProject: (projectId: string) => Promise<boolean>
   loadAudioAssetBlob: (assetId: string) => Promise<Blob | null>
+  listProjectAudioAssets: (projectId: string) => Promise<AudioBufferRecord[]>
+  deleteAudioAssets: (assetIds: string[]) => Promise<boolean>
 }
 
 const createJsonExportProject = (project: Project): Project =>
@@ -704,6 +706,34 @@ export const useStorage = (): UseStorageReturn => {
     [getService]
   )
 
+  const listProjectAudioAssets = useCallback(
+    async (projectId: string): Promise<AudioBufferRecord[]> => {
+      try {
+        const service = await getService()
+        return await service.loadProjectAudioBuffers(projectId)
+      } catch {
+        return []
+      }
+    },
+    [getService]
+  )
+
+  const deleteAudioAssets = useCallback(
+    async (assetIds: string[]): Promise<boolean> => {
+      try {
+        const service = await getService()
+        await service.deleteAudioBuffers(assetIds)
+        return true
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete audio assets'
+        setError(msg)
+        setStatus('error')
+        return false
+      }
+    },
+    [getService]
+  )
+
   return {
     status,
     error,
@@ -721,5 +751,7 @@ export const useStorage = (): UseStorageReturn => {
     loadSavedProject,
     deleteSavedProject,
     loadAudioAssetBlob,
+    listProjectAudioAssets,
+    deleteAudioAssets,
   }
 }

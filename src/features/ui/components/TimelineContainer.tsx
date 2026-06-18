@@ -29,6 +29,7 @@ export interface TimelineContainerProps {
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
+  onToggleFolderCollapse?: (trackId: string) => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
@@ -73,6 +74,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   onToggleArm,
   onToggleMute,
   onToggleSolo,
+  onToggleFolderCollapse,
   recordingPreviewWaveformsRef,
   recordingState,
   mediaRecorder,
@@ -130,6 +132,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}
+        onToggleFolderCollapse={onToggleFolderCollapse}
         recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
         recordingState={recordingState}
         mediaRecorder={mediaRecorder}

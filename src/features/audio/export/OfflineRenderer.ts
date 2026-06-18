@@ -6,6 +6,7 @@ import {
   sortAutomationPoints,
 } from '../../timeline/automation'
 import { durationTimePositionToBeats, timePositionToSeconds } from '../../timeline/operations'
+import { getEffectiveTrackControls, isFolderTrack } from '../../timeline/trackFolders'
 import type { MixerInsertSlot } from '../../mixer/types'
 import type {
   MixerAuxBusChannel,
@@ -130,6 +131,7 @@ export const getOfflineRenderTailSeconds = (mixerState?: MixerState): number => 
 
 export class OfflineRenderer {
   private onProgress: ProgressCallback | null = null
+  private renderTimelineTracks: TimelineState['tracks'] = []
 
   setProgressCallback(callback: ProgressCallback): void {
     this.onProgress = callback
@@ -147,6 +149,7 @@ export class OfflineRenderer {
     config: RenderConfig
   ): Promise<RenderResult> {
     this.reportProgress('loading', 0)
+    this.renderTimelineTracks = timeline.tracks
 
     const OfflineAudioContextCtor = getOfflineAudioContextConstructor()
     if (!OfflineAudioContextCtor) {
@@ -227,7 +230,7 @@ export class OfflineRenderer {
     const graph = this.createOfflineMixerGraph(context, timeline, config)
     const hasSoloTracks = this.hasSoloedTrack(timeline, config.mixerState)
     const activeTracks = timeline.tracks.filter((track) =>
-      this.shouldRenderTrack(track, hasSoloTracks, config.mixerState)
+      this.shouldRenderTrack(timeline, track, hasSoloTracks, config.mixerState)
     )
 
     for (const track of activeTracks) {
@@ -330,6 +333,7 @@ export class OfflineRenderer {
 
     const tracks = new Map<string, OfflineTrackChain>()
     for (const track of timeline.tracks) {
+      if (isFolderTrack(track)) continue
       const mixerChannel = this.getMixerChannelForTrack(track.id, mixerState)
       const input = context.createGain()
       const gain = context.createGain()
@@ -814,23 +818,29 @@ export class OfflineRenderer {
 
   private hasSoloedTrack(timeline: TimelineState, mixerState?: MixerState): boolean {
     if (mixerState) {
-      return mixerState.trackChannels.some((channel) => channel.soloed)
+      return (
+        mixerState.trackChannels.some((channel) => channel.soloed) ||
+        timeline.tracks.some((track) => getEffectiveTrackControls(timeline.tracks, track).solo)
+      )
     }
 
-    return timeline.tracks.some((track) => track.solo)
+    return timeline.tracks.some((track) => getEffectiveTrackControls(timeline.tracks, track).solo)
   }
 
   private shouldRenderTrack(
+    timeline: TimelineState,
     track: TimelineState['tracks'][number],
     hasSolo: boolean,
     mixerState?: MixerState
   ): boolean {
+    if (isFolderTrack(track)) return false
+    const effective = getEffectiveTrackControls(timeline.tracks, track)
     const mixerChannel = this.getMixerChannelForTrack(track.id, mixerState)
     if (!mixerChannel) {
-      return hasSolo ? track.solo : !track.muted
+      return hasSolo ? effective.solo : !effective.muted
     }
 
-    return hasSolo ? mixerChannel.soloed : !mixerChannel.muted
+    return hasSolo ? effective.solo || mixerChannel.soloed : !effective.muted && !mixerChannel.muted
   }
 
   private getTrackGainValue(
@@ -838,12 +848,14 @@ export class OfflineRenderer {
     mixerChannel?: MixerTrackChannel,
     mixerState?: MixerState
   ): number {
-    if (!mixerChannel) return this.resolveTrackGain(track.volume)
+    const effective = getEffectiveTrackControls(this.renderTimelineTracks, track)
+    if (!mixerChannel) return effective.muted ? 0 : this.resolveTrackGain(effective.volume)
 
     const hasSolo = mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
-    if (mixerChannel.muted || (hasSolo && !mixerChannel.soloed)) return 0
+    const folderVolume = track.volume > 0 ? effective.volume / track.volume : effective.volume
+    if (effective.muted || mixerChannel.muted || (hasSolo && !effective.solo && !mixerChannel.soloed)) return 0
 
-    return this.dbToGain(mixerChannel.volumeDb)
+    return this.dbToGain(mixerChannel.volumeDb) * folderVolume
   }
 
   private getAuxBusGainValue(auxBus: MixerAuxBusChannel): number {

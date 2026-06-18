@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react'
-import { Plus, Route, SendHorizontal, Snowflake, X } from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, Plus, Route, SendHorizontal, Snowflake, X } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import type { MixerInsertSlot, MixerSend, MixerSendMode } from '../../mixer/types'
@@ -39,6 +39,10 @@ export interface TrackListItem {
   solo: boolean
   isArmed: boolean
   frozen?: boolean
+  parentFolderId?: string | null
+  folderCollapsed?: boolean
+  folderDepth?: number
+  folderChildCount?: number
   eqLow: number
   eqMid: number
   eqHigh: number
@@ -57,6 +61,7 @@ export interface TrackListProps {
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleArm?: (trackId: string) => void
+  onToggleFolderCollapse?: (trackId: string) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   onPanChange?: (trackId: string, pan: number) => void
   onEqLowChange?: (trackId: string, value: number) => void
@@ -74,10 +79,14 @@ export interface TrackListProps {
 }
 
 export interface TrackControlButtonsProps {
-  track: Pick<TrackListItem, 'id' | 'name' | 'type' | 'muted' | 'solo' | 'isArmed'>
+  track: Pick<
+    TrackListItem,
+    'id' | 'name' | 'type' | 'muted' | 'solo' | 'isArmed' | 'folderCollapsed'
+  >
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
+  onToggleFolderCollapse?: (trackId: string) => void
 }
 
 export const TrackControlButtons = ({
@@ -85,6 +94,7 @@ export const TrackControlButtons = ({
   onToggleArm,
   onToggleMute,
   onToggleSolo,
+  onToggleFolderCollapse,
 }: TrackControlButtonsProps) => {
   const handleButtonClick =
     (handler: ((trackId: string) => void) | undefined) =>
@@ -93,26 +103,45 @@ export const TrackControlButtons = ({
       handler?.(track.id)
     }
 
+  const isFolder = track.type === 'folder'
+
   return (
     <div className="track-strip__buttons">
       <span
         className={`track-type-badge track-type-badge--${track.type ?? 'audio'}`}
-        title={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
-        aria-label={`${track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
+        title={`${isFolder ? 'Folder' : track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
+        aria-label={`${isFolder ? 'Folder' : track.type === 'midi' ? 'MIDI' : 'Audio'} track`}
         onClick={(event) => event.stopPropagation()}
       >
-        {track.type === 'midi' ? 'MIDI' : 'Audio'}
+        {isFolder ? 'Folder' : track.type === 'midi' ? 'MIDI' : 'Audio'}
       </span>
-      <button
-        className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
-        title="Arm track for recording"
-        aria-label={`Arm track for recording: ${track.name}`}
-        aria-pressed={track.isArmed}
-        onClick={handleButtonClick(onToggleArm)}
-        type="button"
-      >
-        R
-      </button>
+      {isFolder ? (
+        <button
+          className="track-btn"
+          title={track.folderCollapsed ? 'Expand folder' : 'Collapse folder'}
+          aria-label={`${track.folderCollapsed ? 'Expand' : 'Collapse'} folder: ${track.name}`}
+          aria-expanded={!track.folderCollapsed}
+          onClick={handleButtonClick(onToggleFolderCollapse)}
+          type="button"
+        >
+          {track.folderCollapsed ? (
+            <ChevronRight size={13} strokeWidth={2.2} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={13} strokeWidth={2.2} aria-hidden="true" />
+          )}
+        </button>
+      ) : (
+        <button
+          className={`track-btn track-btn--arm${track.isArmed ? ' track-btn--active' : ''}`}
+          title="Arm track for recording"
+          aria-label={`Arm track for recording: ${track.name}`}
+          aria-pressed={track.isArmed}
+          onClick={handleButtonClick(onToggleArm)}
+          type="button"
+        >
+          R
+        </button>
+      )}
       <button
         className={`track-btn track-btn--mute${track.muted ? ' track-btn--active' : ''}`}
         title="Mute"
@@ -146,6 +175,7 @@ export const TrackList = memo(
     onToggleMute,
     onToggleSolo,
     onToggleArm,
+    onToggleFolderCollapse,
     onVolumeChange,
     onPanChange,
     onEqLowChange,
@@ -241,7 +271,7 @@ export const TrackList = memo(
       <div className="daw-tracks-panel">
         {tracks.map((track, index) => (
           <div
-            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
+            className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${track.type === 'folder' ? ' track-strip--folder' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}`}
             key={track.id}
             onClick={() => onSelectTrack?.(track.id)}
             role="button"
@@ -255,12 +285,24 @@ export const TrackList = memo(
                 className="track-strip__color-bar"
                 style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
               />
+              <span
+                className="track-strip__folder-indent"
+                style={{ width: `${(track.folderDepth ?? 0) * 14}px` }}
+                aria-hidden="true"
+              />
+              {track.type === 'folder' ? (
+                <Folder size={14} strokeWidth={2.1} aria-hidden="true" />
+              ) : null}
               <span className="track-strip__name-text">{track.name}</span>
               <span
                 className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
                 onClick={(event) => event.stopPropagation()}
               >
-                {track.type === 'midi' ? 'MIDI' : 'Audio'}
+                {track.type === 'folder'
+                  ? `${track.folderChildCount ?? 0} tracks`
+                  : track.type === 'midi'
+                    ? 'MIDI'
+                    : 'Audio'}
               </span>
               {track.frozen && (
                 <span
@@ -609,6 +651,7 @@ export const TrackList = memo(
                   onToggleArm={onToggleArm}
                   onToggleMute={onToggleMute}
                   onToggleSolo={onToggleSolo}
+                  onToggleFolderCollapse={onToggleFolderCollapse}
                 />
               </div>
             </div>

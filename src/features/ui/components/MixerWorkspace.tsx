@@ -5,6 +5,7 @@ import type { MasterLevelSource } from '../../audio/hooks/useMasterLevel'
 import type { EffectType } from '../../audio/effects/types'
 import type { MixerSendMode, MixerState } from '../../mixer/types'
 import type { Track } from '../../timeline/types'
+import { getFolderChildTrackIds, getVisibleTrackEntries } from '../../timeline/trackFolders'
 import { TrackList } from './TrackList'
 import { MasterStrip } from './MasterStrip'
 
@@ -22,6 +23,7 @@ export interface MixerWorkspaceProps {
   onToggleMute: (trackId: string) => void
   onToggleSolo: (trackId: string) => void
   onToggleArm: (trackId: string) => void
+  onToggleFolderCollapse?: (trackId: string) => void
   onVolumeChange: (trackId: string, volume: number) => void
   onPanChange: (trackId: string, pan: number) => void
   onEqLowChange: (trackId: string, value: number) => void
@@ -71,6 +73,7 @@ const MixerWorkspace = memo(
     onToggleMute,
     onToggleSolo,
     onToggleArm,
+    onToggleFolderCollapse,
     onVolumeChange,
     onPanChange,
     onEqLowChange,
@@ -96,6 +99,7 @@ const MixerWorkspace = memo(
     onAddMasterInsertEffect,
     onRemoveMasterInsertEffect,
   }: MixerWorkspaceProps) => {
+    const visibleTracks = useMemo(() => getVisibleTrackEntries(tracks), [tracks])
     const trackIds = useMemo(() => tracks.map((track) => track.id), [tracks])
     const auxBusIds = useMemo(
       () => mixerState.auxBusChannels.map((channel) => channel.id),
@@ -112,7 +116,7 @@ const MixerWorkspace = memo(
     )
     const trackListItems = useMemo(
       () =>
-        tracks.map((track) => {
+        visibleTracks.map(({ track, depth }) => {
           const mixerChannel = mixerState.trackChannels.find(
             (channel) => channel.trackId === track.id
           )
@@ -128,6 +132,10 @@ const MixerWorkspace = memo(
             solo: track.solo,
             isArmed: track.isArmed,
             frozen: Boolean(track.frozen),
+            parentFolderId: track.parentFolderId,
+            folderCollapsed: track.folderCollapsed,
+            folderDepth: depth,
+            folderChildCount: getFolderChildTrackIds(tracks, track.id).length,
             eqLow: track.eqLow,
             eqMid: track.eqMid,
             eqHigh: track.eqHigh,
@@ -147,7 +155,7 @@ const MixerWorkspace = memo(
               .map((bus) => ({ id: bus.id, name: bus.name })),
           }
         }),
-      [auxBusNames, getOutputDestinations, mixerState, tracks]
+      [auxBusNames, getOutputDestinations, mixerState, tracks, visibleTracks]
     )
 
     return (
@@ -160,6 +168,7 @@ const MixerWorkspace = memo(
           onToggleMute={onToggleMute}
           onToggleSolo={onToggleSolo}
           onToggleArm={onToggleArm}
+          onToggleFolderCollapse={onToggleFolderCollapse}
           onVolumeChange={onVolumeChange}
           onPanChange={onPanChange}
           onEqLowChange={onEqLowChange}

@@ -229,6 +229,26 @@ export class StorageService {
     })
   }
 
+  async deleteAudioBuffers(bufferIds: AudioBufferId[]): Promise<void> {
+    this.ensureInitialized()
+
+    if (bufferIds.length === 0) return
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.AUDIO_BUFFERS], 'readwrite')
+      const store = transaction.objectStore(STORES.AUDIO_BUFFERS)
+
+      for (const bufferId of bufferIds) {
+        store.delete(bufferId)
+      }
+
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => {
+        reject(new StorageError('Failed to delete audio buffers', transaction.error))
+      }
+    })
+  }
+
   close(): void {
     if (this.db) {
       this.db.close()

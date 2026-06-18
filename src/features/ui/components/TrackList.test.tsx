@@ -70,6 +70,23 @@ describe('TrackControlButtons', () => {
     expect(screen.getByRole('button', { name: 'Mute Track 1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
   })
+
+  it('uses collapse controls instead of recording arm controls for folder tracks', () => {
+    const onToggleFolderCollapse = vi.fn()
+
+    render(
+      <TrackControlButtons
+        track={createTrack({ type: 'folder', folderCollapsed: true })}
+        onToggleFolderCollapse={onToggleFolderCollapse}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand folder: Track 1' }))
+
+    expect(screen.getByLabelText('Folder track')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Arm track for recording: Track 1' })).toBeNull()
+    expect(onToggleFolderCollapse).toHaveBeenCalledWith('track-1')
+  })
 })
 
 describe('TrackList', () => {

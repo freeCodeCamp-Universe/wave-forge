@@ -644,6 +644,32 @@ describe('StorageService', () => {
     })
   })
 
+  describe('deleteAudioBuffers', () => {
+    it('deletes each requested audio buffer id', async () => {
+      const audioDelete = vi.fn()
+      const transaction = {
+        objectStore: vi.fn(() => ({ delete: audioDelete })),
+        oncomplete: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        error: null,
+      }
+
+      ;(service as unknown as { db: IDBDatabase }).db = {
+        transaction: vi.fn(() => transaction),
+        close: vi.fn(),
+      } as unknown as IDBDatabase
+
+      const deletion = service.deleteAudioBuffers(['asset-1', 'asset-2'])
+      transaction.oncomplete?.()
+
+      await deletion
+
+      expect(transaction.objectStore).toHaveBeenCalledWith(STORES.AUDIO_BUFFERS)
+      expect(audioDelete).toHaveBeenCalledWith('asset-1')
+      expect(audioDelete).toHaveBeenCalledWith('asset-2')
+    })
+  })
+
   describe('close', () => {
     it('closes database without error when not open', () => {
       expect(() => service.close()).not.toThrow()

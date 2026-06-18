@@ -6,6 +6,7 @@ export interface AppHeaderProps {
   isDirty?: boolean
   onAddTrack?: () => void
   onAddMidiTrack?: () => void
+  onAddFolderTrack?: () => void
   onAddBusTrack?: () => void
   onDuplicateTrack?: () => void
   onDeleteTrack?: () => void
@@ -13,7 +14,7 @@ export interface AppHeaderProps {
   onUnfreezeTrack?: () => void
   onBounceInPlace?: () => void
   onConvertSelectedTrackType?: () => void
-  selectedTrackType?: 'audio' | 'midi' | null
+  selectedTrackType?: 'audio' | 'midi' | 'folder' | null
   selectedTrackFrozen?: boolean
   onNewProject?: () => void
   onSaveProject?: () => void
@@ -31,6 +32,7 @@ export interface AppHeaderProps {
   onShowPianoRoll?: () => void
   onShowMixer?: () => void
   onShowMarkerManager?: () => void
+  onShowAssetManager?: () => void
   onTimelineZoomIn?: () => void
   onTimelineZoomOut?: () => void
   onTimelineFitToWindow?: () => void
@@ -86,6 +88,7 @@ export function AppHeader({
   isDirty = false,
   onAddTrack,
   onAddMidiTrack,
+  onAddFolderTrack,
   onAddBusTrack,
   onDuplicateTrack,
   onDeleteTrack,
@@ -111,6 +114,7 @@ export function AppHeader({
   onShowPianoRoll,
   onShowMixer,
   onShowMarkerManager,
+  onShowAssetManager,
   onTimelineZoomIn,
   onTimelineZoomOut,
   onTimelineFitToWindow,
@@ -372,6 +376,10 @@ export function AppHeader({
                   shortcut="⌘⇧M"
                   onClick={() => handleItem(onShowMarkerManager)}
                 />
+                <DropdownItem
+                  label="Project Assets"
+                  onClick={() => handleItem(onShowAssetManager)}
+                />
                 <DropdownSeparator />
                 <DropdownItem
                   label="Zoom In"
@@ -404,6 +412,7 @@ export function AppHeader({
               <div className="app-header__dropdown">
                 <DropdownItem label="Add Audio Track" onClick={() => handleItem(onAddTrack)} />
                 <DropdownItem label="Add MIDI Track" onClick={() => handleItem(onAddMidiTrack)} />
+                <DropdownItem label="Add Folder Track" onClick={() => handleItem(onAddFolderTrack)} />
                 <DropdownItem label="Add Bus Track" onClick={() => handleItem(onAddBusTrack)} />
                 <DropdownSeparator />
                 <DropdownItem

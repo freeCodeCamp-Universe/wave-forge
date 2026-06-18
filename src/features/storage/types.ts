@@ -3,6 +3,7 @@ import { createDefaultInstrumentSettings } from '../timeline/types'
 import { clampTimePositionToTimelineStart } from '../timeline/operations'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
+import { sanitizeTrackFolderAssignments } from '../timeline/trackFolders'
 import { createEmptyProjectOperationLog, type ProjectOperationLog } from '../project/events'
 import {
   createProjectMetadata,
@@ -129,21 +130,28 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   markers: (timeline.markers ?? []).map((marker, index) =>
     normalizeTimelineMarker(marker, timeline.timeSignature, index)
   ),
-  tracks: timeline.tracks.map((track) => ({
-    ...track,
-    type:
-      track.type ??
-      (track.clips.length > 0 &&
-      track.clips.every((clip) => clip.type === 'midi') &&
-      !track.clips.some((clip) => clip.type !== 'midi')
-        ? 'midi'
-        : 'audio'),
-    instrument: {
-      ...createDefaultInstrumentSettings(),
-      ...(track.instrument ?? {}),
-    },
-    clips: track.clips.map(normalizeClip),
-  })),
+  tracks: sanitizeTrackFolderAssignments(
+    timeline.tracks.map((track) => ({
+      ...track,
+      type:
+        track.type ??
+        (track.clips.length > 0 &&
+        track.clips.every((clip) => clip.type === 'midi') &&
+        !track.clips.some((clip) => clip.type !== 'midi')
+          ? 'midi'
+          : 'audio'),
+      parentFolderId: track.parentFolderId ?? null,
+      folderCollapsed: Boolean(track.folderCollapsed),
+      instrument:
+        track.type === 'folder'
+          ? undefined
+          : {
+              ...createDefaultInstrumentSettings(),
+              ...(track.instrument ?? {}),
+            },
+      clips: track.type === 'folder' ? [] : track.clips.map(normalizeClip),
+    }))
+  ),
 })
 
 export const migrateProject = (project: PersistedProject): Project => {

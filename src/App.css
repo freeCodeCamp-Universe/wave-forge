@@ -553,6 +553,106 @@
   color: var(--accent-red);
 }
 
+.app-asset-manager-modal {
+  width: min(900px, 100%);
+  max-height: min(680px, calc(100vh - 2rem));
+  overflow: auto;
+}
+
+.asset-manager__summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.asset-manager__summary span {
+  border: 1px solid rgba(59, 59, 79, 0.82);
+  border-radius: 4px;
+  background: var(--secondary-background);
+  padding: 0.25rem 0.45rem;
+}
+
+.asset-manager__table-wrap {
+  max-height: 430px;
+  margin-top: 0.75rem;
+  overflow: auto;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+}
+
+.asset-manager__table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.asset-manager__table th,
+.asset-manager__table td {
+  border-bottom: 1px solid rgba(59, 59, 79, 0.7);
+  padding: 0.5rem;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.asset-manager__table th {
+  position: sticky;
+  top: 0;
+  background: var(--tertiary-background);
+  color: var(--primary-color);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+}
+
+.asset-manager__table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.asset-manager__name,
+.asset-manager__id {
+  display: block;
+  max-width: 14rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.asset-manager__name {
+  color: var(--primary-color);
+}
+
+.asset-manager__id {
+  margin-top: 0.2rem;
+  color: var(--tertiary-color);
+  font-size: 0.62rem;
+}
+
+.asset-manager__status {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid rgba(245, 246, 247, 0.18);
+  border-radius: 3px;
+  padding: 0.16rem 0.34rem;
+  text-transform: uppercase;
+}
+
+.asset-manager__status--used {
+  color: var(--accent-green);
+}
+
+.asset-manager__status--unused {
+  color: var(--accent-yellow);
+}
+
+.asset-manager__status--missing {
+  color: var(--accent-red);
+}
+
 .app-startup-modal {
   display: flex;
   flex-direction: column;
@@ -975,6 +1075,26 @@
     inset 4px 0 0 var(--success-color, #acd157);
 }
 
+.track-strip--folder {
+  border-color: rgba(153, 201, 255, 0.42);
+  background: linear-gradient(180deg, rgba(153, 201, 255, 0.1), rgba(42, 42, 64, 0.94));
+}
+
+.track-strip--folder .track-strip__name {
+  color: var(--highlight-color, #99c9ff);
+  background: rgba(10, 10, 35, 0.94);
+}
+
+.track-strip--folder .track-strip__color-bar {
+  background-color: var(--highlight-color, #99c9ff) !important;
+}
+
+.track-strip--folder .track-strip__section--advanced,
+.track-strip--folder .track-strip__section--eq,
+.track-strip--folder .track-strip__section--pan {
+  display: none;
+}
+
 .track-strip--armed.track-strip--selected {
   border-color: var(--danger-color, #ffadad);
   box-shadow:
@@ -1044,6 +1164,11 @@
   text-overflow: ellipsis;
 }
 
+.track-strip__folder-indent {
+  flex: 0 0 auto;
+  height: 1px;
+}
+
 .track-strip__type {
   margin-left: auto;
   padding: 0;
@@ -1063,6 +1188,11 @@
 
 .track-strip__type--midi {
   color: var(--accent-purple, #dbb8ff);
+}
+
+.track-strip__type--folder,
+.track-type-badge--folder {
+  color: var(--highlight-color, #99c9ff);
 }
 
 .track-strip__frozen {
@@ -2002,6 +2132,10 @@ button.mixer-slot {
   cursor: pointer;
 }
 
+.timeline-track-controls__row--folder {
+  background: rgba(153, 201, 255, 0.055);
+}
+
 .timeline-track-controls__row--drop-before::before,
 .timeline-track-controls__row--drop-after::after {
   position: absolute;
@@ -2042,10 +2176,24 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: text;
+}
+
+.timeline-track-controls__indent {
+  flex: 0 0 auto;
+  height: 1px;
+}
+
+.timeline-track-controls__folder-count {
+  margin-left: auto;
+  color: var(--muted-color, #858591);
+  font-size: 0.62rem;
 }
 
 .timeline-track-controls__name:hover,

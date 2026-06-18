@@ -32,6 +32,7 @@ import {
   resizeClipInTrack,
 } from '../operations'
 import { SONG_SECTION_MARKER_NAMES, getSongSectionMarkerColor } from '../markers'
+import { getFolderChildTrackIds, getVisibleTracks, isFolderTrack } from '../trackFolders'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import { TrackControlButtons } from '../../ui/components/TrackList'
 
@@ -71,6 +72,7 @@ interface TimelineProps {
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
+  onToggleFolderCollapse?: (trackId: string) => void
   selectedTrackId?: string | null
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
@@ -114,6 +116,7 @@ export const Timeline = ({
   onToggleArm,
   onToggleMute,
   onToggleSolo,
+  onToggleFolderCollapse,
   selectedTrackId: externalSelectedTrackId,
   recordingPreviewWaveformsRef,
   recordingState = 'idle',
@@ -151,6 +154,7 @@ export const Timeline = ({
   const handledMarkerCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
   const renamingMarker = (timeline.markers ?? []).find((marker) => marker.id === renamingMarkerId)
+  const visibleTracks = getVisibleTracks(timeline)
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -626,7 +630,7 @@ export const Timeline = ({
           ))}
         </datalist>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
-          {timeline.tracks.map((track, index) => {
+          {visibleTracks.map(({ track, index, depth }) => {
             const trackTop = getTrackTop(
               timeline,
               index,
@@ -646,7 +650,7 @@ export const Timeline = ({
             return (
               <div key={track.id}>
                 <div
-                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
+                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
                   style={{ top: trackTop }}
                   draggable={!renamingTrackId}
                   onDragStart={(event) => handleTrackDragStart(event, track.id)}
@@ -724,7 +728,17 @@ export const Timeline = ({
                         beginTrackRename(track.id)
                       }}
                     >
+                      <span
+                        className="timeline-track-controls__indent"
+                        style={{ width: `${depth * 12}px` }}
+                        aria-hidden="true"
+                      />
                       {track.name}
+                      {isFolderTrack(track) ? (
+                        <span className="timeline-track-controls__folder-count">
+                          {getFolderChildTrackIds(timeline.tracks, track.id).length}
+                        </span>
+                      ) : null}
                     </button>
                   )}
                   <TrackControlButtons
@@ -732,8 +746,9 @@ export const Timeline = ({
                     onToggleArm={onToggleArm}
                     onToggleMute={onToggleMute}
                     onToggleSolo={onToggleSolo}
+                    onToggleFolderCollapse={onToggleFolderCollapse}
                   />
-                  {automationVisible ? (
+                  {automationVisible && !isFolderTrack(track) ? (
                     <select
                       className="timeline-track-controls__automation-picker"
                       aria-label={`Add automation parameter for ${track.name}`}

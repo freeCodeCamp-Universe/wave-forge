@@ -12,9 +12,11 @@ import type {
 import {
   createClip,
   createDefaultInstrumentSettings,
+  createFolderTrack,
   createMidiClip,
   createTrack,
 } from './features/timeline/types'
+import { getFolderDescendantTrackIds, isFolderTrack } from './features/timeline/trackFolders'
 import {
   beatsToTimePosition,
   addMarkerToTimeline,
@@ -49,6 +51,7 @@ import { StartupProjectModal } from './features/ui/components/StartupProjectModa
 import { TimelineContainer } from './features/ui/components/TimelineContainer'
 import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
+import { ProjectAssetManager } from './features/ui/components/ProjectAssetManager'
 import { ContextMenu, type ContextMenuItem } from './features/ui/components/ContextMenu'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
@@ -118,6 +121,12 @@ import {
   getMarkerDisplayColor,
   getSongSectionMarkerColor,
 } from './features/timeline/markers'
+import {
+  createProjectAssetManagerItems,
+  getTimelineObjectUrls,
+  getUnusedProjectAssetIds,
+  type ProjectAssetManagerItem,
+} from './features/assets/projectAssets'
 import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
@@ -441,6 +450,9 @@ function App() {
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
   const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
+  const [isAssetManagerOpen, setIsAssetManagerOpen] = useState(false)
+  const [assetManagerItems, setAssetManagerItems] = useState<ProjectAssetManagerItem[]>([])
+  const [isAssetManagerLoading, setIsAssetManagerLoading] = useState(false)
   const [pendingDeleteTrackId, setPendingDeleteTrackId] = useState<string | null>(null)
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
@@ -581,10 +593,39 @@ function App() {
   const handleCloseShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(false), [])
   const handleShowMarkerManager = useCallback(() => setIsMarkerManagerOpen(true), [])
   const handleCloseMarkerManager = useCallback(() => setIsMarkerManagerOpen(false), [])
+  const handleCloseAssetManager = useCallback(() => setIsAssetManagerOpen(false), [])
+  const objectUrlRegistryRef = useRef<Set<string>>(new Set())
+  const registerTimelineObjectUrls = useCallback((sourceTimeline: TimelineState) => {
+    for (const url of getTimelineObjectUrls(sourceTimeline)) {
+      objectUrlRegistryRef.current.add(url)
+    }
+  }, [])
+  const createManagedObjectUrl = useCallback((blob: Blob) => {
+    const url = URL.createObjectURL(blob)
+    objectUrlRegistryRef.current.add(url)
+    return url
+  }, [])
+  const revokeUnusedObjectUrls = useCallback((sourceTimeline: TimelineState) => {
+    const referencedUrls = getTimelineObjectUrls(sourceTimeline)
+
+    for (const url of [...objectUrlRegistryRef.current]) {
+      if (referencedUrls.has(url)) continue
+      URL.revokeObjectURL(url)
+      objectUrlRegistryRef.current.delete(url)
+    }
+  }, [])
+  const revokeAllManagedObjectUrls = useCallback(() => {
+    for (const url of objectUrlRegistryRef.current) {
+      URL.revokeObjectURL(url)
+    }
+    objectUrlRegistryRef.current.clear()
+  }, [])
   const handleTimelineSnapToggle = useCallback(() => {
     setActiveTab('arrangement')
     setIsTimelineSnapEnabled((current) => !current)
   }, [])
+
+  useEffect(() => () => revokeAllManagedObjectUrls(), [revokeAllManagedObjectUrls])
 
   const {
     isPlaying,
@@ -1240,6 +1281,8 @@ function App() {
     loadSavedProject,
     deleteSavedProject,
     loadAudioAssetBlob,
+    listProjectAudioAssets,
+    deleteAudioAssets,
   } = useStorage()
 
   const applyLoadedProject = useCallback(
@@ -1250,6 +1293,8 @@ function App() {
       )
 
       stop()
+      revokeAllManagedObjectUrls()
+      registerTimelineObjectUrls(loaded.timeline)
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
       setProjectId(nextProjectId)
@@ -1267,7 +1312,7 @@ function App() {
       setTimeline(loaded.timeline)
       setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
     },
-    [refreshHistoryState, selectClip, stop]
+    [refreshHistoryState, registerTimelineObjectUrls, revokeAllManagedObjectUrls, selectClip, stop]
   )
 
   const handleSave = useCallback(async () => {
@@ -1540,6 +1585,7 @@ function App() {
       cancelRecording()
       removeRecordingPreviewClips()
       resetExport()
+      revokeAllManagedObjectUrls()
       setTimeline(initialTimeline)
       setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
       setSelectedTrackId(null)
@@ -1578,6 +1624,7 @@ function App() {
       selectClip,
       removeRecordingPreviewClips,
       resetExport,
+      revokeAllManagedObjectUrls,
       stop,
     ]
   )
@@ -1806,6 +1853,52 @@ function App() {
     await exportStems(timeline, audioBlobs, projectName, mixerState)
   }, [collectTimelineAudioBlobs, exportStems, mixerState, projectName, timeline])
 
+  const refreshAssetManagerItems = useCallback(async () => {
+    setIsAssetManagerLoading(true)
+
+    try {
+      const records = projectId ? await listProjectAudioAssets(projectId) : []
+      setAssetManagerItems(createProjectAssetManagerItems(timeline, records))
+    } finally {
+      setIsAssetManagerLoading(false)
+    }
+  }, [listProjectAudioAssets, projectId, timeline])
+
+  const handleShowAssetManager = useCallback(() => {
+    setIsAssetManagerOpen(true)
+    void refreshAssetManagerItems()
+  }, [refreshAssetManagerItems])
+
+  const handleRemoveUnusedAssets = useCallback(async () => {
+    const records = projectId ? await listProjectAudioAssets(projectId) : []
+    const unusedAssetIds = getUnusedProjectAssetIds(timeline, records)
+
+    if (unusedAssetIds.length > 0) {
+      await deleteAudioAssets(unusedAssetIds)
+    }
+
+    revokeUnusedObjectUrls(timeline)
+
+    const nextRecords = projectId ? await listProjectAudioAssets(projectId) : []
+    setAssetManagerItems(createProjectAssetManagerItems(timeline, nextRecords))
+    setPlaybackMessage(
+      unusedAssetIds.length > 0
+        ? `Removed ${unusedAssetIds.length} unused asset${unusedAssetIds.length === 1 ? '' : 's'}.`
+        : 'No unused saved assets to remove.'
+    )
+  }, [
+    deleteAudioAssets,
+    listProjectAudioAssets,
+    projectId,
+    revokeUnusedObjectUrls,
+    timeline,
+  ])
+
+  useEffect(() => {
+    if (!isAssetManagerOpen) return
+    void refreshAssetManagerItems()
+  }, [isAssetManagerOpen, refreshAssetManagerItems])
+
   const renderTrackToAudio = useCallback(
     async (
       trackId: string
@@ -1825,7 +1918,7 @@ function App() {
           duration,
           mixerState,
         })
-        const audioBufferId = URL.createObjectURL(result.blob)
+        const audioBufferId = createManagedObjectUrl(result.blob)
         const waveformData = await extractWaveformData(result.blob).catch(() => [])
 
         return { audioBufferId, waveformData, durationSeconds: durationWithTail }
@@ -1833,7 +1926,7 @@ function App() {
         renderer.dispose()
       }
     },
-    [collectTimelineAudioBlobs, mixerState, timeline]
+    [collectTimelineAudioBlobs, createManagedObjectUrl, mixerState, timeline]
   )
 
   const finishRecording = useCallback(async () => {
@@ -1856,7 +1949,7 @@ function App() {
       waveformSamples: waveformData.length,
     })
     const audioAssetId = crypto.randomUUID()
-    const audioBufferId = URL.createObjectURL(session.audioBlob)
+    const audioBufferId = createManagedObjectUrl(session.audioBlob)
     const startPos = secondsToTimePosition(
       recordStartSecondsRef.current,
       bpmRef.current,
@@ -1903,6 +1996,7 @@ function App() {
     recordingPreviewClipIdsRef.current = []
     setRecordingTargetTrackIds([])
   }, [
+    createManagedObjectUrl,
     finalizeMidiRecording,
     markProjectDirty,
     recordingTargetTrackIds,
@@ -2304,13 +2398,30 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
+  const handleToggleFolderCollapse = useCallback(
+    (trackId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === trackId && isFolderTrack(track)
+            ? { ...track, folderCollapsed: !track.folderCollapsed }
+            : track
+        ),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleToggleArm = useCallback(
     (trackId: string) => {
+      if (timeline.tracks.some((track) => track.id === trackId && isFolderTrack(track))) return
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => toggleTrackArmInTimeline(current, trackId))
     },
-    [markProjectDirty, recordUndoSnapshot]
+    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
   const handleInstrumentChange = useCallback(
@@ -2502,7 +2613,7 @@ function App() {
         }
 
         const audioAssetId = crypto.randomUUID()
-        const audioBufferId = URL.createObjectURL(file)
+        const audioBufferId = createManagedObjectUrl(file)
         const clipId = crypto.randomUUID()
         const importedClip = {
           ...createClip(
@@ -2542,6 +2653,7 @@ function App() {
     },
     [
       bpm,
+      createManagedObjectUrl,
       currentTime,
       markProjectDirty,
       recordUndoSnapshot,
@@ -2580,7 +2692,7 @@ function App() {
         }
 
         const sampleAssetId = crypto.randomUUID()
-        const sampleBufferId = URL.createObjectURL(file)
+        const sampleBufferId = createManagedObjectUrl(file)
 
         recordUndoSnapshot()
         markProjectDirty()
@@ -2613,7 +2725,7 @@ function App() {
         setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
       }
     },
-    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+    [createManagedObjectUrl, markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
   const handleImportSampleForTrack = useCallback(
@@ -3018,19 +3130,80 @@ function App() {
       const trackNumber =
         timeline.tracks.filter((track) => (track.type ?? 'audio') === kind).length + 1
       const trackName = kind === 'midi' ? `MIDI Track ${trackNumber}` : `Track ${trackNumber}`
-      const track = createTrack(crypto.randomUUID(), trackName, kind)
+      const selectedFolder = timeline.tracks.find(
+        (item) => item.id === selectedTrackId && isFolderTrack(item)
+      )
+      const track = {
+        ...createTrack(crypto.randomUUID(), trackName, kind),
+        parentFolderId: selectedFolder?.id ?? null,
+      }
 
       recordUndoSnapshot()
       markProjectDirty()
-      setTimeline((current) => ({
-        ...current,
-        tracks: [...current.tracks, track],
-      }))
+      setTimeline((current) => {
+        const currentFolder = selectedFolder
+          ? current.tracks.find((item) => item.id === selectedFolder.id && isFolderTrack(item))
+          : null
+        if (!currentFolder) return { ...current, tracks: [...current.tracks, track] }
+
+        const descendantIds = new Set(getFolderDescendantTrackIds(current.tracks, currentFolder.id))
+        const folderIndex = current.tracks.findIndex((item) => item.id === currentFolder.id)
+        let insertIndex = folderIndex + 1
+        while (insertIndex < current.tracks.length && descendantIds.has(current.tracks[insertIndex].id)) {
+          insertIndex++
+        }
+
+        return {
+          ...current,
+          tracks: [
+            ...current.tracks.slice(0, insertIndex),
+            track,
+            ...current.tracks.slice(insertIndex),
+          ],
+        }
+      })
       setSelectedTrackId(track.id)
       setPlaybackMessage(null)
     },
-    [markProjectDirty, recordUndoSnapshot, timeline.tracks]
+    [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks]
   )
+
+  const handleAddFolderTrack = useCallback(() => {
+    const folderNumber = timeline.tracks.filter((track) => track.type === 'folder').length + 1
+    const folder = createFolderTrack(crypto.randomUUID(), `Folder ${folderNumber}`)
+    const selectedIndex = selectedTrackId
+      ? timeline.tracks.findIndex((track) => track.id === selectedTrackId)
+      : -1
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => {
+      const currentSelectedIndex = selectedTrackId
+        ? current.tracks.findIndex((track) => track.id === selectedTrackId)
+        : -1
+      if (currentSelectedIndex === -1) {
+        return { ...current, tracks: [...current.tracks, folder] }
+      }
+
+      return {
+        ...current,
+        tracks: [
+          ...current.tracks.slice(0, currentSelectedIndex),
+          folder,
+          {
+            ...current.tracks[currentSelectedIndex],
+            parentFolderId: folder.id,
+          },
+          ...current.tracks.slice(currentSelectedIndex + 1),
+        ],
+      }
+    })
+    setSelectedTrackId(folder.id)
+    selectClip(null)
+    setPlaybackMessage(
+      selectedIndex === -1 ? 'Created folder track.' : 'Created folder track with selected track.'
+    )
+  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
   const handleAddBusTrack = useCallback(() => {
     recordUndoSnapshot()
@@ -3243,7 +3416,11 @@ function App() {
       markProjectDirty()
       setTimeline((current) => ({
         ...current,
-        tracks: current.tracks.filter((item) => item.id !== targetTrackId),
+        tracks: current.tracks
+          .filter((item) => item.id !== targetTrackId)
+          .map((item) =>
+            item.parentFolderId === targetTrackId ? { ...item, parentFolderId: null } : item
+          ),
       }))
       setSelectedTrackId(fallbackTrackId)
       selectClip(null)
@@ -3262,7 +3439,11 @@ function App() {
     markProjectDirty()
     setTimeline((current) => ({
       ...current,
-      tracks: current.tracks.filter((track) => track.id !== pendingDeleteTrackId),
+      tracks: current.tracks
+        .filter((track) => track.id !== pendingDeleteTrackId)
+        .map((track) =>
+          track.parentFolderId === pendingDeleteTrackId ? { ...track, parentFolderId: null } : track
+        ),
     }))
     setSelectedTrackId((current) => (current === pendingDeleteTrackId ? fallbackTrackId : current))
     selectClip(null)
@@ -4071,6 +4252,7 @@ function App() {
       onToggleArm={handleToggleArm}
       onToggleMute={handleToggleMute}
       onToggleSolo={handleToggleSolo}
+      onToggleFolderCollapse={handleToggleFolderCollapse}
       recordingState={effectiveRecordingState}
       mediaRecorder={mediaRecorder}
       viewCommand={timelineViewCommand}
@@ -4142,21 +4324,33 @@ function App() {
         onShowPianoRoll={showPianoRollTab}
         onShowMixer={showMixerTab}
         onShowMarkerManager={handleShowMarkerManager}
+        onShowAssetManager={handleShowAssetManager}
         onTimelineZoomIn={handleTimelineZoomIn}
         onTimelineZoomOut={handleTimelineZoomOut}
         onTimelineFitToWindow={handleTimelineFitToWindow}
         onShowShortcuts={handleShowShortcuts}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
+        onAddFolderTrack={handleAddFolderTrack}
         onAddBusTrack={handleAddBusTrack}
         selectedTrackType={selectedTrack?.type ?? null}
         selectedTrackFrozen={Boolean(selectedTrack?.frozen)}
-        onConvertSelectedTrackType={selectedTrackId ? handleConvertSelectedTrackType : undefined}
+        onConvertSelectedTrackType={
+          selectedTrackId && selectedTrack?.type !== 'folder' ? handleConvertSelectedTrackType : undefined
+        }
         onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
-        onFreezeTrack={selectedTrackId ? () => void handleFreezeSelectedTrack() : undefined}
-        onUnfreezeTrack={selectedTrackId ? handleUnfreezeSelectedTrack : undefined}
+        onFreezeTrack={
+          selectedTrackId && selectedTrack?.type !== 'folder'
+            ? () => void handleFreezeSelectedTrack()
+            : undefined
+        }
+        onUnfreezeTrack={
+          selectedTrackId && selectedTrack?.type !== 'folder' ? handleUnfreezeSelectedTrack : undefined
+        }
         onBounceInPlace={
-          selectedTrackId ? () => void handleBounceSelectedTrackInPlace() : undefined
+          selectedTrackId && selectedTrack?.type !== 'folder'
+            ? () => void handleBounceSelectedTrackInPlace()
+            : undefined
         }
         onDeleteTrack={
           selectedTrackId && timeline.tracks.length > 1 ? handleDeleteSelectedTrack : undefined
@@ -4660,6 +4854,16 @@ function App() {
             </div>
           </div>
         )}
+        {isAssetManagerOpen && (
+          <ProjectAssetManager
+            assets={assetManagerItems}
+            isLoading={isAssetManagerLoading}
+            onClose={handleCloseAssetManager}
+            onRemoveUnusedAssets={() => {
+              void handleRemoveUnusedAssets()
+            }}
+          />
+        )}
         <div className="daw-container">
           <TopBar
             isPlaying={isPlaying}
@@ -4887,6 +5091,7 @@ function App() {
                   onToggleMute={handleToggleMute}
                   onToggleSolo={handleToggleSolo}
                   onToggleArm={handleToggleArm}
+                  onToggleFolderCollapse={handleToggleFolderCollapse}
                   onVolumeChange={handleVolumeChange}
                   onPanChange={handlePanChange}
                   onEqLowChange={handleEqLowChange}

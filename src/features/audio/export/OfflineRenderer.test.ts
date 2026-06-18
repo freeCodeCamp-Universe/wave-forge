@@ -828,6 +828,58 @@ describe('OfflineRenderer', () => {
     expect(createdSourceNodes[0].start).toHaveBeenCalled()
   })
 
+  it('applies folder mute to child tracks during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'folder-1',
+        name: 'Drums',
+        type: 'folder',
+        volume: 1,
+        pan: 0,
+        muted: true,
+        solo: false,
+        isArmed: false,
+        clips: [],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+      {
+        id: 'track-child',
+        name: 'Kick',
+        parentFolderId: 'folder-1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-child',
+            name: 'Kick',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-child',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-child', new Blob(['a'])]]),
+      createConfig({ mixerState: createMixerStateFromTracks(timeline.tracks) })
+    )
+
+    expect(createBufferSourceMock).not.toHaveBeenCalled()
+  })
+
   it('applies mixer pan and pan automation in offline rendering', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()

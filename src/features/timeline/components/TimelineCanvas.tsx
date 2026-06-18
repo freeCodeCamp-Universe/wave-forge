@@ -19,6 +19,7 @@ import {
   type TimeSignature,
 } from '../operations'
 import { getMarkerDisplayColor, getMarkerSectionRegions } from '../markers'
+import { getVisibleTracks, isFolderTrack } from '../trackFolders'
 import {
   deleteAutomationPoint,
   findAutomationLane,
@@ -219,11 +220,12 @@ export const getTrackTop = (
   automationVisible = false,
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]> = {}
 ): number =>
-  timeline.tracks
-    .slice(0, Math.max(0, trackIndex))
+  getVisibleTracks(timeline)
+    .filter((item) => item.index < Math.max(0, trackIndex))
     .reduce(
-      (top, track) =>
-        top + getTrackRowHeight(timeline, track, automationVisible, automationLaneTargetsByTrack),
+      (top, item) =>
+        top +
+        getTrackRowHeight(timeline, item.track, automationVisible, automationLaneTargetsByTrack),
       HEADER_HEIGHT
     )
 
@@ -457,15 +459,17 @@ export const hitTestClip = (
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
 
-  const trackIndex = timeline.tracks.findIndex((_, index) => {
+  const visibleTrack = getVisibleTracks(timeline).find(({ index }) => {
     const top = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
     return y >= top && y <= top + TRACK_HEIGHT
   })
+  const trackIndex = visibleTrack?.index ?? -1
   if (trackIndex < 0 || trackIndex >= timeline.tracks.length) {
     return null
   }
 
   const track = timeline.tracks[trackIndex]
+  if (isFolderTrack(track)) return null
   const trackTop = getTrackTop(
     timeline,
     trackIndex,
@@ -550,7 +554,8 @@ export const getTimelineClipRects = (
 ): TimelineClipRect[] => {
   const pixelsPerBeat = getPixelsPerBeat(viewport)
 
-  return timeline.tracks.flatMap((track, trackIndex) => {
+  return getVisibleTracks(timeline).flatMap(({ track, index: trackIndex }) => {
+    if (isFolderTrack(track)) return []
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
 
     return track.clips.flatMap((clip) => {
@@ -1808,7 +1813,8 @@ export const getAutomationLaneRects = (
 ): AutomationLaneRect[] => {
   if (!automationVisible) return []
 
-  return timeline.tracks.flatMap((track, trackIndex) => {
+  return getVisibleTracks(timeline).flatMap(({ track, index: trackIndex }) => {
+    if (isFolderTrack(track)) return []
     let laneTop =
       getTrackTop(timeline, trackIndex, automationVisible, automationLaneTargetsByTrack) +
       TRACK_HEIGHT
@@ -1953,7 +1959,7 @@ const drawAutomationLanes = (
 
 const drawTrackHeaders = (
   ctx: CanvasRenderingContext2D,
-  tracks: Track[],
+  _tracks: Track[],
   selectedTrackId: string | null,
   timeline: TimelineState,
   automationVisible: boolean,
@@ -1962,7 +1968,7 @@ const drawTrackHeaders = (
   ctx.fillStyle = TIMELINE_COLORS.surface
   ctx.fillRect(0, 0, TRACK_HEADER_WIDTH, ctx.canvas.height)
 
-  tracks.forEach((track, index) => {
+  getVisibleTracks(timeline).forEach(({ track, index, depth }) => {
     const y = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
     const rowHeight = getTrackRowHeight(
       timeline,
@@ -1972,9 +1978,23 @@ const drawTrackHeaders = (
     )
     const isSelected = track.id === selectedTrackId
 
-    if (isSelected) {
-      ctx.fillStyle = TIMELINE_COLORS.surfaceSoft
+    if (isFolderTrack(track)) {
+      ctx.fillStyle = 'rgba(153, 201, 255, 0.055)'
       ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
+    }
+
+    if (isSelected) {
+      ctx.fillStyle = isFolderTrack(track) ? 'rgba(153, 201, 255, 0.11)' : TIMELINE_COLORS.surfaceSoft
+      ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
+    }
+
+    if (depth > 0) {
+      ctx.strokeStyle = 'rgba(153, 201, 255, 0.22)'
+      ctx.lineWidth = 1
+      ctx.beginPath()
+      ctx.moveTo(10 + depth * 10, y + 8)
+      ctx.lineTo(10 + depth * 10, y + rowHeight - 8)
+      ctx.stroke()
     }
 
     ctx.strokeStyle = TIMELINE_COLORS.rowDivider
@@ -2015,7 +2035,7 @@ const drawTracks = (
     getTimelineScrollLeft(viewport) / getPixelsPerBeat(viewport)
   )
 
-  tracks.forEach((track, index) => {
+  getVisibleTracks(timeline).forEach(({ track, index }) => {
     const trackTop = getTrackTop(timeline, index, automationVisible, automationLaneTargetsByTrack)
     const rowHeight = getTrackRowHeight(
       timeline,
@@ -2025,6 +2045,7 @@ const drawTracks = (
     )
     const y = trackTop + rowHeight
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
+    const isFolder = isFolderTrack(track)
 
     ctx.strokeStyle = TIMELINE_COLORS.rowDivider
     ctx.lineWidth = 1
@@ -2032,6 +2053,14 @@ const drawTracks = (
     ctx.moveTo(TRACK_HEADER_WIDTH, y)
     ctx.lineTo(ctx.canvas.width, y)
     ctx.stroke()
+
+    if (isFolder) {
+      ctx.fillStyle = 'rgba(153, 201, 255, 0.055)'
+      ctx.fillRect(TRACK_HEADER_WIDTH, trackTop, ctx.canvas.width - TRACK_HEADER_WIDTH, TRACK_HEIGHT)
+      ctx.fillStyle = 'rgba(153, 201, 255, 0.22)'
+      ctx.fillRect(TRACK_HEADER_WIDTH, trackTop + TRACK_HEIGHT - 2, ctx.canvas.width - TRACK_HEADER_WIDTH, 2)
+      return
+    }
 
     if (automationVisible) {
       const laneRects = getAutomationLaneRects(
@@ -3040,8 +3069,7 @@ export const TimelineCanvas = ({
           0,
           Math.min(
             timelineRef.current.tracks.length - 1,
-            timelineRef.current.tracks.findIndex((track, index) => {
-              void track
+            getVisibleTracks(timelineRef.current).find(({ index }) => {
               const top = getTrackTop(
                 timelineRef.current,
                 index,
@@ -3049,7 +3077,7 @@ export const TimelineCanvas = ({
                 automationLaneTargetsByTrackRef.current
               )
               return pos.y >= top && pos.y <= top + TRACK_HEIGHT
-            })
+            })?.index ?? drag.currentTrackIndex
           )
         )
       } else if (drag.edge === 'right') {
