@@ -3,8 +3,14 @@ import type { TimelineState } from '../../timeline/types'
 import type { RenderConfig } from './types'
 import {
   createMixerStateFromTracks,
+  setChannelOutput,
+  setChannelPan,
+  setChannelVolume,
   setInsertEffect,
   setInsertParams,
+  setSendLevel,
+  toggleChannelMute,
+  toggleChannelSolo,
 } from '../../mixer/operations'
 
 const { encodeWAVMock } = vi.hoisted(() => ({
@@ -15,7 +21,11 @@ vi.mock('./wav-encoder', () => ({
   encodeWAV: encodeWAVMock,
 }))
 
-import { OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE, OfflineRenderer } from './OfflineRenderer'
+import {
+  OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE,
+  OfflineRenderer,
+  getOfflineRenderTailSeconds,
+} from './OfflineRenderer'
 
 const createTimeline = (): TimelineState => ({
   tracks: [],
@@ -103,6 +113,28 @@ describe('OfflineRenderer', () => {
     connect: ReturnType<typeof vi.fn>
     disconnect: ReturnType<typeof vi.fn>
   }> = []
+  const createdPanners: Array<{
+    pan: {
+      value: number
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  const createdConvolvers: Array<{
+    buffer: AudioBuffer | null
+    connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
+  }> = []
+  const createdImpulseBuffers: Array<{
+    sampleRate: number
+    numberOfChannels: number
+    length: number
+    duration: number
+    channels: Float32Array[]
+    getChannelData: ReturnType<typeof vi.fn>
+  }> = []
 
   const createGainMock = vi.fn(() => {
     const gainNode = {
@@ -174,6 +206,36 @@ describe('OfflineRenderer', () => {
     createdDelays.push(delay)
     return delay
   })
+  const createStereoPannerMock = vi.fn(() => {
+    const panner = {
+      pan: { value: 0, setValueAtTime: vi.fn(), linearRampToValueAtTime: vi.fn() },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdPanners.push(panner)
+    return panner
+  })
+  const createConvolverMock = vi.fn(() => {
+    const convolver = {
+      buffer: null as AudioBuffer | null,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    }
+    createdConvolvers.push(convolver)
+    return convolver
+  })
+  const createBufferMock = vi.fn((channels: number, length: number, sampleRate: number) => {
+    const impulse = {
+      sampleRate,
+      numberOfChannels: channels,
+      length,
+      duration: length / sampleRate,
+      channels: Array.from({ length: channels }, () => new Float32Array(length)),
+      getChannelData: vi.fn((channel: number) => impulse.channels[channel]),
+    }
+    createdImpulseBuffers.push(impulse)
+    return impulse as unknown as AudioBuffer
+  })
   const startRenderingMock = vi.fn(async () => renderedBuffer)
   const decodedAudioBuffer = {
     sampleRate: 44100,
@@ -187,6 +249,7 @@ describe('OfflineRenderer', () => {
   const offlineAudioContextCtor = vi.fn(() => ({
     destination: { id: 'dest' },
     currentTime: 0,
+    sampleRate: 44100,
     decodeAudioData: decodeAudioDataMock,
     createGain: createGainMock,
     createBufferSource: createBufferSourceMock,
@@ -194,6 +257,9 @@ describe('OfflineRenderer', () => {
     createDynamicsCompressor: createDynamicsCompressorMock,
     createBiquadFilter: createBiquadFilterMock,
     createDelay: createDelayMock,
+    createStereoPanner: createStereoPannerMock,
+    createConvolver: createConvolverMock,
+    createBuffer: createBufferMock,
     startRendering: startRenderingMock,
   }))
 
@@ -205,6 +271,9 @@ describe('OfflineRenderer', () => {
     createdCompressors.length = 0
     createdFilters.length = 0
     createdDelays.length = 0
+    createdPanners.length = 0
+    createdConvolvers.length = 0
+    createdImpulseBuffers.length = 0
 
     Object.defineProperty(globalThis, 'OfflineAudioContext', {
       writable: true,
@@ -402,13 +471,13 @@ describe('OfflineRenderer', () => {
       createConfig({ startTime: 0.5 })
     )
 
-    expect(createGainMock).toHaveBeenCalledTimes(2)
-    expect(createdGainNodes[0].gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
-
     expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
+    const clipGainNode = createdSourceNodes[0].connect.mock.calls[0][0]
+    const trackInputNode = clipGainNode.connect.mock.calls[0][0]
+    const trackGainNode = trackInputNode.connect.mock.calls[0][0]
+
+    expect(trackGainNode.gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
     expect(createdSourceNodes[0].buffer).toBe(decodedBuffer)
-    expect(createdSourceNodes[0].connect).toHaveBeenCalledWith(createdGainNodes[1])
-    expect(createdGainNodes[1].connect).toHaveBeenCalledWith(createdGainNodes[0])
     expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 2)
   })
 
@@ -495,7 +564,7 @@ describe('OfflineRenderer', () => {
       createConfig()
     )
 
-    expect(createdGainNodes[0].gain.value).toBe(0.5)
+    expect(createdGainNodes.some((node) => node.gain.value === 0.5)).toBe(true)
   })
 
   it('applies clip gain and fade envelopes during offline rendering', async () => {
@@ -545,7 +614,7 @@ describe('OfflineRenderer', () => {
       createConfig({ duration: 2 })
     )
 
-    const clipGainNode = createdGainNodes[1]
+    const clipGainNode = createdSourceNodes[0].connect.mock.calls[0][0]
     expect(clipGainNode.gain.setValueAtTime).toHaveBeenCalledWith(0, 0)
     expect(clipGainNode.gain.linearRampToValueAtTime).not.toHaveBeenCalled()
     expect(clipGainNode.gain.setValueCurveAtTime).toHaveBeenCalledWith(
@@ -693,6 +762,245 @@ describe('OfflineRenderer', () => {
     expect(insertFilter?.frequency.linearRampToValueAtTime).toHaveBeenCalledWith(3600, 2)
   })
 
+  it('uses mixer mute and solo state when choosing offline tracks', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-a',
+        name: 'A',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+      {
+        id: 'track-b',
+        name: 'B',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-b',
+            name: 'B',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-b',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = toggleChannelSolo(mixerState, 'track-b')
+    mixerState = toggleChannelMute(mixerState, 'track-a')
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([
+        ['audio-a', new Blob(['a'])],
+        ['audio-b', new Blob(['b'])],
+      ]),
+      createConfig({ mixerState })
+    )
+
+    expect(createBufferSourceMock).toHaveBeenCalledTimes(1)
+    expect(createdSourceNodes[0].start).toHaveBeenCalled()
+  })
+
+  it('applies mixer pan and pan automation in offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        automationLanes: [
+          {
+            id: 'track-pan:track-1',
+            target: { type: 'track-pan', trackId: 'track-1' },
+            points: [
+              { id: 'pan-a', beat: 0, value: -0.5 },
+              { id: 'pan-b', beat: 4, value: 0.75 },
+            ],
+          },
+        ],
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+    const mixerState = setChannelPan(createMixerStateFromTracks(timeline.tracks), 'track-1', 0.25)
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ mixerState })
+    )
+
+    expect(createdPanners[0].pan.value).toBe(0.25)
+    expect(createdPanners[0].pan.setValueAtTime).toHaveBeenCalledWith(-0.5, 0)
+    expect(createdPanners[0].pan.linearRampToValueAtTime).toHaveBeenCalledWith(0.75, 2)
+  })
+
+  it('builds offline sends, aux bus gain, routing, and master gain', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 1, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setChannelVolume(mixerState, 'master', -6)
+    mixerState = setChannelVolume(mixerState, 'aux-reverb', -12)
+    mixerState = setSendLevel(mixerState, 'track-1', 'track-1-send-aux-reverb', 0.5)
+    mixerState = setChannelOutput(mixerState, 'track-1', 'aux-reverb')
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig({ mixerState })
+    )
+
+    expect(createdGainNodes.some((node) => node.gain.value === 0.5)).toBe(true)
+    const auxGain = createdGainNodes.find(
+      (node) => Math.abs(node.gain.value - 10 ** (-12 / 20)) < 0.000001
+    )
+    const masterGain = createdGainNodes.find(
+      (node) => Math.abs(node.gain.value - 10 ** (-6 / 20)) < 0.000001
+    )
+    expect(auxGain?.gain.value).toBeCloseTo(10 ** (-12 / 20), 6)
+    expect(masterGain?.gain.value).toBeCloseTo(10 ** (-6 / 20), 6)
+    expect(createdPanners[0].connect).toHaveBeenCalledWith(expect.any(Object))
+  })
+
+  it('applies master inserts during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'master', 'master-insert-1', 'filter')
+    mixerState = setInsertParams(mixerState, 'master', 'master-insert-1', {
+      filterType: 'highpass',
+      cutoff: 120,
+    })
+
+    await renderer.render(timeline, new Map<string, Blob>(), createConfig({ mixerState }))
+
+    expect(createdFilters.find((filter) => filter.type === 'highpass')).toMatchObject({
+      frequency: { value: 120 },
+    })
+  })
+
+  it('extends offline render length for delay tails', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'master', 'master-insert-1', 'delay')
+    mixerState = setInsertParams(mixerState, 'master', 'master-insert-1', {
+      delayTime: 0.25,
+      feedback: 0.5,
+      wet: 0.5,
+    })
+
+    await renderer.render(timeline, new Map<string, Blob>(), createConfig({ mixerState }))
+
+    expect(getOfflineRenderTailSeconds(mixerState)).toBeCloseTo(2.5, 6)
+    expect(offlineAudioContextCtor).toHaveBeenCalledWith(2, Math.ceil(4.5 * 44100), 44100)
+  })
+
+  it('extends offline render length for reverb decay and pre-delay tails', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'master', 'master-insert-1', 'reverb')
+    mixerState = setInsertParams(mixerState, 'master', 'master-insert-1', {
+      decay: 2,
+      preDelay: 0.25,
+      wet: 0.5,
+    })
+
+    await renderer.render(timeline, new Map<string, Blob>(), createConfig({ mixerState }))
+
+    expect(getOfflineRenderTailSeconds(mixerState)).toBeCloseTo(2.25, 6)
+    expect(offlineAudioContextCtor).toHaveBeenCalledWith(2, Math.ceil(4.25 * 44100), 44100)
+    expect(createdConvolvers[0].buffer).toBe(createdImpulseBuffers[0])
+    expect(createdImpulseBuffers[0].duration).toBeCloseTo(2, 6)
+  })
+
+  it('renders offline delay with feedback and dry/wet branches', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setInsertEffect(mixerState, 'master', 'master-insert-1', 'delay')
+    mixerState = setInsertParams(mixerState, 'master', 'master-insert-1', {
+      delayTime: 0.4,
+      feedback: 0.6,
+      wet: 0.25,
+    })
+
+    await renderer.render(timeline, new Map<string, Blob>(), createConfig({ mixerState }))
+
+    expect(createdDelays[0].delayTime.value).toBe(0.4)
+    expect(createdGainNodes.some((node) => node.gain.value === 0.6)).toBe(true)
+    expect(createdGainNodes.some((node) => node.gain.value === 0.25)).toBe(true)
+    expect(createdGainNodes.some((node) => node.gain.value === 0.75)).toBe(true)
+  })
+
   it('schedules volume automation during offline rendering', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()
@@ -737,8 +1045,10 @@ describe('OfflineRenderer', () => {
       createConfig()
     )
 
-    expect(createdGainNodes[0].gain.setValueAtTime).toHaveBeenCalledWith(0.25, 0)
-    expect(createdGainNodes[0].gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.75, 2)
+    const automatedGain = createdGainNodes.find((node) =>
+      node.gain.setValueAtTime.mock.calls.some((call) => call[0] === 0.25 && call[1] === 0)
+    )
+    expect(automatedGain?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.75, 2)
   })
 
   it('does not schedule clips for muted tracks', async () => {
@@ -775,7 +1085,6 @@ describe('OfflineRenderer', () => {
       createConfig()
     )
 
-    expect(createGainMock).not.toHaveBeenCalled()
     expect(createBufferSourceMock).not.toHaveBeenCalled()
   })
 

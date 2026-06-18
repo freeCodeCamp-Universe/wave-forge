@@ -4,6 +4,7 @@ import type { Clip, TimelineState, Track } from './types'
 export interface RenderedTrackAudio {
   audioBufferId: string
   waveformData?: number[]
+  durationSeconds?: number
 }
 
 export const getTrackRenderDurationSeconds = (
@@ -43,7 +44,8 @@ export const freezeTrackWithRenderedAudio = (
   tracks: timeline.tracks.map((track) => {
     if (track.id !== trackId || track.frozen) return track
 
-    const durationSeconds = getTrackRenderDurationSeconds(timeline, track)
+    const durationSeconds =
+      renderedAudio.durationSeconds ?? getTrackRenderDurationSeconds(timeline, track)
     const durationBeats = (durationSeconds * timeline.bpm) / 60
     const renderedClip: Clip = {
       id: crypto.randomUUID(),
@@ -91,7 +93,8 @@ export const bounceTrackInPlaceWithRenderedAudio = (
   tracks: timeline.tracks.map((track) => {
     if (track.id !== trackId) return track
 
-    const durationSeconds = getTrackRenderDurationSeconds(timeline, track)
+    const durationSeconds =
+      renderedAudio.durationSeconds ?? getTrackRenderDurationSeconds(timeline, track)
     const durationBeats = (durationSeconds * timeline.bpm) / 60
     const renderedClip: Clip = {
       id: crypto.randomUUID(),

@@ -5,7 +5,14 @@ import {
   interpolateAutomationValue,
   sortAutomationPoints,
 } from '../../timeline/automation'
+import { durationTimePositionToBeats, timePositionToSeconds } from '../../timeline/operations'
 import type { MixerInsertSlot } from '../../mixer/types'
+import type {
+  MixerAuxBusChannel,
+  MixerSend,
+  MixerState,
+  MixerTrackChannel,
+} from '../../mixer/types'
 import { midiClipToScheduledNotes } from '../scheduler'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
@@ -21,8 +28,37 @@ type OfflineAudioContextConstructor = new (
   sampleRate: number
 ) => OfflineAudioContext
 
+interface OfflineTrackChain {
+  input: GainNode
+  gain: GainNode
+  panner: AudioNode & { pan?: AudioParam }
+  output: AudioNode
+  sendGains: Map<string, GainNode>
+}
+
+interface OfflineAuxBusChain {
+  input: GainNode
+  gain: GainNode
+  output: AudioNode
+}
+
+interface OfflineMixerGraph {
+  masterInput: AudioNode
+  masterGain: GainNode
+  auxBuses: Map<string, OfflineAuxBusChain>
+  tracks: Map<string, OfflineTrackChain>
+}
+
+interface OfflineInsertChainNode {
+  input: AudioNode
+  output: AudioNode
+  automationTarget: Record<string, AudioParam>
+}
+
 export const OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE =
   'Offline audio rendering is not supported in this browser.'
+export const OFFLINE_EFFECT_TAIL_FLOOR_GAIN = 0.001
+export const MAX_OFFLINE_EFFECT_TAIL_SECONDS = 15
 
 const getBrowserGlobal = (): typeof globalThis & {
   webkitOfflineAudioContext?: OfflineAudioContextConstructor
@@ -43,6 +79,54 @@ export const getOfflineAudioContextConstructor = (): OfflineAudioContextConstruc
 
 const blobToArrayBuffer = async (blob: Blob): Promise<ArrayBuffer> =>
   typeof blob.arrayBuffer === 'function' ? blob.arrayBuffer() : new Response(blob).arrayBuffer()
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.max(min, Math.min(max, value))
+
+const getDelayTailSeconds = (insert: MixerInsertSlot): number => {
+  const wet = clamp(Number(insert.params.wet ?? 0.5), 0, 1)
+  const delayTime = clamp(Number(insert.params.delayTime ?? 0.25), 0, 1)
+  const feedback = clamp(Number(insert.params.feedback ?? 0.3), 0, 0.95)
+
+  if (wet <= 0 || delayTime <= 0) return 0
+  if (feedback <= 0) return delayTime
+
+  const repeatsToFloor = Math.ceil(
+    Math.log(OFFLINE_EFFECT_TAIL_FLOOR_GAIN) / Math.log(feedback)
+  )
+  return clamp(delayTime * Math.max(1, repeatsToFloor), 0, MAX_OFFLINE_EFFECT_TAIL_SECONDS)
+}
+
+const getReverbTailSeconds = (insert: MixerInsertSlot): number => {
+  const wet = clamp(Number(insert.params.wet ?? 0.5), 0, 1)
+  if (wet <= 0) return 0
+
+  const decay = clamp(Number(insert.params.decay ?? 1.5), 0.1, 10)
+  const preDelay = clamp(Number(insert.params.preDelay ?? 0), 0, 1)
+  return clamp(preDelay + decay, 0, MAX_OFFLINE_EFFECT_TAIL_SECONDS)
+}
+
+const getInsertTailSeconds = (insert: MixerInsertSlot): number => {
+  if (!insert.enabled || !insert.effectType) return 0
+  if (insert.effectType === 'delay') return getDelayTailSeconds(insert)
+  if (insert.effectType === 'reverb') return getReverbTailSeconds(insert)
+  return 0
+}
+
+export const getOfflineRenderTailSeconds = (mixerState?: MixerState): number => {
+  if (!mixerState) return 0
+
+  const inserts = [
+    ...mixerState.masterChannel.inserts,
+    ...mixerState.auxBusChannels.flatMap((channel) => channel.inserts),
+    ...mixerState.trackChannels.flatMap((channel) => channel.inserts),
+  ]
+
+  return inserts.reduce(
+    (tailSeconds, insert) => Math.max(tailSeconds, getInsertTailSeconds(insert)),
+    0
+  )
+}
 
 export class OfflineRenderer {
   private onProgress: ProgressCallback | null = null
@@ -69,9 +153,12 @@ export class OfflineRenderer {
       throw new Error(OFFLINE_AUDIO_RENDERING_UNSUPPORTED_MESSAGE)
     }
 
+    const effectTailSeconds =
+      config.includeEffectTails === false ? 0 : getOfflineRenderTailSeconds(config.mixerState)
+    const renderDuration = config.duration + effectTailSeconds
     const offlineContext = new OfflineAudioContextCtor(
       2,
-      Math.ceil(config.duration * config.sampleRate),
+      Math.ceil(renderDuration * config.sampleRate),
       config.sampleRate
     )
 
@@ -137,35 +224,15 @@ export class OfflineRenderer {
     trackBuffers: Map<string, AudioBuffer>,
     config: RenderConfig
   ): Promise<void> {
-    const hasSoloTracks = timeline.tracks.some((track) => track.solo)
-    const activeTracks = timeline.tracks.filter(
-      (track) => !track.muted && (!hasSoloTracks || track.solo)
-    )
-    const masterInput = this.createOfflineInsertChain(
-      context,
-      config.mixerState?.masterChannel.inserts ?? [],
-      context.destination
+    const graph = this.createOfflineMixerGraph(context, timeline, config)
+    const hasSoloTracks = this.hasSoloedTrack(timeline, config.mixerState)
+    const activeTracks = timeline.tracks.filter((track) =>
+      this.shouldRenderTrack(track, hasSoloTracks, config.mixerState)
     )
 
     for (const track of activeTracks) {
-      const trackGain = context.createGain()
-      trackGain.gain.value = this.resolveTrackGain(track.volume)
-      this.applyVolumeAutomation(trackGain.gain, timeline, track, config)
-
-      const mixerChannel = config.mixerState?.trackChannels.find(
-        (channel) => channel.trackId === track.id
-      )
-      const insertNodes = new Map<string, AudioNode>()
-      const trackOutput = this.createOfflineInsertChain(
-        context,
-        mixerChannel?.inserts ?? [],
-        masterInput,
-        insertNodes
-      )
-      const eqChain = this.createOfflineEqChain(context, track, trackOutput)
-      trackGain.connect(eqChain.input)
-      this.applyEqAutomation(context, timeline, track, config, eqChain)
-      this.applyInsertAutomation(context, timeline, track, config, insertNodes)
+      const trackChain = graph.tracks.get(track.id)
+      if (!trackChain) continue
 
       for (let clipIndex = 0; clipIndex < track.clips.length; clipIndex++) {
         const clip = track.clips[clipIndex]
@@ -174,7 +241,7 @@ export class OfflineRenderer {
         if (clip.type === 'midi') {
           this.scheduleMidiClip(
             context,
-            trackGain,
+            trackChain.input,
             clip,
             timeline,
             config,
@@ -189,8 +256,11 @@ export class OfflineRenderer {
 
         if (!audioBuffer) continue
 
-        const startSeconds = this.timeToSeconds(clip.startTime, timeline.bpm) - config.startTime
-        const durationSeconds = this.timeToSeconds(clip.duration, timeline.bpm)
+        const startSeconds =
+          this.timeToSeconds(clip.startTime, timeline.bpm, timeline.timeSignature) -
+          config.startTime
+        const durationSeconds =
+          durationTimePositionToBeats(clip.duration, timeline.timeSignature) / (timeline.bpm / 60)
         const offsetSeconds = Math.max(0, -startSeconds)
         const scheduledStartSeconds = Math.max(0, startSeconds)
         const availableDurationSeconds = Math.max(0, audioBuffer.duration - offsetSeconds)
@@ -212,7 +282,7 @@ export class OfflineRenderer {
 
         clipSource.buffer = audioBuffer
         clipSource.connect(clipGain)
-        clipGain.connect(trackGain)
+        clipGain.connect(trackChain.input)
         applyClipGainEnvelope(
           clipGain.gain,
           envelope,
@@ -225,40 +295,168 @@ export class OfflineRenderer {
     }
   }
 
+  private createOfflineMixerGraph(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    config: RenderConfig
+  ): OfflineMixerGraph {
+    const mixerState = config.mixerState
+    const masterGain = context.createGain()
+    masterGain.gain.value = this.getMasterGainValue(mixerState)
+    const masterInput = this.createOfflineInsertChain(
+      context,
+      mixerState?.masterChannel.inserts ?? [],
+      masterGain
+    )
+    masterGain.connect(context.destination)
+
+    const auxBuses = new Map<string, OfflineAuxBusChain>()
+    for (const auxBus of mixerState?.auxBusChannels ?? []) {
+      const auxInput = context.createGain()
+      const auxGain = context.createGain()
+      auxGain.gain.value = this.getAuxBusGainValue(auxBus)
+      const auxOutput = this.createOfflineInsertChain(context, auxBus.inserts, auxGain)
+      auxInput.connect(auxOutput)
+      auxBuses.set(auxBus.id, { input: auxInput, gain: auxGain, output: auxGain })
+    }
+
+    for (const auxBus of mixerState?.auxBusChannels ?? []) {
+      const auxChain = auxBuses.get(auxBus.id)
+      if (!auxChain) continue
+      auxChain.output.connect(
+        this.getOfflineOutputDestination(auxBus.outputChannelId, auxBuses, masterInput, mixerState)
+      )
+    }
+
+    const tracks = new Map<string, OfflineTrackChain>()
+    for (const track of timeline.tracks) {
+      const mixerChannel = this.getMixerChannelForTrack(track.id, mixerState)
+      const input = context.createGain()
+      const gain = context.createGain()
+      gain.gain.value = this.getTrackGainValue(track, mixerChannel, mixerState)
+      this.applyVolumeAutomation(gain.gain, timeline, track, config, mixerChannel)
+
+      const insertNodes = new Map<string, Record<string, AudioParam>>()
+      const panner = this.createOfflinePanner(context, mixerChannel?.pan ?? track.pan)
+      const trackOutput = this.createOfflineInsertChain(
+        context,
+        mixerChannel?.inserts ?? [],
+        panner,
+        insertNodes
+      )
+      const eqChain = this.createOfflineEqChain(context, track, trackOutput)
+      input.connect(gain)
+      gain.connect(eqChain.input)
+      this.applyEqAutomation(context, timeline, track, config, eqChain)
+      this.applyInsertAutomation(context, timeline, track, config, insertNodes)
+      this.applyPanAutomation(context, timeline, track, config, panner)
+
+      const outputDestination = this.getOfflineOutputDestination(
+        mixerChannel?.outputChannelId,
+        auxBuses,
+        masterInput,
+        mixerState
+      )
+      panner.connect(outputDestination)
+
+      const sendGains = this.createOfflineTrackSends(
+        context,
+        mixerChannel?.sends ?? [],
+        auxBuses,
+        {
+          pre: input,
+          post: panner,
+        }
+      )
+      this.applySendAutomation(context, timeline, track, config, mixerChannel, sendGains)
+
+      tracks.set(track.id, { input, gain, panner, output: panner, sendGains })
+    }
+
+    return { masterInput, masterGain, auxBuses, tracks }
+  }
+
+  private createOfflinePanner(
+    context: OfflineAudioContext,
+    pan: number
+  ): AudioNode & { pan?: AudioParam } {
+    if (typeof context.createStereoPanner === 'function') {
+      const panner = context.createStereoPanner()
+      panner.pan.value = Math.max(-1, Math.min(1, pan))
+      return panner
+    }
+
+    return context.createGain()
+  }
+
+  private createOfflineTrackSends(
+    context: OfflineAudioContext,
+    sends: MixerSend[],
+    auxBuses: Map<string, OfflineAuxBusChain>,
+    sources: { pre: AudioNode; post: AudioNode }
+  ): Map<string, GainNode> {
+    const sendGains = new Map<string, GainNode>()
+    for (const send of sends) {
+      const destination = auxBuses.get(send.destinationChannelId)
+      if (!destination) continue
+
+      const sendGain = context.createGain()
+      sendGain.gain.value = send.muted ? 0 : Math.max(0, Math.min(1, send.level))
+      sources[send.mode ?? 'post'].connect(sendGain)
+      sendGain.connect(destination.input)
+      sendGains.set(send.id, sendGain)
+    }
+
+    return sendGains
+  }
+
+  private getOfflineOutputDestination(
+    outputChannelId: string | undefined,
+    auxBuses: Map<string, OfflineAuxBusChain>,
+    masterInput: AudioNode,
+    mixerState?: MixerState
+  ): AudioNode {
+    if (outputChannelId && outputChannelId !== mixerState?.masterChannel.id) {
+      return auxBuses.get(outputChannelId)?.input ?? masterInput
+    }
+
+    return masterInput
+  }
+
   private createOfflineInsertChain(
     context: OfflineAudioContext,
     inserts: MixerInsertSlot[],
     destination: AudioNode,
-    nodeMap: Map<string, AudioNode> = new Map()
+    nodeMap: Map<string, Record<string, AudioParam>> = new Map()
   ): AudioNode {
     const nodes = inserts
       .filter((insert) => insert.enabled && insert.effectType)
       .map((insert) => {
         const node = this.createOfflineInsertNode(context, insert)
-        if (node) nodeMap.set(insert.id, node)
+        if (node) nodeMap.set(insert.id, node.automationTarget)
         return node
       })
-      .filter((node): node is AudioNode => Boolean(node))
+      .filter((node): node is OfflineInsertChainNode => Boolean(node))
 
     if (nodes.length === 0) return destination
 
     for (let index = 0; index < nodes.length - 1; index++) {
-      nodes[index].connect(nodes[index + 1])
+      nodes[index].output.connect(nodes[index + 1].input)
     }
-    nodes[nodes.length - 1].connect(destination)
+    nodes[nodes.length - 1].output.connect(destination)
 
-    return nodes[0]
+    return nodes[0].input
   }
 
   private createOfflineInsertNode(
     context: OfflineAudioContext,
     insert: MixerInsertSlot
-  ): AudioNode | null {
+  ): OfflineInsertChainNode | null {
     switch (insert.effectType) {
       case 'gain': {
         const node = context.createGain()
         node.gain.value = Number(insert.params.gain ?? 1)
-        return node
+        return { input: node, output: node, automationTarget: { gain: node.gain } }
       }
       case 'compressor': {
         const node = context.createDynamicsCompressor()
@@ -266,33 +464,145 @@ export class OfflineRenderer {
         node.ratio.value = Number(insert.params.ratio ?? 4)
         node.attack.value = Number(insert.params.attack ?? 0.003)
         node.release.value = Number(insert.params.release ?? 0.25)
-        return node
+        return {
+          input: node,
+          output: node,
+          automationTarget: {
+            threshold: node.threshold,
+            ratio: node.ratio,
+            attack: node.attack,
+            release: node.release,
+          },
+        }
       }
       case 'filter': {
         const node = context.createBiquadFilter()
         node.type = insert.params.filterType ?? 'lowpass'
         node.frequency.value = Number(insert.params.cutoff ?? 1200)
         node.Q.value = Number(insert.params.resonance ?? 1)
-        return node
+        return {
+          input: node,
+          output: node,
+          automationTarget: {
+            cutoff: node.frequency,
+            resonance: node.Q,
+          },
+        }
       }
       case 'delay': {
-        const node = context.createDelay(1)
-        const feedback = context.createGain()
-        node.delayTime.value = Number(insert.params.delayTime ?? 0.25)
-        feedback.gain.value = Number(insert.params.feedback ?? 0.3)
-        node.connect(feedback)
-        feedback.connect(node)
-        ;(node as DelayNode & { feedback: AudioParam }).feedback = feedback.gain
-        return node
+        return this.createOfflineDelayNode(context, insert)
       }
       case 'reverb': {
-        const node = context.createGain()
-        node.gain.value = Number(insert.params.wet ?? 0.5)
-        return node
+        return this.createOfflineReverbNode(context, insert)
       }
       default:
         return null
     }
+  }
+
+  private createOfflineDelayNode(
+    context: OfflineAudioContext,
+    insert: MixerInsertSlot
+  ): OfflineInsertChainNode {
+    const input = context.createGain()
+    const output = context.createGain()
+    const dryGain = context.createGain()
+    const wetGain = context.createGain()
+    const delayTime = clamp(Number(insert.params.delayTime ?? 0.25), 0, 1)
+    const wet = clamp(Number(insert.params.wet ?? 0.5), 0, 1)
+    const node = context.createDelay(Math.max(1, delayTime))
+    const feedback = context.createGain()
+
+    node.delayTime.value = delayTime
+    feedback.gain.value = clamp(Number(insert.params.feedback ?? 0.3), 0, 0.95)
+    dryGain.gain.value = 1 - wet
+    wetGain.gain.value = wet
+
+    input.connect(dryGain)
+    dryGain.connect(output)
+    input.connect(node)
+    node.connect(wetGain)
+    wetGain.connect(output)
+    node.connect(feedback)
+    feedback.connect(node)
+
+    return {
+      input,
+      output,
+      automationTarget: {
+        delayTime: node.delayTime,
+        feedback: feedback.gain,
+        wet: wetGain.gain,
+      },
+    }
+  }
+
+  private createOfflineReverbNode(
+    context: OfflineAudioContext,
+    insert: MixerInsertSlot
+  ): OfflineInsertChainNode {
+    const input = context.createGain()
+    const output = context.createGain()
+    const dryGain = context.createGain()
+    const wetGain = context.createGain()
+    const convolver = context.createConvolver()
+    const decay = clamp(Number(insert.params.decay ?? 1.5), 0.1, 10)
+    const preDelaySeconds = clamp(Number(insert.params.preDelay ?? 0), 0, 1)
+    const wet = clamp(Number(insert.params.wet ?? 0.5), 0, 1)
+
+    dryGain.gain.value = 1 - wet
+    wetGain.gain.value = wet
+    convolver.buffer = this.createReverbImpulseBuffer(context, decay)
+
+    input.connect(dryGain)
+    dryGain.connect(output)
+    input.connect(
+      preDelaySeconds > 0
+        ? this.createPreDelayNode(context, preDelaySeconds, convolver)
+        : convolver
+    )
+    convolver.connect(wetGain)
+    wetGain.connect(output)
+
+    return {
+      input,
+      output,
+      automationTarget: {
+        decay: wetGain.gain,
+        wet: wetGain.gain,
+      },
+    }
+  }
+
+  private createPreDelayNode(
+    context: OfflineAudioContext,
+    preDelaySeconds: number,
+    destination: AudioNode
+  ): AudioNode {
+    const delay = context.createDelay(Math.max(1, preDelaySeconds))
+    delay.delayTime.value = preDelaySeconds
+    delay.connect(destination)
+    return delay
+  }
+
+  private createReverbImpulseBuffer(
+    context: OfflineAudioContext,
+    decaySeconds: number
+  ): AudioBuffer {
+    const length = Math.max(1, Math.ceil(decaySeconds * context.sampleRate))
+    const impulse = context.createBuffer(2, length, context.sampleRate)
+
+    for (let channel = 0; channel < impulse.numberOfChannels; channel++) {
+      const data = impulse.getChannelData(channel)
+      for (let sample = 0; sample < length; sample++) {
+        const progress = sample / length
+        const envelope = (1 - progress) ** 2
+        const noise = Math.sin((sample + 1) * (channel + 1) * 12.9898) * 43758.5453
+        data[sample] = (noise - Math.floor(noise) - 0.5) * 2 * envelope
+      }
+    }
+
+    return impulse
   }
 
   private createOfflineEqChain(
@@ -350,7 +660,7 @@ export class OfflineRenderer {
     timeline: TimelineState,
     track: TimelineState['tracks'][number],
     config: RenderConfig,
-    insertNodes: Map<string, AudioNode>
+    insertNodes: Map<string, Record<string, AudioParam>>
   ): void {
     for (const lane of track.automationLanes ?? []) {
       if (
@@ -377,16 +687,11 @@ export class OfflineRenderer {
   }
 
   private getOfflineInsertAudioParam(
-    node: AudioNode | undefined,
+    node: Record<string, AudioParam> | undefined,
     parameterId: string
   ): AudioParam | null {
     if (!node) return null
-    if (parameterId === 'cutoff' && 'frequency' in node) return node.frequency as AudioParam
-    if (parameterId === 'feedback' && 'feedback' in node) return node.feedback as AudioParam
-    if (parameterId === 'delayTime' && 'delayTime' in node) return node.delayTime as AudioParam
-    if (parameterId === 'threshold' && 'threshold' in node) return node.threshold as AudioParam
-    if (parameterId === 'wet' && 'gain' in node) return node.gain as AudioParam
-    return null
+    return node[parameterId] ?? null
   }
 
   private applyAutomationToAudioParam(
@@ -421,7 +726,7 @@ export class OfflineRenderer {
 
   private scheduleMidiClip(
     context: OfflineAudioContext,
-    trackGain: GainNode,
+    trackInput: GainNode,
     clip: TimelineState['tracks'][number]['clips'][number],
     timeline: TimelineState,
     config: RenderConfig,
@@ -438,11 +743,14 @@ export class OfflineRenderer {
     if (scheduledNotes.length === 0) return
 
     const sampleRenderId = getInstrumentSampleRenderId(instrument)
+    const instrumentGain = context.createGain()
+    instrumentGain.gain.value = instrument?.volume ?? 0.8
+    instrumentGain.connect(trackInput)
     const synth =
       instrument?.kind === 'sampler' && sampleRenderId
         ? new SamplerInstrument({
             context,
-            output: trackGain,
+            output: instrumentGain,
             sampleBuffer: trackBuffers.get(sampleRenderId),
             rootPitch: instrument.rootPitch,
             attackSeconds: instrument.attackSeconds,
@@ -454,7 +762,7 @@ export class OfflineRenderer {
           })
         : new SimpleSynth({
             context,
-            output: trackGain,
+            output: instrumentGain,
             waveform: instrument?.waveform ?? 'triangle',
           })
 
@@ -478,11 +786,10 @@ export class OfflineRenderer {
 
   private timeToSeconds(
     time: { bars: number; beats: number; sixteenths: number },
-    bpm: number
+    bpm: number,
+    timeSignature: TimelineState['timeSignature']
   ): number {
-    const beatsPerSecond = bpm / 60
-    const totalBeats = (time.bars - 1) * 4 + time.beats + time.sixteenths / 4
-    return totalBeats / beatsPerSecond
+    return timePositionToSeconds(time, bpm, timeSignature)
   }
 
   private resolveTrackGain(volume: number): number {
@@ -493,17 +800,75 @@ export class OfflineRenderer {
     return Math.pow(10, volume / 20)
   }
 
+  private dbToGain(volumeDb: number): number {
+    if (volumeDb <= -60) return 0
+    return 10 ** (volumeDb / 20)
+  }
+
+  private getMixerChannelForTrack(
+    trackId: string,
+    mixerState?: MixerState
+  ): MixerTrackChannel | undefined {
+    return mixerState?.trackChannels.find((channel) => channel.trackId === trackId)
+  }
+
+  private hasSoloedTrack(timeline: TimelineState, mixerState?: MixerState): boolean {
+    if (mixerState) {
+      return mixerState.trackChannels.some((channel) => channel.soloed)
+    }
+
+    return timeline.tracks.some((track) => track.solo)
+  }
+
+  private shouldRenderTrack(
+    track: TimelineState['tracks'][number],
+    hasSolo: boolean,
+    mixerState?: MixerState
+  ): boolean {
+    const mixerChannel = this.getMixerChannelForTrack(track.id, mixerState)
+    if (!mixerChannel) {
+      return hasSolo ? track.solo : !track.muted
+    }
+
+    return hasSolo ? mixerChannel.soloed : !mixerChannel.muted
+  }
+
+  private getTrackGainValue(
+    track: TimelineState['tracks'][number],
+    mixerChannel?: MixerTrackChannel,
+    mixerState?: MixerState
+  ): number {
+    if (!mixerChannel) return this.resolveTrackGain(track.volume)
+
+    const hasSolo = mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
+    if (mixerChannel.muted || (hasSolo && !mixerChannel.soloed)) return 0
+
+    return this.dbToGain(mixerChannel.volumeDb)
+  }
+
+  private getAuxBusGainValue(auxBus: MixerAuxBusChannel): number {
+    if (auxBus.muted) return 0
+    return this.dbToGain(auxBus.volumeDb)
+  }
+
+  private getMasterGainValue(mixerState?: MixerState): number {
+    if (!mixerState) return 1
+    if (mixerState.masterChannel.muted) return 0
+    return this.dbToGain(mixerState.masterChannel.volumeDb)
+  }
+
   private applyVolumeAutomation(
     audioParam: AudioParam,
     timeline: TimelineState,
     track: TimelineState['tracks'][number],
-    config: RenderConfig
+    config: RenderConfig,
+    mixerChannel?: MixerTrackChannel
   ): void {
     const lane = findAutomationLane(timeline, { type: 'track-volume', trackId: track.id })
     const points = sortAutomationPoints(lane?.points ?? [])
     if (points.length === 0) return
 
-    const baseGain = this.resolveTrackGain(track.volume)
+    const baseGain = this.getTrackGainValue(track, mixerChannel, config.mixerState)
     const startBeat = (config.startTime * timeline.bpm) / 60
     const endBeat = ((config.startTime + config.duration) * timeline.bpm) / 60
     const startValue = baseGain * interpolateAutomationValue(points, startBeat, track.volume)
@@ -516,6 +881,60 @@ export class OfflineRenderer {
         const time = Math.max(0, ((point.beat - startBeat) * 60) / timeline.bpm)
         audioParam.linearRampToValueAtTime(baseGain * point.value, time)
       })
+  }
+
+  private applyPanAutomation(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    track: TimelineState['tracks'][number],
+    config: RenderConfig,
+    panner: AudioNode & { pan?: AudioParam }
+  ): void {
+    if (!panner.pan) return
+
+    const lane = findAutomationLane(timeline, { type: 'track-pan', trackId: track.id })
+    const defaultPan = this.getMixerChannelForTrack(track.id, config.mixerState)?.pan ?? track.pan
+    this.applyAutomationToAudioParam(
+      context,
+      timeline,
+      config,
+      panner.pan,
+      lane?.points,
+      defaultPan
+    )
+  }
+
+  private applySendAutomation(
+    context: OfflineAudioContext,
+    timeline: TimelineState,
+    track: TimelineState['tracks'][number],
+    config: RenderConfig,
+    mixerChannel: MixerTrackChannel | undefined,
+    sendGains: Map<string, GainNode>
+  ): void {
+    for (const send of mixerChannel?.sends ?? []) {
+      const sendGain = sendGains.get(send.id)
+      if (!sendGain) continue
+
+      if (send.muted) {
+        sendGain.gain.setValueAtTime(0, 0)
+        continue
+      }
+
+      const lane = findAutomationLane(timeline, {
+        type: 'send-level',
+        trackId: track.id,
+        sendId: send.id,
+      })
+      this.applyAutomationToAudioParam(
+        context,
+        timeline,
+        config,
+        sendGain.gain,
+        lane?.points,
+        send.level
+      )
+    }
   }
 }
 

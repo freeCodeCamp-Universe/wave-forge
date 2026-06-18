@@ -6,6 +6,7 @@ import {
   freezeTrackWithRenderedAudio,
   unfreezeTrack,
 } from './freeze'
+import { durationTimePositionToBeats } from './operations'
 
 const createFreezeTimeline = (): TimelineState => {
   const timeline = createTimelineState()
@@ -94,5 +95,28 @@ describe('track freeze and bounce workflows', () => {
       type: 'audio',
       audioBufferId: 'blob:bounce',
     })
+  })
+
+  it('uses rendered audio duration when freeze and bounce include effect tails', () => {
+    vi.spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000004')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000005')
+    const timeline = createFreezeTimeline()
+
+    const frozen = freezeTrackWithRenderedAudio(timeline, 'track-midi', {
+      audioBufferId: 'blob:freeze-tail',
+      durationSeconds: 3.5,
+    })
+    const bounced = bounceTrackInPlaceWithRenderedAudio(timeline, 'track-midi', {
+      audioBufferId: 'blob:bounce-tail',
+      durationSeconds: 3.5,
+    })
+
+    expect(
+      durationTimePositionToBeats(frozen.tracks[0].clips[0].duration, timeline.timeSignature)
+    ).toBe(7)
+    expect(
+      durationTimePositionToBeats(bounced.tracks[0].clips[1].duration, timeline.timeSignature)
+    ).toBe(7)
   })
 })

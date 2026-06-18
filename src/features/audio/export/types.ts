@@ -5,6 +5,7 @@ export interface RenderConfig {
   startTime: number
   duration: number
   mixerState?: MixerState
+  includeEffectTails?: boolean
 }
 
 export interface RenderProgress {

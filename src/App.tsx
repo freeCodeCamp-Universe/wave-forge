@@ -77,6 +77,7 @@ import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
+import { getOfflineRenderTailSeconds } from './features/audio/export/OfflineRenderer'
 import { RenderWorkerClient } from './features/audio/export/RenderWorkerClient'
 import {
   MissingAudioAssetError,
@@ -1806,7 +1807,9 @@ function App() {
   }, [collectTimelineAudioBlobs, exportStems, mixerState, projectName, timeline])
 
   const renderTrackToAudio = useCallback(
-    async (trackId: string): Promise<{ audioBufferId: string; waveformData: number[] } | null> => {
+    async (
+      trackId: string
+    ): Promise<{ audioBufferId: string; waveformData: number[]; durationSeconds: number } | null> => {
       const track = timeline.tracks.find((item) => item.id === trackId)
       if (!track) return null
 
@@ -1814,6 +1817,7 @@ function App() {
       const audioBlobs = await collectTimelineAudioBlobs(renderTimeline, true)
       const renderer = new RenderWorkerClient()
       const duration = getTrackRenderDurationSeconds(timeline, track)
+      const durationWithTail = duration + getOfflineRenderTailSeconds(mixerState)
       try {
         const result = await renderer.render(renderTimeline, audioBlobs, {
           sampleRate: 44100,
@@ -1824,7 +1828,7 @@ function App() {
         const audioBufferId = URL.createObjectURL(result.blob)
         const waveformData = await extractWaveformData(result.blob).catch(() => [])
 
-        return { audioBufferId, waveformData }
+        return { audioBufferId, waveformData, durationSeconds: durationWithTail }
       } finally {
         renderer.dispose()
       }
