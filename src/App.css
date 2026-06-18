@@ -414,6 +414,97 @@
   font-size: 0.78rem;
 }
 
+.app-project-settings-modal {
+  width: min(620px, 100%);
+  max-height: min(720px, calc(100vh - 2rem));
+  overflow: auto;
+}
+
+.app-project-settings-modal__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.8rem 1rem;
+  margin-top: 1rem;
+}
+
+.app-project-settings-modal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.app-project-settings-modal__field--wide {
+  grid-column: 1 / -1;
+}
+
+.app-project-settings-modal__label,
+.app-project-settings-modal__checkbox {
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.app-project-settings-modal__input {
+  width: 100%;
+  min-height: 2.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--secondary-background);
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  padding: 0.5rem 0.65rem;
+}
+
+.app-project-settings-modal__input:focus {
+  border-color: var(--accent-blue);
+  outline: none;
+}
+
+.app-project-settings-modal__hint {
+  color: var(--muted-color);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.app-project-settings-modal__checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.65rem;
+  border: 1px solid var(--border-color);
+  border-radius: 4px;
+  background: var(--secondary-background);
+}
+
+.app-project-settings-modal__checkbox input {
+  margin-top: 0.15rem;
+}
+
+.app-project-settings-modal__checkbox span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.app-project-settings-modal__checkbox strong {
+  color: var(--primary-color);
+  font-weight: 600;
+}
+
+.app-project-settings-modal__checkbox small {
+  color: var(--muted-color);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.app-project-settings-modal__error {
+  margin: 0.8rem 0 0;
+  color: var(--accent-red);
+  font-size: 0.78rem;
+}
+
 .app-shortcuts-modal {
   width: min(760px, 100%);
   max-height: min(680px, calc(100vh - 2rem));
@@ -461,6 +552,10 @@
 }
 
 @media (max-width: 720px) {
+  .app-project-settings-modal__grid {
+    grid-template-columns: 1fr;
+  }
+
   .app-shortcuts-modal__grid {
     grid-template-columns: 1fr;
   }
@@ -2690,12 +2785,45 @@ button.mixer-slot {
   font-size: 0.7rem;
   color: var(--muted-color);
   margin-left: 0.25rem;
+  text-transform: uppercase;
 }
 
 .transport-bpm-input {
-  width: 44px;
+  width: 56px;
   height: 26px;
   padding: 0 0.35rem;
+}
+
+.transport-tap-button {
+  height: 26px;
+  min-width: 38px;
+  padding: 0 0.45rem;
+  border: 1px solid var(--border-color);
+  border-radius: 3px;
+  background: rgba(42, 42, 64, 0.72);
+  color: var(--secondary-color);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1;
+  text-transform: uppercase;
+}
+
+.transport-tap-button:hover {
+  border-color: rgba(153, 201, 255, 0.65);
+  color: var(--primary-color);
+}
+
+.transport-tap-button:focus-visible {
+  outline: 2px solid #198eee;
+  outline-offset: 1px;
+}
+
+.transport-tap-button:active {
+  background: rgba(153, 201, 255, 0.18);
+}
+
+.transport-daw-input {
   border: 1px solid var(--border-color);
   border-radius: 3px;
   background: var(--tertiary-background);
@@ -2703,46 +2831,59 @@ button.mixer-slot {
   font-family: var(--font-mono);
   font-size: 0.75rem;
   text-align: center;
+  font-variant-numeric: tabular-nums;
+  transition:
+    border-color 120ms ease,
+    background-color 120ms ease,
+    color 120ms ease;
 }
 
-.transport-bpm-input:focus {
+.transport-daw-input:hover {
+  border-color: rgba(153, 201, 255, 0.65);
+  background: rgba(42, 42, 64, 0.95);
+}
+
+.transport-daw-input:focus {
   outline: 2px solid #198eee;
   outline-offset: 1px;
+  border-color: #99c9ff;
+  color: var(--primary-color);
 }
 
 .transport-signature {
   display: flex;
   align-items: center;
-  gap: 0.15rem;
+  gap: 0.2rem;
+  padding: 0 0.15rem;
+  border-radius: 3px;
+  background: rgba(10, 10, 35, 0.18);
 }
 
 .transport-signature__input {
-  width: 34px;
+  width: 38px;
   height: 26px;
   padding: 0 0.25rem;
-  border: 1px solid var(--border-color);
-  border-radius: 3px;
-  background: var(--tertiary-background);
-  color: var(--secondary-color);
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  text-align: center;
 }
 
 .transport-signature__select {
-  width: 42px;
+  width: 46px;
   padding: 0 0.1rem;
-}
-
-.transport-signature__input:focus {
-  outline: 2px solid #198eee;
-  outline-offset: 1px;
 }
 
 .transport-signature__slash {
   color: var(--muted-color);
   font-family: var(--font-mono);
   font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.transport-validation-message {
+  min-width: 210px;
+  max-width: 280px;
+  color: var(--danger-color);
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  line-height: 1.2;
 }
 
 .transport-count-in-select {

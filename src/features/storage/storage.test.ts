@@ -507,6 +507,19 @@ describe('StorageService', () => {
       expect(JSON.parse(serializeProjectToJson(project))).toEqual(project)
     })
 
+    it('preserves fractional BPM values in project JSON exports', () => {
+      const baseProject = createMockProject()
+      const project = {
+        ...baseProject,
+        timeline: {
+          ...baseProject.timeline,
+          bpm: 120.5,
+        },
+      }
+
+      expect(JSON.parse(serializeProjectToJson(project)).timeline.bpm).toBe(120.5)
+    })
+
     it('serializes projects deterministically regardless of object insertion order', () => {
       const timeline = createMockTimeline(['track-1'])
       const projectA = normalizeProject({

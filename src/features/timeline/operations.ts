@@ -6,12 +6,28 @@ import type {
   TimelineState,
   MidiNote,
   TimeSelection,
+  TempoEvent,
+  MeterEvent,
 } from './types'
 import { createTimePosition } from './types'
 
 export type TimeSignature = [number, number]
 
+export interface MeterMapRulerTick {
+  beat: number
+  beatInBar: number
+  beatIndex: number
+  bar: number
+  label: string | null
+  timeSignature: TimeSignature
+  isCompoundGrouping: boolean
+  type: 'bar' | 'beat' | 'subdivision'
+}
+
 export const SUPPORTED_TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16] as const
+const MIN_BPM = 20
+const MAX_BPM = 300
+const METER_MAP_EPSILON = 0.0001
 
 const clampNumber = (value: number, min = 0): number => {
   if (!Number.isFinite(value) || Number.isNaN(value)) {
@@ -20,6 +36,23 @@ const clampNumber = (value: number, min = 0): number => {
 
   return Math.max(min, value)
 }
+
+const sanitizeBpm = (bpm: number): number => {
+  if (!Number.isFinite(bpm) || Number.isNaN(bpm)) return 120
+  return Math.max(MIN_BPM, Math.min(MAX_BPM, bpm))
+}
+
+const getSortedTempoEvents = (tempoEvents: TempoEvent[] = []): TempoEvent[] =>
+  tempoEvents
+    .filter((event) => Number.isFinite(event.beat) && Number.isFinite(event.bpm))
+    .map((event, index) => ({
+      ...event,
+      beat: Math.max(0, event.beat),
+      bpm: sanitizeBpm(event.bpm),
+      sortIndex: index,
+    }))
+    .sort((a, b) => a.beat - b.beat || a.sortIndex - b.sortIndex)
+    .map(({ sortIndex: _sortIndex, ...event }) => event)
 
 export const sanitizeTimeSignature = (timeSignature: TimeSignature): TimeSignature => {
   const [rawNumerator, rawDenominator] = timeSignature
@@ -35,6 +68,18 @@ export const sanitizeTimeSignature = (timeSignature: TimeSignature): TimeSignatu
 
   return [numerator, denominator]
 }
+
+const getSortedMeterEvents = (meterEvents: MeterEvent[] = []): MeterEvent[] =>
+  meterEvents
+    .filter((event) => Number.isFinite(event.beat) && Array.isArray(event.timeSignature))
+    .map((event, index) => ({
+      ...event,
+      beat: Math.max(0, event.beat),
+      timeSignature: sanitizeTimeSignature(event.timeSignature),
+      sortIndex: index,
+    }))
+    .sort((a, b) => a.beat - b.beat || a.sortIndex - b.sortIndex)
+    .map(({ sortIndex: _sortIndex, ...event }) => event)
 
 export const getMeasureBeatLength = (timeSignature: TimeSignature): number => {
   const [numerator, denominator] = sanitizeTimeSignature(timeSignature)
@@ -86,6 +131,155 @@ export const beatsToTimePosition = (beats: number, timeSignature: TimeSignature)
   }
 }
 
+const getBarCountBetweenBeats = (
+  startBeat: number,
+  endBeat: number,
+  timeSignature: TimeSignature
+): number => {
+  const durationBeats = Math.max(0, endBeat - startBeat)
+  if (durationBeats < METER_MAP_EPSILON) return 0
+
+  return Math.ceil(durationBeats / getMeasureBeatLength(timeSignature) - METER_MAP_EPSILON)
+}
+
+export const getTimeSignatureAtBeat = (
+  beat: number,
+  defaultTimeSignature: TimeSignature,
+  meterEvents: MeterEvent[] = []
+): TimeSignature => {
+  const safeBeat = clampNumber(beat)
+  let activeTimeSignature = sanitizeTimeSignature(defaultTimeSignature)
+
+  for (const event of getSortedMeterEvents(meterEvents)) {
+    if (event.beat > safeBeat) break
+    activeTimeSignature = event.timeSignature
+  }
+
+  return activeTimeSignature
+}
+
+export const beatToBarBeat = (
+  beat: number,
+  defaultTimeSignature: TimeSignature,
+  meterEvents: MeterEvent[] = []
+): TimePosition => {
+  const safeBeat = clampNumber(beat)
+  const sortedMeterEvents = getSortedMeterEvents(meterEvents).filter(
+    (event) => event.beat <= safeBeat
+  )
+  let segmentStartBeat = 0
+  let segmentStartBar = 1
+  let segmentTimeSignature = sanitizeTimeSignature(defaultTimeSignature)
+
+  for (const event of sortedMeterEvents) {
+    segmentStartBar += getBarCountBetweenBeats(
+      segmentStartBeat,
+      event.beat,
+      segmentTimeSignature
+    )
+    segmentStartBeat = event.beat
+    segmentTimeSignature = event.timeSignature
+  }
+
+  const measureBeatLength = getMeasureBeatLength(segmentTimeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(segmentTimeSignature)
+  const offsetBeats = Math.max(0, safeBeat - segmentStartBeat)
+  const fullBars = Math.floor(offsetBeats / measureBeatLength)
+  const remainingMeasureBeats = offsetBeats % measureBeatLength
+
+  return {
+    bars: segmentStartBar + fullBars,
+    beats: Math.floor(remainingMeasureBeats / beatUnit),
+    sixteenths: Math.floor((remainingMeasureBeats % beatUnit) / 0.25 + 1e-6),
+  }
+}
+
+export const barBeatToBeat = (
+  barBeat: TimePosition,
+  defaultTimeSignature: TimeSignature,
+  meterEvents: MeterEvent[] = []
+): number => {
+  const targetBar = Math.max(1, Math.floor(barBeat.bars))
+  const sortedMeterEvents = getSortedMeterEvents(meterEvents)
+  let segmentStartBeat = 0
+  let segmentStartBar = 1
+  let segmentTimeSignature = sanitizeTimeSignature(defaultTimeSignature)
+
+  for (const event of sortedMeterEvents) {
+    const eventStartBar =
+      segmentStartBar +
+      getBarCountBetweenBeats(segmentStartBeat, event.beat, segmentTimeSignature)
+
+    if (eventStartBar > targetBar) break
+
+    segmentStartBeat = event.beat
+    segmentStartBar = eventStartBar
+    segmentTimeSignature = event.timeSignature
+  }
+
+  const measureBeatLength = getMeasureBeatLength(segmentTimeSignature)
+  const beatUnit = getTimeSignatureBeatUnit(segmentTimeSignature)
+
+  return (
+    segmentStartBeat +
+    Math.max(0, targetBar - segmentStartBar) * measureBeatLength +
+    Math.max(0, barBeat.beats) * beatUnit +
+    Math.max(0, barBeat.sixteenths) / 4
+  )
+}
+
+const isCloseToMeterMapInteger = (value: number): boolean =>
+  Math.abs(value - Math.round(value)) < METER_MAP_EPSILON
+
+const isCompoundDupleMeter = ([numerator, denominator]: TimeSignature): boolean =>
+  denominator === 8 && numerator > 3 && numerator % 3 === 0
+
+export const generateRulerTicksWithMeterMap = (
+  startBeat: number,
+  endBeat: number,
+  defaultTimeSignature: TimeSignature,
+  meterEvents: MeterEvent[] = [],
+  resolution = 0.25
+): MeterMapRulerTick[] => {
+  const safeResolution = Number.isFinite(resolution) && resolution > 0 ? resolution : 0.25
+  const firstTick = Math.floor(clampNumber(startBeat) / safeResolution) * safeResolution
+  const lastTick = Math.max(firstTick, clampNumber(endBeat))
+  const ticks: MeterMapRulerTick[] = []
+
+  for (let beat = firstTick; beat <= lastTick + safeResolution; beat += safeResolution) {
+    const roundedBeat = Math.round(beat * 1_000_000) / 1_000_000
+    if (roundedBeat < startBeat - METER_MAP_EPSILON || roundedBeat > endBeat + safeResolution) {
+      continue
+    }
+
+    const timeSignature = getTimeSignatureAtBeat(roundedBeat, defaultTimeSignature, meterEvents)
+    const barBeat = beatToBarBeat(roundedBeat, defaultTimeSignature, meterEvents)
+    const beatUnit = getTimeSignatureBeatUnit(timeSignature)
+    const beatInBar = barBeat.beats * beatUnit + barBeat.sixteenths / 4
+    const isBar = beatInBar < METER_MAP_EPSILON
+    const isBeat = isCloseToMeterMapInteger(beatInBar / beatUnit)
+    const compoundGroupLength = isCompoundDupleMeter(timeSignature) ? beatUnit * 3 : 0
+    const isCompoundGrouping =
+      compoundGroupLength > 0 &&
+      beatInBar > METER_MAP_EPSILON &&
+      beatInBar < getMeasureBeatLength(timeSignature) - METER_MAP_EPSILON &&
+      isCloseToMeterMapInteger(beatInBar / compoundGroupLength)
+
+    ticks.push({
+      beat: roundedBeat,
+      beatInBar,
+      beatIndex: Math.round(beatInBar / beatUnit),
+      bar: barBeat.bars,
+      label: isBar ? String(barBeat.bars) : null,
+      timeSignature,
+      isCompoundGrouping,
+      type: isBar ? 'bar' : isBeat ? 'beat' : 'subdivision',
+    })
+  }
+
+  return ticks
+}
+
 export const timePositionToSeconds = (
   time: TimePosition,
   bpm: number,
@@ -104,6 +298,76 @@ export const secondsToTimePosition = (
   const beatsPerSecond = bpm / 60
   const totalBeats = clampNumber(seconds) * beatsPerSecond
   return beatsToTimePosition(totalBeats, timeSignature)
+}
+
+export const getBpmAtBeat = (
+  beat: number,
+  globalBpm: number,
+  tempoEvents: TempoEvent[] = []
+): number => {
+  const safeBeat = clampNumber(beat)
+  let activeBpm = globalBpm
+
+  for (const event of getSortedTempoEvents(tempoEvents)) {
+    if (event.beat > safeBeat) break
+    activeBpm = event.bpm
+  }
+
+  return activeBpm
+}
+
+export const beatToSecondsWithTempoMap = (
+  beat: number,
+  globalBpm: number,
+  tempoEvents: TempoEvent[] = []
+): number => {
+  const targetBeat = clampNumber(beat)
+  const sortedEvents = getSortedTempoEvents(tempoEvents).filter((event) => event.beat < targetBeat)
+  let seconds = 0
+  let segmentStartBeat = 0
+  let segmentBpm = globalBpm
+
+  for (const event of sortedEvents) {
+    if (event.beat > segmentStartBeat) {
+      seconds += ((event.beat - segmentStartBeat) / segmentBpm) * 60
+      segmentStartBeat = event.beat
+    }
+
+    segmentBpm = event.bpm
+  }
+
+  if (targetBeat > segmentStartBeat) {
+    seconds += ((targetBeat - segmentStartBeat) / segmentBpm) * 60
+  }
+
+  return seconds
+}
+
+export const secondsToBeatWithTempoMap = (
+  seconds: number,
+  globalBpm: number,
+  tempoEvents: TempoEvent[] = []
+): number => {
+  const targetSeconds = clampNumber(seconds)
+  const sortedEvents = getSortedTempoEvents(tempoEvents)
+  let elapsedSeconds = 0
+  let segmentStartBeat = 0
+  let segmentBpm = globalBpm
+
+  for (const event of sortedEvents) {
+    const segmentBeatLength = Math.max(0, event.beat - segmentStartBeat)
+    const segmentSeconds = (segmentBeatLength / segmentBpm) * 60
+
+    if (targetSeconds <= elapsedSeconds + segmentSeconds) {
+      return segmentStartBeat + ((targetSeconds - elapsedSeconds) * segmentBpm) / 60
+    }
+
+    elapsedSeconds += segmentSeconds
+    segmentStartBeat = event.beat
+    segmentBpm = event.bpm
+  }
+
+  return segmentStartBeat + ((targetSeconds - elapsedSeconds) * segmentBpm) / 60
 }
 
 export const durationTimePositionToBeats = (

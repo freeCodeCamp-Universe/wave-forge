@@ -1,7 +1,28 @@
 import { Circle, Metronome, Pause, Play, Repeat, Rewind, Square } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import type { KeyboardEvent } from 'react'
 import type { CountInMode } from '../../audio/metronome'
 import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
+
+const MIN_BPM = 20
+const MAX_BPM = 300
+const TAP_TEMPO_RESET_GAP_MS = 3000
+const MAX_TAP_TEMPO_HISTORY = 8
+
+const formatBpmValue = (value: number) => {
+  const roundedValue = Math.round(value * 100) / 100
+  return Number.isInteger(roundedValue)
+    ? String(roundedValue)
+    : roundedValue.toFixed(2).replace(/0$/, '')
+}
+
+const sanitizeBpmInput = (value: string): string => {
+  const normalizedValue = value.replace(/[^0-9.]/g, '')
+  const [whole = '', ...decimalParts] = normalizedValue.split('.')
+  if (decimalParts.length === 0) return whole
+
+  return `${whole}.${decimalParts.join('').slice(0, 2)}`
+}
 
 export interface TransportBarProps {
   isPlaying: boolean
@@ -69,6 +90,10 @@ export const TransportBar = ({
   const [bpmInput, setBpmInput] = useState(String(bpm))
   const [numeratorInput, setNumeratorInput] = useState(String(timeSignature[0]))
   const [denominatorInput, setDenominatorInput] = useState(String(timeSignature[1]))
+  const [transportValidationMessage, setTransportValidationMessage] = useState<string | null>(null)
+  const validationTimeoutRef = useRef<number | null>(null)
+  const skipNextBlurCommitRef = useRef(false)
+  const tapTempoTimestampsRef = useRef<number[]>([])
 
   useEffect(() => {
     setBpmInput(String(bpm))
@@ -79,6 +104,174 @@ export const TransportBar = ({
     setDenominatorInput(String(timeSignature[1]))
   }, [timeSignature])
 
+  useEffect(
+    () => () => {
+      if (validationTimeoutRef.current !== null) {
+        window.clearTimeout(validationTimeoutRef.current)
+      }
+    },
+    []
+  )
+
+  const clearTransportValidationMessage = useCallback(() => {
+    if (validationTimeoutRef.current !== null) {
+      window.clearTimeout(validationTimeoutRef.current)
+      validationTimeoutRef.current = null
+    }
+    setTransportValidationMessage(null)
+  }, [])
+
+  const showTransportValidationMessage = (message: string) => {
+    if (validationTimeoutRef.current !== null) {
+      window.clearTimeout(validationTimeoutRef.current)
+    }
+    setTransportValidationMessage(message)
+    validationTimeoutRef.current = window.setTimeout(() => {
+      setTransportValidationMessage(null)
+      validationTimeoutRef.current = null
+    }, 3000)
+  }
+
+  const resetBpmInput = () => {
+    setBpmInput(String(bpm))
+  }
+
+  const resetTapTempoHistory = () => {
+    tapTempoTimestampsRef.current = []
+  }
+
+  const resetTimeSignatureInput = () => {
+    setNumeratorInput(String(timeSignature[0]))
+    setDenominatorInput(String(timeSignature[1]))
+  }
+
+  const commitBpmInput = () => {
+    const nextBpm = Number.parseFloat(bpmInput)
+    if (Number.isNaN(nextBpm) || nextBpm < MIN_BPM || nextBpm > MAX_BPM) {
+      resetBpmInput()
+      showTransportValidationMessage('BPM must be between 20 and 300')
+      return false
+    }
+
+    clearTransportValidationMessage()
+    resetTapTempoHistory()
+    const formattedBpm = formatBpmValue(nextBpm)
+    setBpmInput(formattedBpm)
+    onBpmChange(Number.parseFloat(formattedBpm))
+    return true
+  }
+
+  const commitTimeSignatureInput = (
+    nextNumeratorInput = numeratorInput,
+    nextDenominatorInput = denominatorInput
+  ) => {
+    const numerator = Number.parseInt(nextNumeratorInput, 10)
+    const denominator = Number.parseInt(nextDenominatorInput, 10)
+    const isValidDenominator = [2, 4, 8, 16].includes(denominator)
+
+    if (Number.isNaN(numerator) || numerator < 1 || numerator > 32) {
+      resetTimeSignatureInput()
+      showTransportValidationMessage('Time signature numerator must be between 1 and 32')
+      return false
+    }
+
+    if (Number.isNaN(denominator) || !isValidDenominator) {
+      resetTimeSignatureInput()
+      showTransportValidationMessage('Time signature denominator must be 2, 4, 8, or 16')
+      return false
+    }
+
+    clearTransportValidationMessage()
+    setNumeratorInput(String(numerator))
+    setDenominatorInput(String(denominator))
+    onTimeSignatureChange([numerator, denominator])
+    return true
+  }
+
+  const adjustBpmInput = (direction: 1 | -1, event: KeyboardEvent<HTMLInputElement>) => {
+    const step = event.shiftKey ? 10 : event.altKey ? 0.1 : 1
+    const currentValue = Number.parseFloat(bpmInput)
+    const baseValue = Number.isNaN(currentValue) ? bpm : currentValue
+    const nextValue = Math.max(MIN_BPM, Math.min(MAX_BPM, baseValue + direction * step))
+    const formattedValue = formatBpmValue(nextValue)
+
+    setBpmInput(formattedValue)
+    clearTransportValidationMessage()
+    resetTapTempoHistory()
+    onBpmChange(Number.parseFloat(formattedValue))
+  }
+
+  const setBpmFromTapTempo = useCallback(
+    (nextBpm: number) => {
+      const clampedBpm = Math.max(MIN_BPM, Math.min(MAX_BPM, nextBpm))
+      const formattedBpm = formatBpmValue(clampedBpm)
+
+      setBpmInput(formattedBpm)
+      clearTransportValidationMessage()
+      onBpmChange(Number.parseFloat(formattedBpm))
+    },
+    [clearTransportValidationMessage, onBpmChange]
+  )
+
+  const handleTapTempo = useCallback(
+    (timestamp = Date.now()) => {
+      const previousTaps = tapTempoTimestampsRef.current
+      const previousTap = previousTaps[previousTaps.length - 1]
+      const nextTaps =
+        previousTap !== undefined && timestamp - previousTap > TAP_TEMPO_RESET_GAP_MS
+          ? [timestamp]
+          : [...previousTaps, timestamp].slice(-MAX_TAP_TEMPO_HISTORY)
+
+      tapTempoTimestampsRef.current = nextTaps
+
+      if (nextTaps.length < 3) return
+
+      const averageIntervalMs = (nextTaps[nextTaps.length - 1] - nextTaps[0]) / (nextTaps.length - 1)
+      if (averageIntervalMs <= 0) return
+
+      setBpmFromTapTempo(60000 / averageIntervalMs)
+    },
+    [setBpmFromTapTempo]
+  )
+
+  useEffect(() => {
+    const handleTapTempoShortcut = (event: globalThis.KeyboardEvent) => {
+      if (event.key.toLowerCase() !== 't' || event.metaKey || event.ctrlKey || event.altKey) return
+
+      const target = event.target
+      if (target instanceof HTMLElement) {
+        const tagName = target.tagName.toLowerCase()
+        if (
+          tagName === 'input' ||
+          tagName === 'select' ||
+          tagName === 'textarea' ||
+          target.isContentEditable
+        ) {
+          return
+        }
+      }
+
+      event.preventDefault()
+      handleTapTempo()
+    }
+
+    window.addEventListener('keydown', handleTapTempoShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleTapTempoShortcut)
+    }
+  }, [handleTapTempo])
+
+  const adjustNumeratorInput = (direction: 1 | -1) => {
+    const currentValue = Number.parseInt(numeratorInput, 10)
+    const baseValue = Number.isNaN(currentValue) ? timeSignature[0] : currentValue
+    const nextNumerator = Math.max(1, Math.min(32, baseValue + direction))
+    const nextNumeratorInput = String(nextNumerator)
+
+    setNumeratorInput(nextNumeratorInput)
+    commitTimeSignatureInput(nextNumeratorInput)
+  }
+
   const handlePlayPause = () => {
     if (isPlaying) {
       onPause()
@@ -86,36 +279,6 @@ export const TransportBar = ({
     }
 
     onPlay()
-  }
-
-  const handleBpmBlur = () => {
-    const nextBpm = Number.parseInt(bpmInput, 10)
-    if (Number.isNaN(nextBpm) || nextBpm < 20 || nextBpm > 300) {
-      setBpmInput(String(bpm))
-      return
-    }
-
-    onBpmChange(nextBpm)
-  }
-
-  const handleTimeSignatureBlur = () => {
-    const numerator = Number.parseInt(numeratorInput, 10)
-    const denominator = Number.parseInt(denominatorInput, 10)
-    const isValidDenominator = [2, 4, 8, 16].includes(denominator)
-
-    if (
-      Number.isNaN(numerator) ||
-      numerator < 1 ||
-      numerator > 32 ||
-      Number.isNaN(denominator) ||
-      !isValidDenominator
-    ) {
-      setNumeratorInput(String(timeSignature[0]))
-      setDenominatorInput(String(timeSignature[1]))
-      return
-    }
-
-    onTimeSignatureChange([numerator, denominator])
   }
 
   const isRecordActive =
@@ -198,36 +361,89 @@ export const TransportBar = ({
         </label>
         <input
           id="transport-bpm"
-          className="transport-bpm-input"
+          className="transport-bpm-input transport-daw-input"
           type="text"
-          inputMode="numeric"
-          maxLength={3}
+          inputMode="decimal"
+          maxLength={6}
+          title="Project tempo in quarter-note beats per minute"
+          aria-describedby="transport-timing-validation"
           value={bpmInput}
-          onChange={(event) => setBpmInput(event.target.value.replace(/[^0-9]/g, ''))}
-          onBlur={handleBpmBlur}
+          onChange={(event) => setBpmInput(sanitizeBpmInput(event.target.value))}
+          onBlur={() => {
+            if (skipNextBlurCommitRef.current) {
+              skipNextBlurCommitRef.current = false
+              return
+            }
+            commitBpmInput()
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
+              commitBpmInput()
+            } else if (event.key === 'Escape') {
+              skipNextBlurCommitRef.current = true
+              resetBpmInput()
+              clearTransportValidationMessage()
               event.currentTarget.blur()
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault()
+              adjustBpmInput(1, event)
+            } else if (event.key === 'ArrowDown') {
+              event.preventDefault()
+              adjustBpmInput(-1, event)
             }
           }}
         />
+        <button
+          className="transport-tap-button"
+          type="button"
+          title="Tap tempo"
+          aria-label="Tap tempo"
+          onClick={() => handleTapTempo()}
+        >
+          Tap
+        </button>
         <label className="transport-bpm-label" htmlFor="transport-time-signature-numerator">
           Time Signature
         </label>
-        <div className="transport-signature" aria-label="Time signature">
+        <div
+          className="transport-signature"
+          aria-label="Time signature"
+          title="Beats per bar and beat unit"
+        >
           <input
             id="transport-time-signature-numerator"
-            className="transport-signature__input"
-            type="text"
+            className="transport-signature__input transport-daw-input"
+            type="number"
             inputMode="numeric"
+            min={1}
+            max={32}
+            step={1}
             maxLength={2}
             aria-label="Time signature numerator"
+            aria-describedby="transport-timing-validation"
             value={numeratorInput}
             onChange={(event) => setNumeratorInput(event.target.value.replace(/[^0-9]/g, ''))}
-            onBlur={handleTimeSignatureBlur}
+            onBlur={() => {
+              if (skipNextBlurCommitRef.current) {
+                skipNextBlurCommitRef.current = false
+                return
+              }
+              commitTimeSignatureInput()
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
+                commitTimeSignatureInput()
+              } else if (event.key === 'Escape') {
+                skipNextBlurCommitRef.current = true
+                resetTimeSignatureInput()
+                clearTransportValidationMessage()
                 event.currentTarget.blur()
+              } else if (event.key === 'ArrowUp') {
+                event.preventDefault()
+                adjustNumeratorInput(1)
+              } else if (event.key === 'ArrowDown') {
+                event.preventDefault()
+                adjustNumeratorInput(-1)
               }
             }}
           />
@@ -235,17 +451,31 @@ export const TransportBar = ({
             /
           </span>
           <select
-            className="transport-signature__input transport-signature__select"
+            className="transport-signature__input transport-signature__select transport-daw-input"
             aria-label="Time signature denominator"
+            title="Beats per bar and beat unit"
+            aria-describedby="transport-timing-validation"
             value={denominatorInput}
             onChange={(event) => {
-              setDenominatorInput(event.target.value)
-              onTimeSignatureChange([
-                Number.parseInt(numeratorInput, 10) || timeSignature[0],
-                Number.parseInt(event.target.value, 10),
-              ])
+              const nextDenominatorInput = event.target.value
+              setDenominatorInput(nextDenominatorInput)
+              commitTimeSignatureInput(numeratorInput, nextDenominatorInput)
             }}
-            onBlur={handleTimeSignatureBlur}
+            onBlur={() => {
+              if (skipNextBlurCommitRef.current) {
+                skipNextBlurCommitRef.current = false
+                return
+              }
+              commitTimeSignatureInput()
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                skipNextBlurCommitRef.current = true
+                resetTimeSignatureInput()
+                clearTransportValidationMessage()
+                event.currentTarget.blur()
+              }
+            }}
           >
             <option value="2">2</option>
             <option value="4">4</option>
@@ -253,6 +483,14 @@ export const TransportBar = ({
             <option value="16">16</option>
           </select>
         </div>
+        <span
+          id="transport-timing-validation"
+          className="transport-validation-message"
+          role="status"
+          aria-live="polite"
+        >
+          {transportValidationMessage}
+        </span>
         <label className="transport-bpm-label" htmlFor="transport-count-in">
           Count
         </label>

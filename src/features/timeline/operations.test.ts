@@ -14,6 +14,13 @@ import {
   getMeasureBeatLength,
   timePositionToSeconds,
   secondsToTimePosition,
+  getBpmAtBeat,
+  beatToSecondsWithTempoMap,
+  secondsToBeatWithTempoMap,
+  getTimeSignatureAtBeat,
+  beatToBarBeat,
+  barBeatToBeat,
+  generateRulerTicksWithMeterMap,
   addTimePositions,
   subtractTimePositions,
   isTimePositionAfter,
@@ -138,6 +145,12 @@ describe('TimePosition', () => {
     it('converts bar 2 beat 0 at 120 bpm to 2 seconds', () => {
       expect(timePositionToSeconds(createTimePosition(2, 0, 0), 120)).toBe(2)
     })
+
+    it('converts time positions at fractional bpm', () => {
+      expect(timePositionToSeconds(createTimePosition(2, 0, 0), 120.5)).toBeCloseTo(
+        240 / 120.5
+      )
+    })
   })
 
   describe('secondsToTimePosition', () => {
@@ -151,6 +164,116 @@ describe('TimePosition', () => {
 
     it('converts 1 second at 60 bpm to bar 1 beat 1', () => {
       expect(secondsToTimePosition(1, 60)).toEqual({ bars: 1, beats: 1, sixteenths: 0 })
+    })
+
+    it('converts seconds at fractional bpm', () => {
+      expect(secondsToTimePosition(60 / 120.5, 120.5)).toEqual({
+        bars: 1,
+        beats: 1,
+        sixteenths: 0,
+      })
+    })
+  })
+
+  describe('tempo map helpers', () => {
+    it('uses the global BPM when no tempo events exist', () => {
+      expect(getBpmAtBeat(12, 120)).toBe(120)
+      expect(beatToSecondsWithTempoMap(8, 120)).toBe(4)
+      expect(secondsToBeatWithTempoMap(4, 120)).toBe(8)
+    })
+
+    it('uses one tempo change from its beat onward', () => {
+      const tempoEvents = [{ id: 'tempo-1', beat: 4, bpm: 60 }]
+
+      expect(getBpmAtBeat(3.99, 120, tempoEvents)).toBe(120)
+      expect(getBpmAtBeat(4, 120, tempoEvents)).toBe(60)
+      expect(beatToSecondsWithTempoMap(8, 120, tempoEvents)).toBe(6)
+      expect(secondsToBeatWithTempoMap(6, 120, tempoEvents)).toBe(8)
+    })
+
+    it('integrates multiple tempo changes in order', () => {
+      const tempoEvents = [
+        { id: 'tempo-2', beat: 8, bpm: 180 },
+        { id: 'tempo-1', beat: 4, bpm: 60 },
+      ]
+
+      expect(getBpmAtBeat(9, 120, tempoEvents)).toBe(180)
+      expect(beatToSecondsWithTempoMap(11, 120, tempoEvents)).toBe(7)
+      expect(secondsToBeatWithTempoMap(7, 120, tempoEvents)).toBe(11)
+    })
+
+    it('round trips beat and second conversions through tempo changes', () => {
+      const tempoEvents = [
+        { id: 'tempo-1', beat: 2, bpm: 90 },
+        { id: 'tempo-2', beat: 6, bpm: 150 },
+        { id: 'tempo-3', beat: 10, bpm: 75 },
+      ]
+
+      for (const beat of [0, 1.5, 2, 4.25, 6, 9.5, 12]) {
+        const seconds = beatToSecondsWithTempoMap(beat, 120, tempoEvents)
+        expect(secondsToBeatWithTempoMap(seconds, 120, tempoEvents)).toBeCloseTo(beat, 6)
+      }
+    })
+  })
+
+  describe('meter map helpers', () => {
+    it('uses the global meter when no meter events exist', () => {
+      expect(getTimeSignatureAtBeat(12, [4, 4])).toEqual([4, 4])
+      expect(beatToBarBeat(5, [4, 4])).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+      expect(barBeatToBeat({ bars: 2, beats: 1, sixteenths: 0 }, [4, 4])).toBe(5)
+
+      const barTicks = generateRulerTicksWithMeterMap(0, 8, [4, 4])
+        .filter((tick) => tick.type === 'bar')
+        .map((tick) => [tick.beat, tick.label])
+
+      expect(barTicks.slice(0, 3)).toEqual([
+        [0, '1'],
+        [4, '2'],
+        [8, '3'],
+      ])
+    })
+
+    it('maps a meter change at a bar boundary', () => {
+      const meterEvents = [{ id: 'meter-1', beat: 8, timeSignature: [3, 4] as [number, number] }]
+
+      expect(getTimeSignatureAtBeat(7.99, [4, 4], meterEvents)).toEqual([4, 4])
+      expect(getTimeSignatureAtBeat(8, [4, 4], meterEvents)).toEqual([3, 4])
+      expect(beatToBarBeat(8, [4, 4], meterEvents)).toEqual({
+        bars: 3,
+        beats: 0,
+        sixteenths: 0,
+      })
+      expect(beatToBarBeat(11, [4, 4], meterEvents)).toEqual({
+        bars: 4,
+        beats: 0,
+        sixteenths: 0,
+      })
+      expect(barBeatToBeat({ bars: 4, beats: 0, sixteenths: 0 }, [4, 4], meterEvents)).toBe(11)
+    })
+
+    it('generates ruler labels across meter changes', () => {
+      const meterEvents = [
+        { id: 'meter-1', beat: 8, timeSignature: [3, 4] as [number, number] },
+        { id: 'meter-2', beat: 14, timeSignature: [5, 4] as [number, number] },
+      ]
+      const ticks = generateRulerTicksWithMeterMap(0, 16, [4, 4], meterEvents)
+
+      expect(
+        ticks
+          .filter((tick) => tick.type === 'bar')
+          .map((tick) => [tick.beat, tick.label, tick.timeSignature])
+      ).toEqual([
+        [0, '1', [4, 4]],
+        [4, '2', [4, 4]],
+        [8, '3', [3, 4]],
+        [11, '4', [3, 4]],
+        [14, '5', [5, 4]],
+      ])
+      expect(
+        ticks
+          .filter((tick) => tick.bar === 3 && tick.type === 'beat')
+          .map((tick) => tick.beat)
+      ).toEqual([9, 10])
     })
   })
 
@@ -956,6 +1079,12 @@ describe('TimelineState', () => {
       const state = createTimelineState()
       const result = setBpm(state, 140)
       expect(result.bpm).toBe(140)
+    })
+
+    it('preserves fractional bpm values', () => {
+      const state = createTimelineState()
+      const result = setBpm(state, 120.5)
+      expect(result.bpm).toBe(120.5)
     })
 
     it('clamps bpm to valid range', () => {

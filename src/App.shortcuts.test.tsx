@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMixerStateFromTracks } from './features/mixer'
 import { createEmptyProjectOperationLog, createProjectMetadata } from './features/project'
@@ -64,6 +64,69 @@ const createSavedProject = (name = 'Shortcut Project'): Project => {
   return {
     id: 'shortcut-project',
     name,
+    metadata: createProjectMetadata(),
+    timeline,
+    mixerState: createMixerStateFromTracks(timeline.tracks),
+    operationLog: createEmptyProjectOperationLog(),
+    createdAt: 1,
+    updatedAt: 2,
+  }
+}
+
+const createMeterChangeProject = (): Project => {
+  const timeline: TimelineState = {
+    tracks: [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'clip-1',
+            name: 'Clip 1',
+            type: 'midi',
+            startTime: { bars: 2, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 2, sixteenths: 0 },
+            color: '#dbb8ff',
+            notes: [{ id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 0.8 }],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+        automationLanes: [
+          {
+            id: 'automation-1',
+            target: { type: 'track-volume', trackId: 'track-1' },
+            points: [{ id: 'point-1', beat: 4, value: 0.5 }],
+          },
+        ],
+      },
+    ],
+    bpm: 120,
+    timeSignature: [4, 4],
+    currentTime: { bars: 1, beats: 0, sixteenths: 0 },
+    loopEnabled: true,
+    loopStart: { bars: 2, beats: 0, sixteenths: 0 },
+    loopEnd: { bars: 3, beats: 0, sixteenths: 0 },
+    markers: [
+      {
+        id: 'marker-1',
+        name: 'Marker 1',
+        time: { bars: 2, beats: 0, sixteenths: 0 },
+        color: '#f1be32',
+      },
+    ],
+  }
+
+  return {
+    id: 'meter-project',
+    name: 'Meter Project',
     metadata: createProjectMetadata(),
     timeline,
     mixerState: createMixerStateFromTracks(timeline.tracks),
@@ -148,6 +211,26 @@ describe('App file menu keyboard shortcuts', () => {
     ][2] as TimelineState
   }
 
+  const openProjectFromFile = async (project: Project) => {
+    storageMocks.loadProjectFromFile.mockResolvedValueOnce(project)
+    dispatchFileShortcut('o')
+    await screen.findByText(project.name)
+    storageMocks.saveProject.mockClear()
+  }
+
+  const requestTimeSignatureChange = (numerator: string) => {
+    fireEvent.change(screen.getByLabelText('Time signature numerator'), {
+      target: { value: numerator },
+    })
+    fireEvent.blur(screen.getByLabelText('Time signature numerator'))
+  }
+
+  const openProjectSettings = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    return screen.getByRole('dialog', { name: 'Project Settings' })
+  }
+
   it('Cmd/Ctrl+N triggers New Project and prevents browser default', () => {
     render(<App />)
     makeProjectDirty()
@@ -195,6 +278,82 @@ describe('App file menu keyboard shortcuts', () => {
 
     expect(event.defaultPrevented).toBe(true)
     expect(screen.getByRole('dialog', { name: 'Save project copy' })).toBeInTheDocument()
+  })
+
+  it('opens Project Settings from the File menu', () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+
+    expect(within(dialog).getByLabelText('Project name')).toHaveValue('Untitled Project')
+    expect(within(dialog).getByLabelText('BPM')).toHaveValue('120')
+    expect(within(dialog).getByLabelText('Time signature numerator')).toHaveValue('4')
+    expect(within(dialog).getByLabelText('Time signature denominator')).toHaveValue('4')
+    expect(within(dialog).getByLabelText('Count-in default')).toHaveValue('off')
+    expect(within(dialog).getByRole('checkbox', { name: /Metronome default/ })).not.toBeChecked()
+  })
+
+  it('edits BPM from Project Settings', async () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+    fireEvent.change(within(dialog).getByLabelText('Project name'), {
+      target: { value: 'Settings Project' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('BPM'), { target: { value: '128.5' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Project Settings' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename project' })).toHaveTextContent(
+      'Settings Project'
+    )
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.bpm).toBe(128.5)
+  })
+
+  it('edits meter from Project Settings', async () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+    fireEvent.change(within(dialog).getByLabelText('Time signature numerator'), {
+      target: { value: '6' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Time signature denominator'), {
+      target: { value: '8' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([6, 8])
+  })
+
+  it('cancels Project Settings edits without changing project values', async () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+    fireEvent.change(within(dialog).getByLabelText('Project name'), {
+      target: { value: 'Canceled Settings' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('BPM'), { target: { value: '90' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Project Settings' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename project' })).toHaveTextContent(
+      'Untitled Project'
+    )
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.bpm).toBe(120)
+  })
+
+  it('shows Project Settings validation before confirming invalid values', () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+    fireEvent.change(within(dialog).getByLabelText('BPM'), { target: { value: '500' } })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('BPM must be between 20 and 300')
+    expect(screen.getByRole('dialog', { name: 'Project Settings' })).toBeInTheDocument()
   })
 
   it('Cmd/Ctrl+=, Cmd/Ctrl+-, and Cmd/Ctrl+0 drive timeline zoom commands', () => {
@@ -297,10 +456,8 @@ describe('App file menu keyboard shortcuts', () => {
     let timeline = await saveAndGetTimeline()
     expect(timeline.loopEnabled).toBe(true)
 
-    expect(screen.getByText('Snap: On')).toBeInTheDocument()
     event = dispatchShortcut('s')
     expect(event.defaultPrevented).toBe(true)
-    expect(screen.getByText('Snap: Off')).toBeInTheDocument()
 
     timeline = await saveAndGetTimeline()
     expect(timeline.loopEnabled).toBe(true)
@@ -342,5 +499,86 @@ describe('App file menu keyboard shortcuts', () => {
     expect(event.defaultPrevented).toBe(false)
     expect(storageMocks.saveProject).not.toHaveBeenCalled()
     input.remove()
+  })
+
+  it('changes meter immediately on an empty project', async () => {
+    render(<App />)
+
+    requestTimeSignatureChange('3')
+
+    expect(screen.queryByRole('dialog', { name: 'Change time signature?' })).not.toBeInTheDocument()
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([3, 4])
+  })
+
+  it('preserves musical positions when changing meter on an arranged project', async () => {
+    render(<App />)
+    await openProjectFromFile(createMeterChangeProject())
+
+    requestTimeSignatureChange('3')
+
+    expect(screen.getByRole('dialog', { name: 'Change time signature?' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Changing the time signature changes bar and beat layout for the whole project.'
+      )
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Preserve Musical Positions' }))
+
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([3, 4])
+    expect(timeline.tracks[0].clips[0].startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    expect(timeline.markers?.[0].time).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    expect(timeline.loopStart).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
+    expect(timeline.tracks[0].automationLanes?.[0].points[0].beat).toBe(4)
+    expect(timeline.tracks[0].clips[0].notes?.[0].startBeat).toBe(1)
+  })
+
+  it('preserves absolute seconds when changing meter on an arranged project', async () => {
+    render(<App />)
+    await openProjectFromFile(createMeterChangeProject())
+
+    requestTimeSignatureChange('3')
+    fireEvent.click(screen.getByRole('button', { name: 'Preserve Absolute Time' }))
+
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([3, 4])
+    expect(timeline.tracks[0].clips[0].startTime).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    expect(timeline.markers?.[0].time).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    expect(timeline.loopStart).toEqual({ bars: 2, beats: 1, sixteenths: 0 })
+    expect(timeline.loopEnd).toEqual({ bars: 3, beats: 2, sixteenths: 0 })
+    expect(timeline.tracks[0].automationLanes?.[0].points[0].beat).toBe(4)
+    expect(timeline.tracks[0].clips[0].notes?.[0].startBeat).toBe(1)
+  })
+
+  it('cancels a meter change and keeps the previous meter', async () => {
+    render(<App />)
+    await openProjectFromFile(createMeterChangeProject())
+
+    requestTimeSignatureChange('3')
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Change time signature?' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Time signature numerator')).toHaveValue(4)
+    const timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([4, 4])
+  })
+
+  it('adds confirmed meter changes to undo history', async () => {
+    render(<App />)
+    await openProjectFromFile(createMeterChangeProject())
+
+    requestTimeSignatureChange('3')
+    fireEvent.click(screen.getByRole('button', { name: 'Preserve Musical Positions' }))
+
+    let timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([3, 4])
+
+    storageMocks.saveProject.mockClear()
+    dispatchFileShortcut('z')
+
+    timeline = await saveAndGetTimeline()
+    expect(timeline.timeSignature).toEqual([4, 4])
   })
 })

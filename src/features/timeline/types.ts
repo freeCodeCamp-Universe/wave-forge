@@ -41,6 +41,18 @@ export interface AutomationPoint {
   value: number
 }
 
+export interface TempoEvent {
+  id: string
+  beat: number
+  bpm: number
+}
+
+export interface MeterEvent {
+  id: string
+  beat: number
+  timeSignature: [number, number]
+}
+
 export type AutomationTarget =
   | { type: 'track-volume'; trackId: TrackId }
   | { type: 'track-pan'; trackId: TrackId }
@@ -136,6 +148,8 @@ export interface Track {
 export interface TimelineState {
   tracks: Track[]
   bpm: number
+  tempoEvents?: TempoEvent[]
+  meterEvents?: MeterEvent[]
   timeSignature: [number, number]
   currentTime: TimePosition
   loopEnabled: boolean

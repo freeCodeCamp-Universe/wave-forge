@@ -1,6 +1,6 @@
-import type { Clip, TimelineMarker, TimelineState } from '../timeline/types'
+import type { Clip, MeterEvent, TempoEvent, TimelineMarker, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
-import { clampTimePositionToTimelineStart } from '../timeline/operations'
+import { clampTimePositionToTimelineStart, sanitizeTimeSignature } from '../timeline/operations'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
 import { sanitizeTrackFolderAssignments } from '../timeline/trackFolders'
@@ -124,9 +124,27 @@ const normalizeTimelineMarker = (
   }
 }
 
+const normalizeTempoEvent = (event: TempoEvent, index: number): TempoEvent => ({
+  id: event.id || `tempo-${index + 1}`,
+  beat: Number.isFinite(event.beat) ? Math.max(0, event.beat) : 0,
+  bpm: Number.isFinite(event.bpm) ? Math.max(20, Math.min(300, event.bpm)) : 120,
+})
+
+const normalizeMeterEvent = (event: MeterEvent, index: number): MeterEvent => ({
+  id: event.id || `meter-${index + 1}`,
+  beat: Number.isFinite(event.beat) ? Math.max(0, event.beat) : 0,
+  timeSignature: sanitizeTimeSignature(event.timeSignature),
+})
+
 export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ...timeline,
   timeSelection: null,
+  ...(timeline.tempoEvents
+    ? { tempoEvents: timeline.tempoEvents.map((event, index) => normalizeTempoEvent(event, index)) }
+    : {}),
+  ...(timeline.meterEvents
+    ? { meterEvents: timeline.meterEvents.map((event, index) => normalizeMeterEvent(event, index)) }
+    : {}),
   markers: (timeline.markers ?? []).map((marker, index) =>
     normalizeTimelineMarker(marker, timeline.timeSignature, index)
   ),

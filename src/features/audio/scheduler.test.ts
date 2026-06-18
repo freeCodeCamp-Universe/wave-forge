@@ -183,6 +183,10 @@ describe('Audio Scheduler', () => {
       expect(beatsToSeconds(1, 120)).toBe(0.5)
     })
 
+    it('converts beats to seconds at fractional BPM', () => {
+      expect(beatsToSeconds(4, 120.5)).toBeCloseTo(240 / 120.5)
+    })
+
     it('handles fractional beats', () => {
       expect(beatsToSeconds(0.5, 60)).toBe(0.5)
       expect(beatsToSeconds(0.25, 120)).toBe(0.125)
@@ -313,6 +317,22 @@ describe('Audio Scheduler', () => {
 
       expect(result[0].transportTimeSeconds).toBe(3)
       expect(result[0].durationSeconds).toBe(2)
+    })
+
+    it('schedules MIDI notes at fractional BPM', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [{ id: 'note-1', pitch: 60, startBeat: 3, durationBeats: 2, velocity: 0.8 }]
+      )
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120.5, [4, 4])
+
+      expect(result[0].transportTimeSeconds).toBeCloseTo((3 / 120.5) * 60)
+      expect(result[0].durationSeconds).toBeCloseTo((2 / 120.5) * 60)
     })
 
     it('skips MIDI notes before the current playhead position', () => {

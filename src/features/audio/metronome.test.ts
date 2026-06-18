@@ -20,6 +20,18 @@ describe('metronome scheduling', () => {
     ])
   })
 
+  it('schedules clicks at fractional BPM', () => {
+    const schedule = createMetronomeSchedule({
+      bpm: 120.5,
+      timeSignature: [4, 4],
+      durationBeats: 2,
+    })
+
+    expect(schedule.map((click) => click.beat)).toEqual([0, 1])
+    expect(schedule[0].transportTimeSeconds).toBe(0)
+    expect(schedule[1].transportTimeSeconds).toBeCloseTo(60 / 120.5)
+  })
+
   it('accents beat 1 of each bar', () => {
     expect(isAccentBeat(0, [3, 4])).toBe(true)
     expect(isAccentBeat(1, [3, 4])).toBe(false)

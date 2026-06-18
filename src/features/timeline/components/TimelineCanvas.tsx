@@ -50,6 +50,7 @@ const FADE_HANDLE_VISUAL_RADIUS = 4
 const MAX_FADE_DURATION_RATIO = 0.95
 const LOOP_HANDLE_HIT_WIDTH = 10
 const SNAP_RESOLUTION = 0.25
+const TIMELINE_TICK_EPSILON = 0.0001
 const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
 const CLIP_OVERLAP_LANE_OFFSET = 5
 const MAX_CLIP_OVERLAP_LANES = 3
@@ -736,10 +737,20 @@ interface LoopDragState {
 
 export interface TimelineRulerTick {
   beat: number
+  beatInBar: number
+  beatIndex: number
   bar: number
+  label: string | null
   x: number
+  isCompoundGrouping: boolean
   type: 'bar' | 'beat' | 'subdivision'
 }
+
+const isCloseToInteger = (value: number): boolean =>
+  Math.abs(value - Math.round(value)) < TIMELINE_TICK_EPSILON
+
+const isCompoundDupleMeter = ([numerator, denominator]: TimeSignature): boolean =>
+  denominator === 8 && numerator > 3 && numerator % 3 === 0
 
 export const getTimelineRulerTicks = (
   viewport: TimelineViewport,
@@ -749,6 +760,8 @@ export const getTimelineRulerTicks = (
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const measureBeatLength = getMeasureBeatLength(viewport.timeSignature)
   const beatUnit = getTimeSignatureBeatUnit(viewport.timeSignature)
+  const isCompoundMeter = isCompoundDupleMeter(viewport.timeSignature)
+  const compoundGroupLength = isCompoundMeter ? beatUnit * 3 : 0
   const visibleEndBeat = startBeat + Math.max(0, width - TRACK_HEADER_WIDTH) / pixelsPerBeat
   const firstTick = Math.floor(startBeat / SNAP_RESOLUTION) * SNAP_RESOLUTION
   const ticks: TimelineRulerTick[] = []
@@ -759,15 +772,27 @@ export const getTimelineRulerTicks = (
     if (x < TRACK_HEADER_WIDTH || x > width) continue
 
     const barIndex = Math.floor(roundedBeat / measureBeatLength)
-    const beatIntoBar = roundedBeat - barIndex * measureBeatLength
+    const rawBeatIntoBar = roundedBeat - barIndex * measureBeatLength
+    const beatIntoBar =
+      Math.abs(rawBeatIntoBar - measureBeatLength) < TIMELINE_TICK_EPSILON ? 0 : rawBeatIntoBar
     const isBar =
-      Math.abs(beatIntoBar) < 0.0001 || Math.abs(beatIntoBar - measureBeatLength) < 0.0001
-    const isBeat = Math.abs(beatIntoBar / beatUnit - Math.round(beatIntoBar / beatUnit)) < 0.0001
+      Math.abs(beatIntoBar) < TIMELINE_TICK_EPSILON ||
+      Math.abs(beatIntoBar - measureBeatLength) < TIMELINE_TICK_EPSILON
+    const isBeat = isCloseToInteger(beatIntoBar / beatUnit)
+    const isCompoundGrouping =
+      isCompoundMeter &&
+      beatIntoBar > TIMELINE_TICK_EPSILON &&
+      beatIntoBar < measureBeatLength - TIMELINE_TICK_EPSILON &&
+      isCloseToInteger(beatIntoBar / compoundGroupLength)
 
     ticks.push({
       beat: roundedBeat,
+      beatInBar: beatIntoBar,
+      beatIndex: Math.round(beatIntoBar / beatUnit),
       bar: barIndex + 1,
+      label: isBar ? String(barIndex + 1) : null,
       x,
+      isCompoundGrouping,
       type: isBar ? 'bar' : isBeat ? 'beat' : 'subdivision',
     })
   }
@@ -858,28 +883,36 @@ const drawRuler = (
   ticks
     .filter((tick) => tick.type !== 'bar')
     .forEach((tick) => {
-      ctx.strokeStyle =
-        tick.type === 'beat' ? 'rgba(133, 133, 145, 0.32)' : 'rgba(133, 133, 145, 0.14)'
-      ctx.lineWidth = 1
+      ctx.strokeStyle = tick.isCompoundGrouping
+        ? 'rgba(153, 201, 255, 0.44)'
+        : tick.type === 'beat'
+          ? 'rgba(133, 133, 145, 0.34)'
+          : 'rgba(133, 133, 145, 0.14)'
+      ctx.lineWidth = tick.isCompoundGrouping ? 1.15 : 1
       ctx.beginPath()
       ctx.moveTo(
         tick.x,
-        MARKER_LANE_HEIGHT + (tick.type === 'beat' ? RULER_LANE_HEIGHT - 8 : RULER_LANE_HEIGHT - 4)
+        MARKER_LANE_HEIGHT +
+          (tick.isCompoundGrouping
+            ? RULER_LANE_HEIGHT - 11
+            : tick.type === 'beat'
+              ? RULER_LANE_HEIGHT - 8
+              : RULER_LANE_HEIGHT - 4)
       )
       ctx.lineTo(tick.x, HEADER_HEIGHT)
       ctx.stroke()
     })
 
-  ctx.fillStyle = '#858591'
-  ctx.font = '11px "Fira Mono", monospace'
+  ctx.fillStyle = '#f5f6f7'
+  ctx.font = '12px "Fira Mono", monospace'
   ctx.textAlign = 'center'
 
   ticks
     .filter((tick) => tick.type === 'bar')
     .forEach((tick) => {
-      ctx.fillText(String(tick.bar), tick.x, MARKER_LANE_HEIGHT + 14)
-      ctx.strokeStyle = 'rgba(153, 201, 255, 0.82)'
-      ctx.lineWidth = 1.25
+      ctx.fillText(tick.label ?? String(tick.bar), tick.x, MARKER_LANE_HEIGHT + 14)
+      ctx.strokeStyle = 'rgba(153, 201, 255, 0.92)'
+      ctx.lineWidth = 1.5
       ctx.beginPath()
       ctx.moveTo(tick.x, MARKER_LANE_HEIGHT)
       ctx.lineTo(tick.x, HEADER_HEIGHT)
@@ -1097,10 +1130,12 @@ const drawTimelineGridLines = (
     ctx.strokeStyle =
       tick.type === 'bar'
         ? TIMELINE_COLORS.gridBar
-        : tick.type === 'beat'
+        : tick.isCompoundGrouping
+          ? 'rgba(153, 201, 255, 0.18)'
+          : tick.type === 'beat'
           ? TIMELINE_COLORS.gridBeat
           : TIMELINE_COLORS.gridSubdivision
-    ctx.lineWidth = tick.type === 'bar' ? 1.25 : 1
+    ctx.lineWidth = tick.type === 'bar' ? 1.35 : tick.isCompoundGrouping ? 1.1 : 1
     ctx.beginPath()
     ctx.moveTo(tick.x, HEADER_HEIGHT)
     ctx.lineTo(tick.x, height)

@@ -237,6 +237,9 @@ const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
 const DEFAULT_RECORDING_COUNTDOWN_SECONDS = 3
+const MIN_PROJECT_BPM = 20
+const MAX_PROJECT_BPM = 300
+const TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16] as const
 const AUDIO_IMPORT_ACCEPT = [
   '.wav',
   '.mp3',
@@ -335,11 +338,120 @@ interface UndoableProjectSnapshot {
   masterVolume: number
 }
 
+interface ProjectSettingsDraft {
+  projectName: string
+  bpm: string
+  numerator: string
+  denominator: string
+  countInMode: CountInMode
+  metronomeEnabled: boolean
+}
+
 interface ClipboardClipEntry {
   clip: Clip
   sourceTrackId: string
   sourceTrackIndex: number
   startBeats: number
+}
+
+type TimeSignatureChangeMode = 'preserve-musical' | 'preserve-absolute'
+
+interface PendingTimeSignatureChange {
+  nextTimeSignature: TimelineState['timeSignature']
+}
+
+const timelineNeedsTimeSignatureConfirmation = (timeline: TimelineState): boolean => {
+  const hasClips = timeline.tracks.some((track) => track.clips.length > 0)
+  const hasMarkers = (timeline.markers ?? []).length > 0
+  const hasTrackAutomation = timeline.tracks.some((track) =>
+    (track.automationLanes ?? []).some((lane) => lane.points.length > 0)
+  )
+  const hasMasterAutomation = (timeline.masterAutomationLanes ?? []).some(
+    (lane) => lane.points.length > 0
+  )
+
+  return hasClips || hasMarkers || hasTrackAutomation || hasMasterAutomation
+}
+
+const reencodeTimePositionForSignature = (
+  time: TimelineState['currentTime'],
+  fromSignature: TimelineState['timeSignature'],
+  toSignature: TimelineState['timeSignature']
+): TimelineState['currentTime'] => beatsToTimePosition(timePositionToBeats(time, fromSignature), toSignature)
+
+const reencodeDurationForSignature = (
+  duration: TimelineState['currentTime'],
+  fromSignature: TimelineState['timeSignature'],
+  toSignature: TimelineState['timeSignature']
+): TimelineState['currentTime'] =>
+  beatsToTimePosition(durationTimePositionToBeats(duration, fromSignature), toSignature)
+
+const applyTimeSignatureChangeToTimeline = (
+  timeline: TimelineState,
+  nextTimeSignature: TimelineState['timeSignature'],
+  mode: TimeSignatureChangeMode
+): TimelineState => {
+  const timelineWithSignature = setTimeSignature(timeline, nextTimeSignature)
+  const sanitizedTimeSignature = timelineWithSignature.timeSignature
+  if (mode === 'preserve-musical') return timelineWithSignature
+
+  const currentTimeSignature = timeline.timeSignature
+
+  return {
+    ...timelineWithSignature,
+    currentTime: reencodeTimePositionForSignature(
+      timeline.currentTime,
+      currentTimeSignature,
+      sanitizedTimeSignature
+    ),
+    loopStart: reencodeTimePositionForSignature(
+      timeline.loopStart,
+      currentTimeSignature,
+      sanitizedTimeSignature
+    ),
+    loopEnd: reencodeTimePositionForSignature(
+      timeline.loopEnd,
+      currentTimeSignature,
+      sanitizedTimeSignature
+    ),
+    timeSelection: timeline.timeSelection
+      ? {
+          start: reencodeTimePositionForSignature(
+            timeline.timeSelection.start,
+            currentTimeSignature,
+            sanitizedTimeSignature
+          ),
+          end: reencodeTimePositionForSignature(
+            timeline.timeSelection.end,
+            currentTimeSignature,
+            sanitizedTimeSignature
+          ),
+        }
+      : timeline.timeSelection,
+    markers: (timeline.markers ?? []).map((marker) => ({
+      ...marker,
+      time: beatsToTimePosition(
+        markerPositionToBeats(marker, currentTimeSignature),
+        sanitizedTimeSignature
+      ),
+    })),
+    tracks: timeline.tracks.map((track) => ({
+      ...track,
+      clips: track.clips.map((clip) => ({
+        ...clip,
+        startTime: reencodeTimePositionForSignature(
+          clip.startTime,
+          currentTimeSignature,
+          sanitizedTimeSignature
+        ),
+        duration: reencodeDurationForSignature(
+          clip.duration,
+          currentTimeSignature,
+          sanitizedTimeSignature
+        ),
+      })),
+    })),
+  }
 }
 
 const splitMidiNotes = (
@@ -432,6 +544,25 @@ function formatMarkerManagerTime(
   return `${position.bars + 1}.${position.beats + 1}.${position.sixteenths + 1}`
 }
 
+const createProjectSettingsDraft = ({
+  projectName,
+  timeline,
+  countInMode,
+  metronomeEnabled,
+}: {
+  projectName: string
+  timeline: TimelineState
+  countInMode: CountInMode
+  metronomeEnabled: boolean
+}): ProjectSettingsDraft => ({
+  projectName,
+  bpm: String(timeline.bpm),
+  numerator: String(timeline.timeSignature[0]),
+  denominator: String(timeline.timeSignature[1]),
+  countInMode,
+  metronomeEnabled,
+})
+
 function App() {
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
@@ -448,6 +579,9 @@ function App() {
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
+  const [pendingTimeSignatureChange, setPendingTimeSignatureChange] =
+    useState<PendingTimeSignatureChange | null>(null)
+  const [timeSignatureControlResetKey, setTimeSignatureControlResetKey] = useState(0)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
   const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
   const [isAssetManagerOpen, setIsAssetManagerOpen] = useState(false)
@@ -478,6 +612,16 @@ function App() {
   const [clipboardClips, setClipboardClips] = useState<ClipboardClipEntry[]>([])
   const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
+  const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false)
+  const [projectSettingsDraft, setProjectSettingsDraft] = useState<ProjectSettingsDraft>(() =>
+    createProjectSettingsDraft({
+      projectName: 'Untitled Project',
+      timeline: initialTimeline,
+      countInMode: 'off',
+      metronomeEnabled: false,
+    })
+  )
+  const [projectSettingsError, setProjectSettingsError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
@@ -591,6 +735,32 @@ function App() {
   )
   const handleShowShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(true), [])
   const handleCloseShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(false), [])
+  const handleShowProjectSettings = useCallback(() => {
+    setProjectSettingsDraft(
+      createProjectSettingsDraft({
+        projectName,
+        timeline,
+        countInMode,
+        metronomeEnabled: isMetronomeEnabled,
+      })
+    )
+    setProjectSettingsError(null)
+    setIsProjectSettingsOpen(true)
+  }, [countInMode, isMetronomeEnabled, projectName, timeline])
+  const handleProjectSettingsDraftChange = useCallback(
+    <Key extends keyof ProjectSettingsDraft,>(key: Key, value: ProjectSettingsDraft[Key]) => {
+      setProjectSettingsDraft((current) => ({
+        ...current,
+        [key]: value,
+      }))
+      setProjectSettingsError(null)
+    },
+    []
+  )
+  const handleCancelProjectSettings = useCallback(() => {
+    setIsProjectSettingsOpen(false)
+    setProjectSettingsError(null)
+  }, [])
   const handleShowMarkerManager = useCallback(() => setIsMarkerManagerOpen(true), [])
   const handleCloseMarkerManager = useCallback(() => setIsMarkerManagerOpen(false), [])
   const handleCloseAssetManager = useCallback(() => setIsAssetManagerOpen(false), [])
@@ -2242,13 +2412,113 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, setTransportBpm]
   )
 
-  const handleTimeSignatureChange = useCallback(
-    (nextTimeSignature: [number, number]) => {
+  const applyTimeSignatureChange = useCallback(
+    (
+      nextTimeSignature: TimelineState['timeSignature'],
+      mode: TimeSignatureChangeMode = 'preserve-musical'
+    ) => {
       recordUndoSnapshot()
       markProjectDirty()
-      setTimeline((prev) => setTimeSignature(prev, nextTimeSignature))
+      setTimeline((prev) => applyTimeSignatureChangeToTimeline(prev, nextTimeSignature, mode))
     },
     [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleTimeSignatureChange = useCallback(
+    (nextTimeSignature: [number, number]) => {
+      const sanitizedTimeSignature = setTimeSignature(timeline, nextTimeSignature).timeSignature
+      if (
+        sanitizedTimeSignature[0] === timeline.timeSignature[0] &&
+        sanitizedTimeSignature[1] === timeline.timeSignature[1]
+      ) {
+        return
+      }
+
+      if (!timelineNeedsTimeSignatureConfirmation(timeline)) {
+        applyTimeSignatureChange(sanitizedTimeSignature)
+        return
+      }
+
+      setPendingTimeSignatureChange({ nextTimeSignature: sanitizedTimeSignature })
+    },
+    [applyTimeSignatureChange, timeline]
+  )
+
+  const confirmProjectSettings = useCallback(() => {
+    const nextProjectName = projectSettingsDraft.projectName.trim() || 'Untitled Project'
+    const nextBpm = Number.parseFloat(projectSettingsDraft.bpm)
+    if (!Number.isFinite(nextBpm) || nextBpm < MIN_PROJECT_BPM || nextBpm > MAX_PROJECT_BPM) {
+      setProjectSettingsError(`BPM must be between ${MIN_PROJECT_BPM} and ${MAX_PROJECT_BPM}`)
+      return
+    }
+
+    const nextNumerator = Number.parseInt(projectSettingsDraft.numerator, 10)
+    if (!Number.isInteger(nextNumerator) || nextNumerator < 1 || nextNumerator > 32) {
+      setProjectSettingsError('Time signature numerator must be between 1 and 32')
+      return
+    }
+
+    const nextDenominator = Number.parseInt(projectSettingsDraft.denominator, 10)
+    if (
+      !TIME_SIGNATURE_DENOMINATORS.includes(
+        nextDenominator as (typeof TIME_SIGNATURE_DENOMINATORS)[number]
+      )
+    ) {
+      setProjectSettingsError('Time signature denominator must be 2, 4, 8, or 16')
+      return
+    }
+
+    if (nextProjectName !== projectName) {
+      handleProjectNameChange(nextProjectName)
+    }
+
+    if (nextBpm !== timeline.bpm) {
+      handleBpmChange(nextBpm)
+    }
+
+    if (projectSettingsDraft.countInMode !== countInMode) {
+      setCountInMode(projectSettingsDraft.countInMode)
+    }
+
+    if (projectSettingsDraft.metronomeEnabled !== isMetronomeEnabled) {
+      setIsMetronomeEnabled(projectSettingsDraft.metronomeEnabled)
+    }
+
+    const nextTimeSignature: TimelineState['timeSignature'] = [nextNumerator, nextDenominator]
+    if (
+      nextTimeSignature[0] !== timeline.timeSignature[0] ||
+      nextTimeSignature[1] !== timeline.timeSignature[1]
+    ) {
+      handleTimeSignatureChange(nextTimeSignature)
+    }
+
+    setIsProjectSettingsOpen(false)
+    setProjectSettingsError(null)
+  }, [
+    countInMode,
+    handleBpmChange,
+    handleProjectNameChange,
+    handleTimeSignatureChange,
+    isMetronomeEnabled,
+    projectName,
+    projectSettingsDraft,
+    timeline.bpm,
+    timeline.timeSignature,
+  ])
+
+  const cancelTimeSignatureChange = useCallback(() => {
+    setPendingTimeSignatureChange(null)
+    setTimeSignatureControlResetKey((key) => key + 1)
+  }, [])
+
+  const confirmTimeSignatureChange = useCallback(
+    (mode: TimeSignatureChangeMode) => {
+      if (!pendingTimeSignatureChange) return
+
+      applyTimeSignatureChange(pendingTimeSignatureChange.nextTimeSignature, mode)
+      setPendingTimeSignatureChange(null)
+    },
+    [applyTimeSignatureChange, pendingTimeSignatureChange]
   )
 
   const handleLoopToggle = useCallback(() => {
@@ -4320,6 +4590,7 @@ function App() {
         onExportStems={() => {
           void handleExportStems()
         }}
+        onShowProjectSettings={handleShowProjectSettings}
         onShowTimeline={showTimelineTab}
         onShowPianoRoll={showPianoRollTab}
         onShowMixer={showMixerTab}
@@ -4424,6 +4695,208 @@ function App() {
                   onClick={confirmOpenProject}
                 >
                   Open Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isProjectSettingsOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <form
+              className="app-confirm-modal app-project-settings-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-settings-title"
+              onSubmit={(event) => {
+                event.preventDefault()
+                confirmProjectSettings()
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  event.preventDefault()
+                  handleCancelProjectSettings()
+                }
+              }}
+            >
+              <h2 id="project-settings-title" className="app-confirm-modal__title">
+                Project Settings
+              </h2>
+              <p className="app-confirm-modal__copy">
+                Set the project identity, tempo, meter, and recording defaults used by the
+                transport.
+              </p>
+              <div className="app-project-settings-modal__grid">
+                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                  <span className="app-project-settings-modal__label">Project name</span>
+                  <input
+                    className="app-project-settings-modal__input"
+                    aria-label="Project name"
+                    value={projectSettingsDraft.projectName}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('projectName', event.target.value)
+                    }
+                    autoFocus
+                  />
+                  <span className="app-project-settings-modal__hint">
+                    Used for saves, exports, and the project header.
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">BPM</span>
+                  <input
+                    className="app-project-settings-modal__input"
+                    aria-label="BPM"
+                    inputMode="decimal"
+                    value={projectSettingsDraft.bpm}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('bpm', event.target.value)
+                    }
+                  />
+                  <span className="app-project-settings-modal__hint">
+                    Quarter-note beats per minute, {MIN_PROJECT_BPM}-{MAX_PROJECT_BPM}.
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">
+                    Time signature numerator
+                  </span>
+                  <input
+                    className="app-project-settings-modal__input"
+                    aria-label="Time signature numerator"
+                    inputMode="numeric"
+                    value={projectSettingsDraft.numerator}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('numerator', event.target.value)
+                    }
+                  />
+                  <span className="app-project-settings-modal__hint">Beats per bar, 1-32.</span>
+                </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">
+                    Time signature denominator
+                  </span>
+                  <select
+                    className="app-project-settings-modal__input"
+                    aria-label="Time signature denominator"
+                    value={projectSettingsDraft.denominator}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('denominator', event.target.value)
+                    }
+                  >
+                    {TIME_SIGNATURE_DENOMINATORS.map((denominator) => (
+                      <option key={denominator} value={denominator}>
+                        {denominator}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="app-project-settings-modal__hint">Beat unit for the bar.</span>
+                </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">Count-in default</span>
+                  <select
+                    className="app-project-settings-modal__input"
+                    aria-label="Count-in default"
+                    value={projectSettingsDraft.countInMode}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange(
+                        'countInMode',
+                        event.target.value as CountInMode
+                      )
+                    }
+                  >
+                    <option value="off">Off</option>
+                    <option value="1-bar">1 Bar</option>
+                    <option value="2-bars">2 Bars</option>
+                  </select>
+                  <span className="app-project-settings-modal__hint">
+                    Default pre-roll before recording.
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__checkbox app-project-settings-modal__field--wide">
+                  <input
+                    type="checkbox"
+                    aria-label="Metronome default"
+                    checked={projectSettingsDraft.metronomeEnabled}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange(
+                        'metronomeEnabled',
+                        event.target.checked
+                      )
+                    }
+                  />
+                  <span>
+                    <strong>Metronome default</strong>
+                    <small>Enable the click from the transport by default for this session.</small>
+                  </span>
+                </label>
+              </div>
+              {projectSettingsError && (
+                <p className="app-project-settings-modal__error" role="alert">
+                  {projectSettingsError}
+                </p>
+              )}
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={handleCancelProjectSettings}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                >
+                  Confirm
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+        {pendingTimeSignatureChange && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="time-signature-change-title"
+            >
+              <h2 id="time-signature-change-title" className="app-confirm-modal__title">
+                Change time signature?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                Changing the time signature changes bar and beat layout for the whole project.
+              </p>
+              <p className="app-confirm-modal__copy">
+                Preserve musical positions keeps clip beat positions as-is while the bar layout
+                changes around them.
+              </p>
+              <p className="app-confirm-modal__copy">
+                Preserve absolute time adjusts bar and beat positions so clips remain at the same
+                seconds.
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelTimeSignatureChange}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={() => confirmTimeSignatureChange('preserve-absolute')}
+                >
+                  Preserve Absolute Time
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={() => confirmTimeSignatureChange('preserve-musical')}
+                  autoFocus
+                >
+                  Preserve Musical Positions
                 </button>
               </div>
             </div>
@@ -4866,6 +5339,7 @@ function App() {
         )}
         <div className="daw-container">
           <TopBar
+            key={timeSignatureControlResetKey}
             isPlaying={isPlaying}
             isRecording={effectiveIsRecording}
             recordingState={effectiveRecordingState}

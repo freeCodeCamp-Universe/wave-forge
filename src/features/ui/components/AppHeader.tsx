@@ -28,6 +28,7 @@ export interface AppHeaderProps {
   onExportWAV?: () => void
   onExportStems?: () => void
   onProjectNameChange?: (name: string) => void
+  onShowProjectSettings?: () => void
   onShowTimeline?: () => void
   onShowPianoRoll?: () => void
   onShowMixer?: () => void
@@ -110,6 +111,7 @@ export function AppHeader({
   onExportWAV,
   onExportStems,
   onProjectNameChange,
+  onShowProjectSettings,
   onShowTimeline,
   onShowPianoRoll,
   onShowMixer,
@@ -245,6 +247,10 @@ export function AppHeader({
                   onClick={() => handleItem(onOpenSavedProjects)}
                 />
                 <DropdownItem label="Rename Project…" onClick={() => handleItem(beginRename)} />
+                <DropdownItem
+                  label="Project Settings…"
+                  onClick={() => handleItem(onShowProjectSettings)}
+                />
                 <DropdownSeparator />
                 <DropdownItem
                   label="Save"

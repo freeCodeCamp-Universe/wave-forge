@@ -217,25 +217,85 @@ describe('timeline grid coordinates', () => {
     expect(ctx.clip).toHaveBeenCalledTimes(1)
   })
 
-  it('spaces 3/4 measure boundaries every three quarter-note beats', () => {
-    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [3, 4]), 800, 0).filter(
-      (tick) => tick.type === 'bar'
-    )
+  it('generates prominent bar labels and quarter-note beat ticks in 4/4', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(4, [4, 4]), 900, 0)
 
-    expect(ticks.map((tick) => tick.beat).slice(0, 4)).toEqual([0, 3, 6, 9])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'bar')
+        .map((tick) => [tick.beat, tick.label])
+        .slice(0, 3)
+    ).toEqual([
+      [0, '1'],
+      [4, '2'],
+      [8, '3'],
+    ])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
+        .map((tick) => tick.beat)
+    ).toEqual([1, 2, 3])
   })
 
-  it('renders 6/8 beat subdivisions on eighth-note boundaries', () => {
-    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [6, 8]), 600, 0)
-    const beatTicks = ticks.filter((tick) => tick.type === 'beat').map((tick) => tick.beat)
+  it('spaces 3/4 measure boundaries every three quarter-note beats', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [3, 4]), 900, 0)
 
-    expect(beatTicks.slice(0, 5)).toEqual([0.5, 1, 1.5, 2, 2.5])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'bar')
+        .map((tick) => tick.beat)
+        .slice(0, 4)
+    ).toEqual([0, 3, 6, 9])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
+        .map((tick) => tick.beat)
+    ).toEqual([1, 2])
+  })
+
+  it('renders 6/8 eighth-note beat ticks with dotted-quarter grouping emphasis', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(3, [6, 8]), 700, 0)
+
     expect(
       ticks
         .filter((tick) => tick.type === 'bar')
         .map((tick) => tick.beat)
         .slice(0, 3)
     ).toEqual([0, 3, 6])
+    expect(
+      ticks
+        .filter((tick) => tick.bar === 1 && tick.type !== 'subdivision')
+        .map((tick) => [tick.beat, tick.beatIndex])
+    ).toEqual([
+      [0, 0],
+      [0.5, 1],
+      [1, 2],
+      [1.5, 3],
+      [2, 4],
+      [2.5, 5],
+    ])
+    expect(ticks.find((tick) => tick.beat === 1.5)).toEqual(
+      expect.objectContaining({
+        isCompoundGrouping: true,
+        type: 'beat',
+      })
+    )
+  })
+
+  it('spaces 5/4 measure boundaries every five quarter-note beats', () => {
+    const ticks = getTimelineRulerTicks(getDefaultViewport(5, [5, 4]), 1000, 0)
+
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'bar')
+        .map((tick) => tick.beat)
+        .slice(0, 3)
+    ).toEqual([0, 5, 10])
+    expect(
+      ticks
+        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
+        .map((tick) => tick.beat)
+    ).toEqual([1, 2, 3, 4])
   })
 })
 
