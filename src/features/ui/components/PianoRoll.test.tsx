@@ -32,6 +32,7 @@ import PianoRoll, {
   quantizeMidiNotes,
   snapBeat,
   strumMidiNotes,
+  transformMidiNotes,
   xToPianoRollBeat,
 } from './PianoRoll'
 import type { Clip, MidiNote } from '../../timeline/types'
@@ -453,6 +454,83 @@ describe('PianoRoll', () => {
         originalStartBeats: { offbeat: 0.5 },
       })
     ).toEqual([expect.objectContaining({ id: 'offbeat', startBeat: 0.666667 })])
+  })
+
+  it('transforms selected MIDI notes without touching unselected notes', () => {
+    const notes: MidiNote[] = [
+      { id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 40 },
+      { id: 'note-2', pitch: 64, startBeat: 2, durationBeats: 2, velocity: 100 },
+      { id: 'note-3', pitch: 67, startBeat: 3, durationBeats: 1, velocity: 80 },
+    ]
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1', 'note-2'],
+        transform: 'compressVelocity',
+        amount: 50,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'note-1', velocity: 55 }),
+      expect.objectContaining({ id: 'note-2', velocity: 85 }),
+      expect.objectContaining({ id: 'note-3', velocity: 80 }),
+    ])
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1'],
+        transform: 'transpose',
+        amount: 12,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'note-1', pitch: 72 }),
+      expect.objectContaining({ id: 'note-2', pitch: 64 }),
+      expect.objectContaining({ id: 'note-3', pitch: 67 }),
+    ])
+  })
+
+  it('supports random timing, velocity scaling, and note length transforms', () => {
+    const notes: MidiNote[] = [
+      { id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 1, velocity: 50 },
+    ]
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1'],
+        transform: 'randomTiming',
+        amount: 0.25,
+        random: () => 1,
+      })
+    ).toEqual([expect.objectContaining({ id: 'note-1', startBeat: 1.25 })])
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1'],
+        transform: 'scaleVelocity',
+        amount: 150,
+      })
+    ).toEqual([expect.objectContaining({ id: 'note-1', velocity: 75 })])
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1'],
+        transform: 'lengthen',
+        amount: 50,
+      })
+    ).toEqual([expect.objectContaining({ id: 'note-1', durationBeats: 1.5 })])
+
+    expect(
+      transformMidiNotes({
+        notes,
+        targetNoteIds: ['note-1'],
+        transform: 'shorten',
+        amount: 50,
+      })
+    ).toEqual([expect.objectContaining({ id: 'note-1', durationBeats: 0.5 })])
   })
 
   it('quantizes notes toward the selected snap grid by strength', () => {
@@ -928,6 +1006,93 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
       expect.objectContaining({ id: 'offbeat', startBeat: 0.666667 }),
     ])
+  })
+
+  it('previews MIDI transforms without committing note changes', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 50 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.click(screen.getByRole('button', { name: 'MIDI Transform' }))
+    fireEvent.change(screen.getByLabelText('MIDI transform'), {
+      target: { value: 'scaleVelocity' },
+    })
+    fireEvent.change(screen.getByLabelText('MIDI transform amount'), { target: { value: '150' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+    expect(screen.getByText('Preview active')).toBeInTheDocument()
+    expect(screen.getByTitle('Velocity 75')).toHaveClass(
+      'piano-roll__velocity-bar--transform-preview'
+    )
+    expect(document.querySelector('.piano-roll__note')).toHaveClass(
+      'piano-roll__note--transform-preview'
+    )
+  })
+
+  it('applies previewed MIDI transforms with undo support', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 50 }],
+        }}
+        onBeginMidiEdit={onBeginMidiEdit}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.click(screen.getByRole('button', { name: 'MIDI Transform' }))
+    fireEvent.change(screen.getByLabelText('MIDI transform'), {
+      target: { value: 'scaleVelocity' },
+    })
+    fireEvent.change(screen.getByLabelText('MIDI transform amount'), { target: { value: '150' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', velocity: 75 }),
+    ])
+    expect(screen.queryByText('Preview active')).not.toBeInTheDocument()
+  })
+
+  it('clears MIDI transform previews before they are applied', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 50 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.click(screen.getByRole('button', { name: 'MIDI Transform' }))
+    fireEvent.change(screen.getByLabelText('MIDI transform'), {
+      target: { value: 'scaleVelocity' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Preview' }))
+
+    expect(screen.queryByText('Preview active')).not.toBeInTheDocument()
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+    expect(screen.getByTitle('Velocity 50')).not.toHaveClass(
+      'piano-roll__velocity-bar--transform-preview'
+    )
   })
 
   it('shows an empty selected note inspector before a note is selected', () => {

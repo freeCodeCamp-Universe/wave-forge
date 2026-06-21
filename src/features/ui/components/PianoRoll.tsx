@@ -69,6 +69,17 @@ const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
 const GROOVE_PRESET_OPTIONS = ['swing8', 'swing16', 'mpc', 'shuffle'] as const
+const MIDI_TRANSFORM_OPTIONS = [
+  'randomVelocity',
+  'randomTiming',
+  'humanize',
+  'compressVelocity',
+  'expandVelocity',
+  'transpose',
+  'scaleVelocity',
+  'lengthen',
+  'shorten',
+] as const
 const STRUM_AMOUNT_OPTIONS = ['subtle', 'medium', 'strong', 'custom'] as const
 const STRUM_DIRECTIONS = ['positive', 'negative'] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
@@ -88,6 +99,7 @@ export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
 export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
 export type PianoRollGroovePreset = (typeof GROOVE_PRESET_OPTIONS)[number]
+export type PianoRollMidiTransform = (typeof MIDI_TRANSFORM_OPTIONS)[number]
 export type PianoRollStrumAmount = (typeof STRUM_AMOUNT_OPTIONS)[number]
 export type PianoRollStrumDirection = (typeof STRUM_DIRECTIONS)[number]
 export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
@@ -118,6 +130,30 @@ const GROOVE_LABELS: Record<PianoRollGroovePreset, string> = {
   swing16: 'Swing 16th',
   mpc: 'MPC Style',
   shuffle: 'Shuffle',
+}
+
+const MIDI_TRANSFORM_LABELS: Record<PianoRollMidiTransform, string> = {
+  randomVelocity: 'Random velocity',
+  randomTiming: 'Random timing',
+  humanize: 'Humanize',
+  compressVelocity: 'Compress velocity',
+  expandVelocity: 'Expand velocity',
+  transpose: 'Transpose',
+  scaleVelocity: 'Scale velocity',
+  lengthen: 'Lengthen notes',
+  shorten: 'Shorten notes',
+}
+
+const MIDI_TRANSFORM_DEFAULT_AMOUNTS: Record<PianoRollMidiTransform, number> = {
+  randomVelocity: 16,
+  randomTiming: 0.1,
+  humanize: 10,
+  compressVelocity: 50,
+  expandVelocity: 50,
+  transpose: 1,
+  scaleVelocity: 110,
+  lengthen: 25,
+  shorten: 25,
 }
 
 const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
@@ -810,6 +846,132 @@ export const grooveQuantizeMidiNotes = ({
   })
 }
 
+export const transformMidiNotes = ({
+  notes,
+  targetNoteIds,
+  transform,
+  amount,
+  clipDurationBeats = Number.POSITIVE_INFINITY,
+  random = Math.random,
+}: {
+  notes: MidiNote[]
+  targetNoteIds: string[]
+  transform: PianoRollMidiTransform
+  amount: number
+  clipDurationBeats?: number
+  random?: () => number
+}): MidiNote[] => {
+  if (targetNoteIds.length === 0) return notes
+
+  const targetIdSet = new Set(targetNoteIds)
+  const targetNotes = notes.filter((note) => targetIdSet.has(note.id))
+  if (targetNotes.length === 0) return notes
+
+  const averageVelocity =
+    targetNotes.reduce((sum, note) => sum + getMidiVelocityValue(note.velocity), 0) /
+    targetNotes.length
+
+  return notes.map((note) => {
+    if (!targetIdSet.has(note.id)) return note
+
+    const durationBeats = getFiniteBeatValue(note.durationBeats, MIN_NOTE_DURATION_BEATS)
+    const maxStartBeat = Math.max(0, clipDurationBeats - durationBeats)
+
+    switch (transform) {
+      case 'randomVelocity':
+        return {
+          ...note,
+          velocity: clamp(
+            getMidiVelocityValue(note.velocity) + Math.round((random() * 2 - 1) * amount),
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }
+      case 'randomTiming':
+        return {
+          ...note,
+          startBeat: roundBeatValue(
+            clamp(getFiniteBeatValue(note.startBeat) + (random() * 2 - 1) * amount, 0, maxStartBeat)
+          ),
+        }
+      case 'humanize':
+        return {
+          ...note,
+          startBeat: roundBeatValue(
+            clamp(
+              getFiniteBeatValue(note.startBeat) + (random() * 2 - 1) * (amount / 100),
+              0,
+              maxStartBeat
+            )
+          ),
+          velocity: clamp(
+            getMidiVelocityValue(note.velocity) + Math.round((random() * 2 - 1) * amount),
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }
+      case 'compressVelocity':
+        return {
+          ...note,
+          velocity: clamp(
+            Math.round(
+              getMidiVelocityValue(note.velocity) +
+                (averageVelocity - getMidiVelocityValue(note.velocity)) * (amount / 100)
+            ),
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }
+      case 'expandVelocity':
+        return {
+          ...note,
+          velocity: clamp(
+            Math.round(
+              averageVelocity +
+                (getMidiVelocityValue(note.velocity) - averageVelocity) * (1 + amount / 100)
+            ),
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }
+      case 'transpose':
+        return {
+          ...note,
+          pitch: clamp(Math.round(note.pitch + amount), MIN_MIDI_PITCH, MAX_MIDI_PITCH),
+        }
+      case 'scaleVelocity':
+        return {
+          ...note,
+          velocity: clamp(
+            Math.round(getMidiVelocityValue(note.velocity) * (amount / 100)),
+            MIN_MIDI_VELOCITY,
+            MAX_MIDI_VELOCITY
+          ),
+        }
+      case 'lengthen':
+        return {
+          ...note,
+          durationBeats: roundBeatValue(
+            Math.max(
+              MIN_NOTE_DURATION_BEATS,
+              Math.min(
+                clipDurationBeats - getFiniteBeatValue(note.startBeat),
+                durationBeats * (1 + amount / 100)
+              )
+            )
+          ),
+        }
+      case 'shorten':
+        return {
+          ...note,
+          durationBeats: roundBeatValue(
+            Math.max(MIN_NOTE_DURATION_BEATS, durationBeats * Math.max(0, 1 - amount / 100))
+          ),
+        }
+    }
+  })
+}
+
 export const normalizeRootNote = (root: string | number): number => {
   if (typeof root === 'number') {
     return ((Math.round(root) % 12) + 12) % 12
@@ -914,6 +1076,12 @@ const PianoRoll = ({
   const [groovePreset, setGroovePreset] = useState<PianoRollGroovePreset>('swing8')
   const [grooveAmount, setGrooveAmount] = useState(50)
   const [groovedNoteIds, setGroovedNoteIds] = useState<string[]>([])
+  const [isTransformPanelOpen, setIsTransformPanelOpen] = useState(false)
+  const [midiTransform, setMidiTransform] = useState<PianoRollMidiTransform>('randomVelocity')
+  const [midiTransformAmount, setMidiTransformAmount] = useState(
+    MIDI_TRANSFORM_DEFAULT_AMOUNTS.randomVelocity
+  )
+  const [previewMidiNotes, setPreviewMidiNotes] = useState<MidiNote[] | null>(null)
   const [strumDirection, setStrumDirection] = useState<PianoRollStrumDirection>('positive')
   const [strumAmount, setStrumAmount] = useState<PianoRollStrumAmount>('subtle')
   const [customStrumMs, setCustomStrumMs] = useState(30)
@@ -1014,11 +1182,19 @@ const PianoRoll = ({
           : [],
     [activeSelectedNoteIds, selectedNote]
   )
+  const previewNoteById = useMemo(
+    () => new Map((previewMidiNotes ?? []).map((note) => [note.id, note])),
+    [previewMidiNotes]
+  )
+  const previewedNotes = useMemo(
+    () => notes.map((note) => previewNoteById.get(note.id) ?? note),
+    [notes, previewNoteById]
+  )
   // Profiling target: note and velocity rendering should scale with visible notes, not clip size.
   // In local React render benchmarks, this is the hot path for 1k+ note MIDI clips.
   const visibleNotes = useMemo(
-    () => getVisiblePianoRollNotes(notes, viewport, { visiblePitches }),
-    [notes, viewport, visiblePitches]
+    () => getVisiblePianoRollNotes(previewedNotes, viewport, { visiblePitches }),
+    [previewedNotes, viewport, visiblePitches]
   )
   const visibleGhostNotes = useMemo(() => {
     if (!showGhostNotes) return []
@@ -1034,7 +1210,7 @@ const PianoRoll = ({
       )
   }, [ghostNotes, showGhostNotes, showOtherTrackGhostNotes, viewport, visiblePitches])
   const velocityLaneNotes = useMemo(() => {
-    const visibleVelocityNotes = getVisiblePianoRollNotes(notes, viewport, {
+    const visibleVelocityNotes = getVisiblePianoRollNotes(previewedNotes, viewport, {
       includePitch: false,
     }).filter(
       (note) =>
@@ -1043,7 +1219,7 @@ const PianoRoll = ({
     const visibleVelocityNoteIds = new Set(visibleVelocityNotes.map((note) => note.id))
     const startCounts = new Map<number, number>()
 
-    return notes
+    return previewedNotes
       .map((note, index) => {
         const stackIndex = startCounts.get(note.startBeat) ?? 0
         startCounts.set(note.startBeat, stackIndex + 1)
@@ -1064,7 +1240,7 @@ const PianoRoll = ({
     hoveredVelocityNoteId,
     isFoldToUsedNotesEnabled,
     isFoldToScaleEnabled,
-    notes,
+    previewedNotes,
     targetSelectedNoteIds,
     viewport,
     visiblePitchSet,
@@ -1629,6 +1805,38 @@ const PianoRoll = ({
     targetSelectedNoteIds,
     updateNotes,
   ])
+
+  const getMidiTransformPreview = useCallback((): MidiNote[] | null => {
+    if (targetSelectedNoteIds.length === 0) return null
+
+    return transformMidiNotes({
+      notes: notesRef.current,
+      targetNoteIds: targetSelectedNoteIds,
+      transform: midiTransform,
+      amount: midiTransformAmount,
+      clipDurationBeats,
+    })
+  }, [clipDurationBeats, midiTransform, midiTransformAmount, targetSelectedNoteIds])
+
+  const handlePreviewMidiTransform = useCallback(() => {
+    const nextNotes = getMidiTransformPreview()
+    if (!nextNotes) return
+
+    setPreviewMidiNotes(nextNotes)
+  }, [getMidiTransformPreview])
+
+  const handleApplyMidiTransform = useCallback(() => {
+    const nextNotes = previewMidiNotes ?? getMidiTransformPreview()
+    if (!nextNotes || !haveMidiNotesChanged(notesRef.current, nextNotes)) return
+
+    onBeginMidiEdit?.()
+    updateNotes(nextNotes)
+    setPreviewMidiNotes(null)
+  }, [getMidiTransformPreview, onBeginMidiEdit, previewMidiNotes, updateNotes])
+
+  const handleClearMidiTransformPreview = useCallback(() => {
+    setPreviewMidiNotes(null)
+  }, [])
 
   const handlePianoKeyMouseDown = useCallback(
     (pitch: number) => (event: React.MouseEvent<HTMLButtonElement>) => {
@@ -2471,6 +2679,10 @@ const PianoRoll = ({
   }, [noteIds, selectedNoteId])
 
   useEffect(() => {
+    setPreviewMidiNotes(null)
+  }, [midiTransform, midiTransformAmount, selectedClip?.id, targetSelectedNoteIds])
+
+  useEffect(() => {
     if (!hoveredVelocityNoteId) return
     if (!noteIds.has(hoveredVelocityNoteId)) {
       setHoveredVelocityNoteId(null)
@@ -2746,6 +2958,16 @@ const PianoRoll = ({
                 title="Apply groove timing to selected notes"
               >
                 Groove
+              </button>
+              <button
+                type="button"
+                className="piano-roll__tool-btn piano-roll__tool-btn--ghost"
+                onClick={() => setIsTransformPanelOpen((current) => !current)}
+                aria-expanded={isTransformPanelOpen}
+                aria-controls="piano-roll-transform-panel"
+                title="Open MIDI transform panel"
+              >
+                MIDI Transform
               </button>
               {groovedNoteIds.length > 0 ? (
                 <span className="piano-roll__status" title="Groove applied to selected MIDI notes">
@@ -3078,6 +3300,78 @@ const PianoRoll = ({
         )}
       </div>
 
+      {isTransformPanelOpen ? (
+        <div
+          id="piano-roll-transform-panel"
+          className="piano-roll__transform-panel"
+          aria-label="MIDI Transform panel"
+        >
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-midi-transform">
+            Transform
+          </label>
+          <select
+            id="piano-roll-midi-transform"
+            aria-label="MIDI transform"
+            className="piano-roll__snap-select"
+            value={midiTransform}
+            onChange={(event) => {
+              const nextTransform = event.currentTarget.value as PianoRollMidiTransform
+              setMidiTransform(nextTransform)
+              setMidiTransformAmount(MIDI_TRANSFORM_DEFAULT_AMOUNTS[nextTransform])
+            }}
+          >
+            {MIDI_TRANSFORM_OPTIONS.map((option) => (
+              <option key={option} value={option}>
+                {MIDI_TRANSFORM_LABELS[option]}
+              </option>
+            ))}
+          </select>
+          <label className="piano-roll__snap-label" htmlFor="piano-roll-midi-transform-amount">
+            Amount
+          </label>
+          <input
+            id="piano-roll-midi-transform-amount"
+            aria-label="MIDI transform amount"
+            className="piano-roll__number-input"
+            type="number"
+            step={midiTransform === 'randomTiming' ? 0.01 : 1}
+            value={midiTransformAmount}
+            onChange={(event) =>
+              setMidiTransformAmount(getNumericInputValue(event.currentTarget.value, 0))
+            }
+          />
+          <button
+            type="button"
+            className="piano-roll__tool-btn"
+            onClick={handlePreviewMidiTransform}
+            disabled={targetSelectedNoteIds.length === 0}
+          >
+            Preview
+          </button>
+          <button
+            type="button"
+            className="piano-roll__tool-btn"
+            onClick={handleApplyMidiTransform}
+            disabled={targetSelectedNoteIds.length === 0}
+          >
+            Apply
+          </button>
+          <button
+            type="button"
+            className="piano-roll__tool-btn piano-roll__tool-btn--ghost"
+            onClick={handleClearMidiTransformPreview}
+            disabled={!previewMidiNotes}
+          >
+            Clear Preview
+          </button>
+          {previewMidiNotes ? (
+            <span className="piano-roll__status" title="MIDI transform preview active">
+              Preview active
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+
       {notes.length === 0 && (
         <div className="piano-roll__empty-hint">No notes yet. Click in the grid to add one.</div>
       )}
@@ -3192,10 +3486,11 @@ const PianoRoll = ({
               const isSelected = targetSelectedNoteIds.includes(note.id)
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               const isGrooved = groovedNoteIds.includes(note.id)
+              const isPreviewed = previewNoteById.has(note.id)
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
                   style={{
                     left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
                     top: pitchIndex * pitchHeight,
@@ -3253,10 +3548,11 @@ const PianoRoll = ({
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               const isHovered = hoveredVelocityNoteId === note.id
               const isPainted = paintedVelocityNoteIds.includes(note.id)
+              const isPreviewed = previewNoteById.has(note.id)
               return (
                 <div
                   key={`velocity-${note.id}`}
-                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isGroupSelected ? ' piano-roll__velocity-bar--group-selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}${isPainted ? ' piano-roll__velocity-bar--painted' : ''}`}
+                  className={`piano-roll__velocity-bar${isSelected ? ' piano-roll__velocity-bar--selected' : ''}${isGroupSelected ? ' piano-roll__velocity-bar--group-selected' : ''}${isHovered ? ' piano-roll__velocity-bar--hovered' : ''}${isPainted ? ' piano-roll__velocity-bar--painted' : ''}${isPreviewed ? ' piano-roll__velocity-bar--transform-preview' : ''}`}
                   style={{
                     left:
                       PIANO_ROLL_GUTTER_WIDTH +

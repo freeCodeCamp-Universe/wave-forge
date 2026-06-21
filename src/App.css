@@ -4339,6 +4339,18 @@ button.mixer-slot {
   background: var(--primary-background, #0a0a23);
 }
 
+.piano-roll__transform-panel {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 2.4rem;
+  padding: 0.45rem 1rem;
+  border-bottom: 1px solid var(--border-color, #3b3b4f);
+  background: var(--secondary-background, #1b1b32);
+}
+
 .piano-roll__inspector-summary {
   display: flex;
   align-items: baseline;
@@ -4618,6 +4630,12 @@ button.mixer-slot {
     var(--accent-blue, #99c9ff);
 }
 
+.piano-roll__note--transform-preview {
+  background: var(--accent-green, #acd157);
+  border-color: var(--primary-color, #f5f6f7);
+  opacity: 0.86;
+}
+
 .piano-roll__marquee {
   position: absolute;
   border: 1px dashed var(--accent-yellow, #f1be32);
@@ -4715,6 +4733,11 @@ button.mixer-slot {
 
 .piano-roll__velocity-bar--group-selected {
   box-shadow: 0 0 0 1px var(--accent-yellow, #f1be32);
+}
+
+.piano-roll__velocity-bar--transform-preview {
+  background: var(--accent-green, #acd157);
+  border-color: var(--primary-color, #f5f6f7);
 }
 
 .piano-roll__velocity-tooltip {
