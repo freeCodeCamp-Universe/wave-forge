@@ -14,12 +14,19 @@ interface PianoRollProps {
   selectedClip: Clip | null
   timeSignature?: TimeSignature
   activeMidiNotes?: number[]
+  ghostNotes?: PianoRollGhostNote[]
   playheadSeconds?: number
   bpm?: number
   isPlaying?: boolean
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
   onAuditionNote?: (pitch: number, velocity: number) => void
+}
+
+export interface PianoRollGhostNote extends MidiNote {
+  clipId: string
+  trackId: string
+  source: 'same-track' | 'other-track'
 }
 
 const PITCH_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
@@ -886,6 +893,7 @@ const PianoRoll = ({
   selectedClip,
   timeSignature = [4, 4],
   activeMidiNotes = [],
+  ghostNotes = [],
   playheadSeconds,
   bpm = 120,
   isPlaying = false,
@@ -917,6 +925,8 @@ const PianoRoll = ({
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
   const [isFoldToUsedNotesEnabled, setIsFoldToUsedNotesEnabled] = useState(false)
+  const [showGhostNotes, setShowGhostNotes] = useState(false)
+  const [showOtherTrackGhostNotes, setShowOtherTrackGhostNotes] = useState(false)
   const [isChordCreateModeEnabled, setIsChordCreateModeEnabled] = useState(false)
   const [isNoteAuditionEnabled, setIsNoteAuditionEnabled] = useState(true)
   const [areAdvancedMidiToolsOpen, setAreAdvancedMidiToolsOpen] = useState(false)
@@ -1010,6 +1020,19 @@ const PianoRoll = ({
     () => getVisiblePianoRollNotes(notes, viewport, { visiblePitches }),
     [notes, viewport, visiblePitches]
   )
+  const visibleGhostNotes = useMemo(() => {
+    if (!showGhostNotes) return []
+
+    return ghostNotes
+      .filter((note) => showOtherTrackGhostNotes || note.source === 'same-track')
+      .filter((note) =>
+        isMidiNoteInPianoRollViewport({
+          note,
+          viewport,
+          visiblePitches,
+        })
+      )
+  }, [ghostNotes, showGhostNotes, showOtherTrackGhostNotes, viewport, visiblePitches])
   const velocityLaneNotes = useMemo(() => {
     const visibleVelocityNotes = getVisiblePianoRollNotes(notes, viewport, {
       includePitch: false,
@@ -2805,6 +2828,23 @@ const PianoRoll = ({
                 />
                 Audition
               </label>
+              <label className="piano-roll__toggle" title="Show notes from other MIDI clips">
+                <input
+                  type="checkbox"
+                  checked={showGhostNotes}
+                  onChange={(event) => setShowGhostNotes(event.currentTarget.checked)}
+                />
+                Show Ghost Notes
+              </label>
+              <label className="piano-roll__toggle" title="Include ghost notes from other tracks">
+                <input
+                  type="checkbox"
+                  checked={showOtherTrackGhostNotes}
+                  onChange={(event) => setShowOtherTrackGhostNotes(event.currentTarget.checked)}
+                  disabled={!showGhostNotes}
+                />
+                Other Tracks
+              </label>
               <button
                 type="button"
                 className="piano-roll__tool-btn piano-roll__tool-btn--danger"
@@ -3125,6 +3165,26 @@ const PianoRoll = ({
                 aria-hidden="true"
               />
             )}
+
+            {visibleGhostNotes.map((note) => {
+              const pitchIndex = pitchIndexByPitch.get(note.pitch) ?? -1
+              if (pitchIndex < 0 || pitchIndex >= pitchRowCount) return null
+
+              return (
+                <div
+                  key={`ghost-${note.trackId}-${note.clipId}-${note.id}`}
+                  className={`piano-roll__ghost-note piano-roll__ghost-note--${note.source}`}
+                  style={{
+                    left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
+                    top: pitchIndex * pitchHeight,
+                    width: note.durationBeats * BEAT_WIDTH,
+                    height: pitchHeight,
+                  }}
+                  title="Ghost note"
+                  aria-hidden="true"
+                />
+              )
+            })}
 
             {visibleNotes.map((note) => {
               const pitchIndex = pitchIndexByPitch.get(note.pitch) ?? -1

@@ -4568,6 +4568,20 @@ button.mixer-slot {
   z-index: 1;
 }
 
+.piano-roll__ghost-note {
+  position: absolute;
+  border: 1px dashed rgba(245, 246, 247, 0.28);
+  border-radius: 2px;
+  background: rgba(133, 133, 145, 0.22);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.piano-roll__ghost-note--other-track {
+  border-color: rgba(219, 184, 255, 0.3);
+  background: rgba(219, 184, 255, 0.14);
+}
+
 .piano-roll__note:hover {
   background: rgba(153, 201, 255, 0.8);
 }

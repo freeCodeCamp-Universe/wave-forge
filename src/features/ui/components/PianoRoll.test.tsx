@@ -533,6 +533,140 @@ describe('PianoRoll', () => {
     expect(screen.getByTitle('Double-click to delete')).toBeInTheDocument()
   })
 
+  it('renders same-track ghost notes only when enabled', () => {
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        ghostNotes={[
+          {
+            id: 'ghost-1',
+            clipId: 'clip-ghost',
+            trackId: 'track-1',
+            source: 'same-track',
+            pitch: 64,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 80,
+          },
+        ]}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(document.querySelector('.piano-roll__ghost-note')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByLabelText('Show Ghost Notes'))
+
+    const ghostNote = document.querySelector('.piano-roll__ghost-note')
+    expect(ghostNote).toBeInTheDocument()
+    expect(ghostNote).toHaveClass('piano-roll__ghost-note--same-track')
+    expect(ghostNote).toHaveStyle({
+      left: `${PIANO_ROLL_GUTTER_WIDTH + PIANO_ROLL_BEAT_WIDTH}px`,
+    })
+  })
+
+  it('optionally includes other-track ghost notes', () => {
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        ghostNotes={[
+          {
+            id: 'same-track-ghost',
+            clipId: 'clip-same',
+            trackId: 'track-1',
+            source: 'same-track',
+            pitch: 64,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 80,
+          },
+          {
+            id: 'other-track-ghost',
+            clipId: 'clip-other',
+            trackId: 'track-2',
+            source: 'other-track',
+            pitch: 67,
+            startBeat: 2,
+            durationBeats: 1,
+            velocity: 80,
+          },
+        ]}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Show Ghost Notes'))
+    expect(document.querySelectorAll('.piano-roll__ghost-note')).toHaveLength(1)
+
+    fireEvent.click(screen.getByLabelText('Other Tracks'))
+    expect(document.querySelectorAll('.piano-roll__ghost-note')).toHaveLength(2)
+    expect(document.querySelector('.piano-roll__ghost-note--other-track')).toBeInTheDocument()
+  })
+
+  it('keeps ghost notes non-editable', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        ghostNotes={[
+          {
+            id: 'ghost-1',
+            clipId: 'clip-ghost',
+            trackId: 'track-1',
+            source: 'same-track',
+            pitch: 64,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 80,
+          },
+        ]}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Show Ghost Notes'))
+    fireEvent.mouseDown(document.querySelector('.piano-roll__ghost-note')!)
+    fireEvent.doubleClick(document.querySelector('.piano-roll__ghost-note')!)
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+    expect(document.querySelector('.piano-roll__ghost-note')).toHaveClass('piano-roll__ghost-note')
+  })
+
+  it('virtualizes ghost note rendering to the visible viewport', () => {
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        ghostNotes={[
+          {
+            id: 'visible-ghost',
+            clipId: 'clip-visible',
+            trackId: 'track-1',
+            source: 'same-track',
+            pitch: 60,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 80,
+          },
+          {
+            id: 'offscreen-ghost',
+            clipId: 'clip-offscreen',
+            trackId: 'track-1',
+            source: 'same-track',
+            pitch: 108,
+            startBeat: 28,
+            durationBeats: 1,
+            velocity: 80,
+          },
+        ]}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Show Ghost Notes'))
+
+    expect(document.querySelectorAll('.piano-roll__ghost-note')).toHaveLength(1)
+  })
+
   it('groups Piano Roll controls into readable DAW toolbar clusters', () => {
     render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={vi.fn()} />)
 

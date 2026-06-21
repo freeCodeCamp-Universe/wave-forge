@@ -53,6 +53,7 @@ import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
 import { ProjectAssetManager } from './features/ui/components/ProjectAssetManager'
 import { ContextMenu, type ContextMenuItem } from './features/ui/components/ContextMenu'
+import type { PianoRollGhostNote } from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
   addMixerSendToChannel,
@@ -377,7 +378,8 @@ const reencodeTimePositionForSignature = (
   time: TimelineState['currentTime'],
   fromSignature: TimelineState['timeSignature'],
   toSignature: TimelineState['timeSignature']
-): TimelineState['currentTime'] => beatsToTimePosition(timePositionToBeats(time, fromSignature), toSignature)
+): TimelineState['currentTime'] =>
+  beatsToTimePosition(timePositionToBeats(time, fromSignature), toSignature)
 
 const reencodeDurationForSignature = (
   duration: TimelineState['currentTime'],
@@ -748,7 +750,7 @@ function App() {
     setIsProjectSettingsOpen(true)
   }, [countInMode, isMetronomeEnabled, projectName, timeline])
   const handleProjectSettingsDraftChange = useCallback(
-    <Key extends keyof ProjectSettingsDraft,>(key: Key, value: ProjectSettingsDraft[Key]) => {
+    <Key extends keyof ProjectSettingsDraft>(key: Key, value: ProjectSettingsDraft[Key]) => {
       setProjectSettingsDraft((current) => ({
         ...current,
         [key]: value,
@@ -1062,6 +1064,33 @@ function App() {
         : null,
     [selectedClipId, timeline.tracks]
   )
+  const pianoRollGhostNotes = useMemo<PianoRollGhostNote[]>(() => {
+    if (!selectedClip || selectedClip.type !== 'midi' || !selectedClipTrack) return []
+
+    const selectedClipStartBeat = timePositionToBeats(
+      selectedClip.startTime,
+      timeline.timeSignature
+    )
+
+    return timeline.tracks.flatMap((track) => {
+      if (track.type !== 'midi') return []
+      const source = track.id === selectedClipTrack.id ? 'same-track' : 'other-track'
+
+      return track.clips.flatMap((clip) => {
+        if (clip.id === selectedClip.id || clip.type !== 'midi' || clip.hidden) return []
+
+        const clipStartBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
+        return (clip.notes ?? []).map((note) => ({
+          ...note,
+          id: note.id,
+          clipId: clip.id,
+          trackId: track.id,
+          source,
+          startBeat: clipStartBeat + note.startBeat - selectedClipStartBeat,
+        }))
+      })
+    })
+  }, [selectedClip, selectedClipTrack, timeline.timeSignature, timeline.tracks])
   const activeSelectedClipIds = useMemo(() => {
     const selectedIds =
       selectedClipIds.length > 0 ? selectedClipIds : selectedClipId ? [selectedClipId] : []
@@ -1999,14 +2028,7 @@ function App() {
     const filename = getProjectWavFilename(`${projectName}-selection`)
 
     await exportWAV(timeline, blobMap, filename, mixerState, { startTime, duration })
-  }, [
-    activeTimeSelection,
-    exportWAV,
-    loadAudioAssetBlob,
-    mixerState,
-    projectName,
-    timeline,
-  ])
+  }, [activeTimeSelection, exportWAV, loadAudioAssetBlob, mixerState, projectName, timeline])
 
   const collectTimelineAudioBlobs = useCallback(
     async (sourceTimeline: TimelineState, requirePlayableAudio = false) =>
@@ -2056,13 +2078,7 @@ function App() {
         ? `Removed ${unusedAssetIds.length} unused asset${unusedAssetIds.length === 1 ? '' : 's'}.`
         : 'No unused saved assets to remove.'
     )
-  }, [
-    deleteAudioAssets,
-    listProjectAudioAssets,
-    projectId,
-    revokeUnusedObjectUrls,
-    timeline,
-  ])
+  }, [deleteAudioAssets, listProjectAudioAssets, projectId, revokeUnusedObjectUrls, timeline])
 
   useEffect(() => {
     if (!isAssetManagerOpen) return
@@ -2072,7 +2088,11 @@ function App() {
   const renderTrackToAudio = useCallback(
     async (
       trackId: string
-    ): Promise<{ audioBufferId: string; waveformData: number[]; durationSeconds: number } | null> => {
+    ): Promise<{
+      audioBufferId: string
+      waveformData: number[]
+      durationSeconds: number
+    } | null> => {
       const track = timeline.tracks.find((item) => item.id === trackId)
       if (!track) return null
 
@@ -3419,7 +3439,10 @@ function App() {
         const descendantIds = new Set(getFolderDescendantTrackIds(current.tracks, currentFolder.id))
         const folderIndex = current.tracks.findIndex((item) => item.id === currentFolder.id)
         let insertIndex = folderIndex + 1
-        while (insertIndex < current.tracks.length && descendantIds.has(current.tracks[insertIndex].id)) {
+        while (
+          insertIndex < current.tracks.length &&
+          descendantIds.has(current.tracks[insertIndex].id)
+        ) {
           insertIndex++
         }
 
@@ -4607,7 +4630,9 @@ function App() {
         selectedTrackType={selectedTrack?.type ?? null}
         selectedTrackFrozen={Boolean(selectedTrack?.frozen)}
         onConvertSelectedTrackType={
-          selectedTrackId && selectedTrack?.type !== 'folder' ? handleConvertSelectedTrackType : undefined
+          selectedTrackId && selectedTrack?.type !== 'folder'
+            ? handleConvertSelectedTrackType
+            : undefined
         }
         onDuplicateTrack={selectedTrackId ? handleDuplicateSelectedTrack : undefined}
         onFreezeTrack={
@@ -4616,7 +4641,9 @@ function App() {
             : undefined
         }
         onUnfreezeTrack={
-          selectedTrackId && selectedTrack?.type !== 'folder' ? handleUnfreezeSelectedTrack : undefined
+          selectedTrackId && selectedTrack?.type !== 'folder'
+            ? handleUnfreezeSelectedTrack
+            : undefined
         }
         onBounceInPlace={
           selectedTrackId && selectedTrack?.type !== 'folder'
@@ -4818,10 +4845,7 @@ function App() {
                     aria-label="Metronome default"
                     checked={projectSettingsDraft.metronomeEnabled}
                     onChange={(event) =>
-                      handleProjectSettingsDraftChange(
-                        'metronomeEnabled',
-                        event.target.checked
-                      )
+                      handleProjectSettingsDraftChange('metronomeEnabled', event.target.checked)
                     }
                   />
                   <span>
@@ -5543,6 +5567,7 @@ function App() {
                   selectedClip={selectedClip}
                   timeSignature={timeline.timeSignature}
                   activeMidiNotes={activeMidiNotes}
+                  ghostNotes={pianoRollGhostNotes}
                   playheadSeconds={currentTime}
                   bpm={bpm}
                   isPlaying={isPlaying}
