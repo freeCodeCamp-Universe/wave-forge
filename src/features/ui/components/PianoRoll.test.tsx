@@ -6,6 +6,8 @@ import PianoRoll, {
   clampPianoRollScrollLeft,
   clampPianoRollScrollTop,
   createSeededRandom,
+  createPianoRollChordNotes,
+  getPianoRollChordPitches,
   getPianoRollLayout,
   getPianoRollFollowScrollLeft,
   getPianoRollGridLines,
@@ -75,15 +77,18 @@ const editableMidiClip: Clip = {
 const VelocityPaintHarness = ({
   clip,
   onUpdateMidiNotes,
+  onBeginMidiEdit,
 }: {
   clip: Clip
   onUpdateMidiNotes: (notes: MidiNote[]) => void
+  onBeginMidiEdit?: () => void
 }) => {
   const [notes, setNotes] = useState(clip.notes ?? [])
 
   return (
     <PianoRoll
       selectedClip={{ ...clip, notes }}
+      onBeginMidiEdit={onBeginMidiEdit}
       onUpdateMidiNotes={(nextNotes) => {
         setNotes(nextNotes)
         onUpdateMidiNotes(nextNotes)
@@ -297,6 +302,39 @@ describe('PianoRoll', () => {
     ])
   })
 
+  it('builds supported chord pitch sets from a root note', () => {
+    expect(getPianoRollChordPitches(60, 'major')).toEqual([60, 64, 67])
+    expect(getPianoRollChordPitches(60, 'minor')).toEqual([60, 63, 67])
+    expect(getPianoRollChordPitches(60, 'diminished')).toEqual([60, 63, 66])
+    expect(getPianoRollChordPitches(60, 'augmented')).toEqual([60, 64, 68])
+    expect(getPianoRollChordPitches(60, 'major7')).toEqual([60, 64, 67, 71])
+    expect(getPianoRollChordPitches(60, 'minor7')).toEqual([60, 63, 67, 70])
+    expect(getPianoRollChordPitches(60, 'dominant7')).toEqual([60, 64, 67, 70])
+    expect(getPianoRollChordPitches(60, 'sus2')).toEqual([60, 62, 67])
+    expect(getPianoRollChordPitches(60, 'sus4')).toEqual([60, 65, 67])
+    expect(getPianoRollChordPitches(106, 'major')).toEqual([106])
+  })
+
+  it('creates chord notes that inherit timing and velocity from the root note', () => {
+    const chordNotes = createPianoRollChordNotes(
+      { id: 'root', pitch: 60, startBeat: 2, durationBeats: 1.5, velocity: 0.5 },
+      'minor7'
+    )
+
+    expect(chordNotes).toEqual([
+      expect.objectContaining({
+        id: 'root',
+        pitch: 60,
+        startBeat: 2,
+        durationBeats: 1.5,
+        velocity: 64,
+      }),
+      expect.objectContaining({ pitch: 63, startBeat: 2, durationBeats: 1.5, velocity: 64 }),
+      expect.objectContaining({ pitch: 67, startBeat: 2, durationBeats: 1.5, velocity: 64 }),
+      expect.objectContaining({ pitch: 70, startBeat: 2, durationBeats: 1.5, velocity: 64 }),
+    ])
+  })
+
   it('quantizes notes toward the selected snap grid by strength', () => {
     const notes: MidiNote[] = [
       { id: 'note-1', pitch: 60, startBeat: 0.4, durationBeats: 0.7, velocity: 50 },
@@ -387,6 +425,7 @@ describe('PianoRoll', () => {
     expect(header).toContainElement(controls)
     expect(screen.getByRole('group', { name: 'Grid and snap controls' })).toBeInTheDocument()
     expect(screen.getByRole('group', { name: 'Scale and fold controls' })).toBeInTheDocument()
+    expect(screen.getByRole('group', { name: 'Chord palette controls' })).toBeInTheDocument()
     expect(
       screen.getByRole('group', { name: 'Quantize and humanize controls' })
     ).toBeInTheDocument()
@@ -435,6 +474,114 @@ describe('PianoRoll', () => {
 
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
       expect.objectContaining({ id: 'note-1', velocity: 112 }),
+    ])
+  })
+
+  it('converts a right-clicked note to a selected chord', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 1, durationBeats: 2, velocity: 64 }],
+        }}
+        onBeginMidiEdit={onBeginMidiEdit}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.contextMenu(screen.getByTitle('Double-click to delete'))
+    fireEvent.click(screen.getByRole('button', { name: 'Minor' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        pitch: 60,
+        startBeat: 1,
+        durationBeats: 2,
+        velocity: 64,
+      }),
+      expect.objectContaining({ pitch: 63, startBeat: 1, durationBeats: 2, velocity: 64 }),
+      expect.objectContaining({ pitch: 67, startBeat: 1, durationBeats: 2, velocity: 64 }),
+    ])
+    expect(document.querySelectorAll('.piano-roll__note--group-selected')).toHaveLength(3)
+  })
+
+  it('uses the chord palette to quick-create chords from grid clicks', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(
+        <VelocityPaintHarness
+          clip={{
+            ...editableMidiClip,
+            duration: { bars: 5, beats: 0, sixteenths: 0 },
+            notes: [],
+          }}
+          onBeginMidiEdit={onBeginMidiEdit}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.change(screen.getByLabelText('Chord type'), { target: { value: 'augmented' } })
+      fireEvent.click(screen.getByLabelText('Chord Mode'))
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
+        clientY: 10,
+      })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+      expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({ pitch: 74, startBeat: 1, durationBeats: 1, velocity: 100 }),
+        expect.objectContaining({ pitch: 78, startBeat: 1, durationBeats: 1, velocity: 100 }),
+        expect.objectContaining({ pitch: 82, startBeat: 1, durationBeats: 1, velocity: 100 }),
+      ])
+      expect(document.querySelectorAll('.piano-roll__velocity-bar--group-selected')).toHaveLength(3)
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
+  it('creates a palette chord from the selected note', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 80 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.change(screen.getByLabelText('Chord type'), { target: { value: 'dominant7' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Chord' }))
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-1', pitch: 60, velocity: 80 }),
+      expect.objectContaining({ pitch: 64, velocity: 80 }),
+      expect.objectContaining({ pitch: 67, velocity: 80 }),
+      expect.objectContaining({ pitch: 70, velocity: 80 }),
     ])
   })
 

@@ -62,11 +62,23 @@ const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
+const CHORD_TYPE_OPTIONS = [
+  'major',
+  'minor',
+  'diminished',
+  'augmented',
+  'major7',
+  'minor7',
+  'dominant7',
+  'sus2',
+  'sus4',
+] as const
 
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
 export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
 export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
+export type PianoRollChordType = (typeof CHORD_TYPE_OPTIONS)[number]
 
 const SNAP_BEAT_INCREMENTS: Record<PianoRollSnapResolution, number> = {
   '1/1': 4,
@@ -87,6 +99,30 @@ const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
   minor: [0, 2, 3, 5, 7, 8, 10],
   pentatonic: [0, 2, 4, 7, 9],
   chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+}
+
+const CHORD_INTERVALS: Record<PianoRollChordType, number[]> = {
+  major: [0, 4, 7],
+  minor: [0, 3, 7],
+  diminished: [0, 3, 6],
+  augmented: [0, 4, 8],
+  major7: [0, 4, 7, 11],
+  minor7: [0, 3, 7, 10],
+  dominant7: [0, 4, 7, 10],
+  sus2: [0, 2, 7],
+  sus4: [0, 5, 7],
+}
+
+const CHORD_LABELS: Record<PianoRollChordType, string> = {
+  major: 'Major',
+  minor: 'Minor',
+  diminished: 'Diminished',
+  augmented: 'Augmented',
+  major7: 'Major 7',
+  minor7: 'Minor 7',
+  dominant7: 'Dominant 7',
+  sus2: 'Sus2',
+  sus4: 'Sus4',
 }
 
 const clamp = (value: number, min: number, max: number): number =>
@@ -391,7 +427,7 @@ interface PendingGridNoteState {
   startClientY: number
   pitch: number
   startBeat: number
-  createdNoteId: string | null
+  createdNoteIds: string[]
 }
 
 export interface PianoRollViewport {
@@ -488,6 +524,32 @@ export const getMidiVelocityValue = (velocity?: number): number => {
   }
 
   return clamp(Math.round(velocity ?? DEFAULT_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
+}
+
+export const getPianoRollChordPitches = (
+  rootPitch: number,
+  chordType: PianoRollChordType
+): number[] =>
+  CHORD_INTERVALS[chordType]
+    .map((interval) => rootPitch + interval)
+    .filter((pitch) => pitch >= MIN_MIDI_PITCH && pitch <= MAX_MIDI_PITCH)
+
+export const createPianoRollChordNotes = (
+  rootNote: MidiNote,
+  chordType: PianoRollChordType,
+  options: { includeRoot?: boolean } = {}
+): MidiNote[] => {
+  const includeRoot = options.includeRoot ?? true
+  const rootVelocity = getMidiVelocityValue(rootNote.velocity)
+
+  return getPianoRollChordPitches(rootNote.pitch, chordType)
+    .filter((pitch) => includeRoot || pitch !== rootNote.pitch)
+    .map((pitch) => ({
+      ...rootNote,
+      id: pitch === rootNote.pitch && includeRoot ? rootNote.id : crypto.randomUUID(),
+      pitch,
+      velocity: rootVelocity,
+    }))
 }
 
 export const interpolateVelocityAtX = (points: VelocityPaintPoint[], x: number): number => {
@@ -688,8 +750,10 @@ const PianoRoll = ({
   const [shouldQuantizeDuration, setShouldQuantizeDuration] = useState(false)
   const [scaleRoot, setScaleRoot] = useState('C')
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
+  const [chordType, setChordType] = useState<PianoRollChordType>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
+  const [isChordCreateModeEnabled, setIsChordCreateModeEnabled] = useState(false)
   const [isNoteAuditionEnabled, setIsNoteAuditionEnabled] = useState(true)
   const [areAdvancedMidiToolsOpen, setAreAdvancedMidiToolsOpen] = useState(false)
   const [pitchHeight, setPitchHeight] = useState(DEFAULT_PITCH_HEIGHT)
@@ -1046,6 +1110,20 @@ const PianoRoll = ({
     [updateNotes]
   )
 
+  const createChordFromRootNote = useCallback(
+    (rootNote: MidiNote, selectedRootIds: string[] = []) => {
+      const chordNotes = createPianoRollChordNotes(rootNote, chordType, { includeRoot: false })
+      if (chordNotes.length === 0) return
+
+      const nextSelectedNoteIds = Array.from(new Set([...selectedRootIds, rootNote.id]))
+      onBeginMidiEdit?.()
+      updateNotes([...notesRef.current, ...chordNotes])
+      selectNoteIds([...nextSelectedNoteIds, ...chordNotes.map((note) => note.id)])
+      auditionNote(rootNote.pitch, getMidiVelocityValue(rootNote.velocity))
+    },
+    [auditionNote, chordType, onBeginMidiEdit, selectNoteIds, updateNotes]
+  )
+
   const getOriginalNotesForEdit = useCallback((noteIds: string[]) => {
     const noteIdSet = new Set(noteIds)
     return notesRef.current
@@ -1310,27 +1388,30 @@ const PianoRoll = ({
         selectNoteIds([])
       }
       rootRef.current?.focus()
-      let createdNoteId: string | null = null
+      let createdNoteIds: string[] = []
       if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
         onBeginMidiEdit?.()
-        const newNote: MidiNote = {
+        const rootNote: MidiNote = {
           id: crypto.randomUUID(),
           pitch,
           startBeat,
           durationBeats: snapIncrement,
           velocity: DEFAULT_MIDI_VELOCITY,
         }
-        createdNoteId = newNote.id
-        updateNotes([...notesRef.current, newNote])
-        selectNoteIds([newNote.id])
-        auditionNote(pitch, newNote.velocity)
+        const newNotes = isChordCreateModeEnabled
+          ? createPianoRollChordNotes(rootNote, chordType)
+          : [rootNote]
+        createdNoteIds = newNotes.map((note) => note.id)
+        updateNotes([...notesRef.current, ...newNotes])
+        selectNoteIds(newNotes.map((note) => note.id))
+        auditionNote(pitch, rootNote.velocity)
       }
       pendingGridNoteRef.current = {
         startClientX: e.clientX,
         startClientY: e.clientY,
         pitch,
         startBeat,
-        createdNoteId,
+        createdNoteIds,
       }
       const nextMarqueeState = {
         startX: point.x,
@@ -1346,8 +1427,10 @@ const PianoRoll = ({
     },
     [
       clipDurationBeats,
+      chordType,
       getGridPosition,
       getGridPoint,
+      isChordCreateModeEnabled,
       isScaleSnapEnabled,
       onBeginMidiEdit,
       scaleRoot,
@@ -1645,44 +1728,46 @@ const PianoRoll = ({
       setMarqueeState(null)
 
       if (marquee.didDrag) {
-        if (pendingGridNote?.createdNoteId) {
-          updateNotes(notesRef.current.filter((note) => note.id !== pendingGridNote.createdNoteId))
+        if (pendingGridNote && pendingGridNote.createdNoteIds.length > 0) {
+          const createdNoteIdSet = new Set(pendingGridNote.createdNoteIds)
+          updateNotes(notesRef.current.filter((note) => !createdNoteIdSet.has(note.id)))
         }
         const marqueeNoteIds = getNoteIdsInMarquee(marquee)
         selectNoteIds(
           marquee.additive ? [...marquee.baseSelectedNoteIds, ...marqueeNoteIds] : marqueeNoteIds
         )
-      } else if (pendingGridNote && !pendingGridNote.createdNoteId) {
+      } else if (pendingGridNote && pendingGridNote.createdNoteIds.length === 0) {
         onBeginMidiEdit?.()
-        const newNote: MidiNote = {
+        const rootNote: MidiNote = {
           id: crypto.randomUUID(),
           pitch: pendingGridNote.pitch,
           startBeat: pendingGridNote.startBeat,
           durationBeats: snapIncrement,
           velocity: DEFAULT_MIDI_VELOCITY,
         }
+        const newNotes = isChordCreateModeEnabled
+          ? createPianoRollChordNotes(rootNote, chordType)
+          : [rootNote]
 
-        updateNotes([...notesRef.current, newNote])
-        selectNoteIds([newNote.id])
+        updateNotes([...notesRef.current, ...newNotes])
+        selectNoteIds(newNotes.map((note) => note.id))
         editStateRef.current = {
           mode: 'draw',
-          noteId: newNote.id,
+          noteId: rootNote.id,
           startClientX: pendingGridNote.startClientX,
           startClientY: pendingGridNote.startClientY,
-          originalStartBeat: newNote.startBeat,
-          originalDurationBeats: newNote.durationBeats,
-          originalPitch: newNote.pitch,
-          originalVelocity: getMidiVelocityValue(newNote.velocity),
-          editedNoteIds: [newNote.id],
-          originalNotes: [
-            {
-              id: newNote.id,
-              startBeat: newNote.startBeat,
-              durationBeats: newNote.durationBeats,
-              pitch: newNote.pitch,
-              velocity: getMidiVelocityValue(newNote.velocity),
-            },
-          ],
+          originalStartBeat: rootNote.startBeat,
+          originalDurationBeats: rootNote.durationBeats,
+          originalPitch: rootNote.pitch,
+          originalVelocity: getMidiVelocityValue(rootNote.velocity),
+          editedNoteIds: newNotes.map((note) => note.id),
+          originalNotes: newNotes.map((note) => ({
+            id: note.id,
+            startBeat: note.startBeat,
+            durationBeats: note.durationBeats,
+            pitch: note.pitch,
+            velocity: getMidiVelocityValue(note.velocity),
+          })),
         }
       }
     }
@@ -1700,6 +1785,8 @@ const PianoRoll = ({
   }, [
     getNoteIdsInMarquee,
     hideVelocityTooltip,
+    chordType,
+    isChordCreateModeEnabled,
     onBeginMidiEdit,
     selectNoteIds,
     snapIncrement,
@@ -1756,12 +1843,54 @@ const PianoRoll = ({
     [onBeginMidiEdit, targetSelectedNoteIds, updateNotes]
   )
 
+  const convertNoteToChord = useCallback(
+    (noteId: string, nextChordType: PianoRollChordType) => {
+      const rootNote = notesRef.current.find((note) => note.id === noteId)
+      if (!rootNote) return
+
+      const chordNotes = createPianoRollChordNotes(rootNote, nextChordType, { includeRoot: false })
+      if (chordNotes.length === 0) return
+
+      const selectedRootIds = targetSelectedNoteIds.includes(noteId) ? targetSelectedNoteIds : []
+      onBeginMidiEdit?.()
+      updateNotes([...notesRef.current, ...chordNotes])
+      selectNoteIds(
+        Array.from(new Set([...selectedRootIds, noteId, ...chordNotes.map((note) => note.id)]))
+      )
+      auditionNote(rootNote.pitch, getMidiVelocityValue(rootNote.velocity))
+    },
+    [auditionNote, onBeginMidiEdit, selectNoteIds, targetSelectedNoteIds, updateNotes]
+  )
+
+  const handleCreateChordFromSelection = useCallback(() => {
+    const rootNoteId = targetSelectedNoteIds[targetSelectedNoteIds.length - 1] ?? selectedNoteId
+    const rootNote = rootNoteId
+      ? notesRef.current.find((note) => note.id === rootNoteId)
+      : notesRef.current[notesRef.current.length - 1]
+
+    if (!rootNote) return
+
+    createChordFromRootNote(
+      rootNote,
+      targetSelectedNoteIds.includes(rootNote.id) ? targetSelectedNoteIds : []
+    )
+  }, [createChordFromRootNote, selectedNoteId, targetSelectedNoteIds])
+
   const noteContextMenuItems = useMemo<ContextMenuItem[]>(() => {
     if (!noteContextMenu) return []
 
     return [
       { id: 'quantize', label: 'Quantize', shortcut: 'Q', onSelect: handleQuantize },
       { id: 'humanize', label: 'Humanize', onSelect: handleHumanizeVelocity },
+      {
+        id: 'convert-to-chord',
+        label: 'Convert To Chord',
+        children: CHORD_TYPE_OPTIONS.map((option) => ({
+          id: `convert-to-chord-${option}`,
+          label: CHORD_LABELS[option],
+          onSelect: () => convertNoteToChord(noteContextMenu.noteId, option),
+        })),
+      },
       {
         id: 'velocity',
         label: 'Velocity preset',
@@ -1799,6 +1928,7 @@ const PianoRoll = ({
     ]
   }, [
     applyVelocityPreset,
+    convertNoteToChord,
     handleDeleteNote,
     handleHumanizeVelocity,
     handleQuantize,
@@ -2229,6 +2359,47 @@ const PianoRoll = ({
                 />
                 Fold To Scale
               </label>
+            </fieldset>
+
+            <fieldset
+              className="piano-roll__control-group piano-roll__control-group--timing"
+              aria-label="Chord palette controls"
+            >
+              <legend>Chord</legend>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-chord-type">
+                Type
+              </label>
+              <select
+                id="piano-roll-chord-type"
+                aria-label="Chord type"
+                className="piano-roll__snap-select"
+                value={chordType}
+                title="Chord type"
+                onChange={(event) => setChordType(event.currentTarget.value as PianoRollChordType)}
+              >
+                {CHORD_TYPE_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {CHORD_LABELS[option]}
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__toggle" title="Create chords when clicking the grid">
+                <input
+                  type="checkbox"
+                  checked={isChordCreateModeEnabled}
+                  onChange={(event) => setIsChordCreateModeEnabled(event.currentTarget.checked)}
+                />
+                Chord Mode
+              </label>
+              <button
+                type="button"
+                className="piano-roll__tool-btn"
+                onClick={handleCreateChordFromSelection}
+                disabled={notes.length === 0}
+                title="Create a chord from the selected note"
+              >
+                Create Chord
+              </button>
             </fieldset>
 
             <fieldset
