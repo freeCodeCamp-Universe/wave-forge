@@ -47,6 +47,7 @@ export interface TimelineContainerProps {
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
   onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
+  onAudioFilesDrop?: (files: File[], drop: { trackId: string | null; beat: number }) => void
   snapEnabled?: boolean
 }
 
@@ -92,6 +93,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   onAutomationLaneCollapseToggle,
   onAutomationTargetAdd,
   onSampleDrop,
+  onAudioFilesDrop,
   snapEnabled,
 }: TimelineContainerProps) {
   const playheadBeat =
@@ -150,6 +152,7 @@ export const TimelineContainer = memo(function TimelineContainer({
         onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
         onAutomationTargetAdd={onAutomationTargetAdd}
         onSampleDrop={onSampleDrop}
+        onAudioFilesDrop={onAudioFilesDrop}
         snapEnabled={snapEnabled}
       />
     </div>

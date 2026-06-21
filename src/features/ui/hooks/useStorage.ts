@@ -1,6 +1,12 @@
 import { useCallback, useRef, useState } from 'react'
 import { StorageService } from '../../storage/storage'
-import type { AudioBufferRecord, Project, ProjectListItem } from '../../storage/types'
+import type {
+  AudioBufferRecord,
+  Project,
+  ProjectListItem,
+  ProjectRecoverySnapshot,
+} from '../../storage/types'
+import type { ProjectMetadata } from '../../project/state'
 import {
   getPortableProjectFilename,
   getProjectJsonFilename,
@@ -22,6 +28,8 @@ const JSON_AUDIO_ASSET_WARNING =
 
 const PORTABLE_PROJECT_FORMAT = 'waveforge-portable-project'
 const PORTABLE_PROJECT_VERSION = 1
+const RECOVERY_SNAPSHOT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+const RECOVERY_SNAPSHOT_MAX_COUNT = 10
 
 export interface PortableProjectAsset {
   id: string
@@ -227,7 +235,8 @@ interface UseStorageReturn {
     projectId: string,
     name: string,
     timeline: TimelineState,
-    mixerState: MixerState
+    mixerState: MixerState,
+    metadata?: Partial<ProjectMetadata>
   ) => Promise<Project | null>
   downloadProjectJson: (project: Project) => void
   downloadPortableProject: (project: Project) => Promise<boolean>
@@ -239,6 +248,21 @@ interface UseStorageReturn {
   loadAudioAssetBlob: (assetId: string) => Promise<Blob | null>
   listProjectAudioAssets: (projectId: string) => Promise<AudioBufferRecord[]>
   deleteAudioAssets: (assetIds: string[]) => Promise<boolean>
+  saveRecoverySnapshot: (
+    projectId: string,
+    name: string,
+    timeline: TimelineState,
+    mixerState: MixerState,
+    metadata?: Partial<ProjectMetadata>
+  ) => Promise<ProjectRecoverySnapshot | null>
+  getRecoverableSnapshot: () => Promise<ProjectRecoveryPrompt | null>
+  deleteRecoverySnapshot: (snapshotId: string) => Promise<boolean>
+  cleanupRecoverySnapshots: () => Promise<boolean>
+}
+
+export interface ProjectRecoveryPrompt {
+  snapshot: ProjectRecoverySnapshot
+  savedProject: Project | null
 }
 
 const createJsonExportProject = (project: Project): Project =>
@@ -470,16 +494,31 @@ export const restorePortableProjectBundle = async (
 
 export const useStorage = (): UseStorageReturn => {
   const serviceRef = useRef<StorageService | null>(null)
+  const serviceInitializationRef = useRef<Promise<StorageService> | null>(null)
   const [status, setStatus] = useState<StorageStatus>('idle')
   const [error, setError] = useState<string | null>(null)
   const [lastSaved, setLastSaved] = useState<number | null>(null)
 
   const getService = useCallback(async (): Promise<StorageService> => {
-    if (!serviceRef.current) {
-      serviceRef.current = new StorageService()
-      await serviceRef.current.initialize()
+    if (serviceRef.current) {
+      return serviceRef.current
     }
-    return serviceRef.current
+
+    if (!serviceInitializationRef.current) {
+      serviceInitializationRef.current = (async () => {
+        const service = new StorageService()
+        await service.initialize()
+        serviceRef.current = service
+        return service
+      })()
+    }
+
+    try {
+      return await serviceInitializationRef.current
+    } catch (err) {
+      serviceInitializationRef.current = null
+      throw err
+    }
   }, [])
 
   const saveProject = useCallback(
@@ -487,7 +526,8 @@ export const useStorage = (): UseStorageReturn => {
       projectId: string,
       name: string,
       timeline: TimelineState,
-      mixerState: MixerState
+      mixerState: MixerState,
+      metadata?: Partial<ProjectMetadata>
     ): Promise<Project | null> => {
       setStatus('saving')
       setError(null)
@@ -500,6 +540,10 @@ export const useStorage = (): UseStorageReturn => {
           name,
           timeline: createPersistentTimeline(timeline),
           mixerState,
+          metadata: {
+            ...existing?.metadata,
+            ...metadata,
+          },
           createdAt: existing?.createdAt ?? now,
           updatedAt: now,
         })
@@ -518,6 +562,126 @@ export const useStorage = (): UseStorageReturn => {
     },
     [getService]
   )
+
+  const saveRecoverySnapshot = useCallback(
+    async (
+      projectId: string,
+      name: string,
+      timeline: TimelineState,
+      mixerState: MixerState,
+      metadata?: Partial<ProjectMetadata>
+    ): Promise<ProjectRecoverySnapshot | null> => {
+      setError(null)
+      try {
+        const service = await getService()
+        const existingProject = await service.loadProject(projectId).catch(() => null)
+        const existingSnapshots = await service.listRecoverySnapshots().catch(() => [])
+        const existingSnapshot = existingSnapshots.find(
+          (snapshot) => snapshot.projectId === projectId
+        )
+        const now = Date.now()
+        const project = normalizeProject({
+          id: projectId,
+          name,
+          timeline: createPersistentTimeline(timeline),
+          mixerState,
+          metadata: {
+            ...existingProject?.metadata,
+            ...existingSnapshot?.project.metadata,
+            ...metadata,
+          },
+          createdAt: existingProject?.createdAt ?? existingSnapshot?.project.createdAt ?? now,
+          updatedAt: now,
+        })
+        const snapshot: ProjectRecoverySnapshot = {
+          id: `recovery:${projectId}`,
+          projectId,
+          project,
+          createdAt: existingSnapshot?.createdAt ?? now,
+          updatedAt: now,
+        }
+
+        await persistTimelineAudioAssets(service, projectId, timeline, now)
+        await service.saveRecoverySnapshot(snapshot)
+        await service.cleanupRecoverySnapshots({
+          maxAgeMs: RECOVERY_SNAPSHOT_MAX_AGE_MS,
+          maxSnapshots: RECOVERY_SNAPSHOT_MAX_COUNT,
+        })
+
+        return snapshot
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to save recovery snapshot'
+        setError(msg)
+        setStatus('error')
+        return null
+      }
+    },
+    [getService]
+  )
+
+  const getRecoverableSnapshot = useCallback(async (): Promise<ProjectRecoveryPrompt | null> => {
+    setError(null)
+    try {
+      const service = await getService()
+      await service.cleanupRecoverySnapshots({
+        maxAgeMs: RECOVERY_SNAPSHOT_MAX_AGE_MS,
+        maxSnapshots: RECOVERY_SNAPSHOT_MAX_COUNT,
+      })
+      const [snapshot] = await service.listRecoverySnapshots()
+      if (!snapshot) return null
+
+      const savedProject = await service.loadProject(snapshot.projectId).catch(() => null)
+      if (savedProject && savedProject.updatedAt >= snapshot.updatedAt) {
+        await service.deleteRecoverySnapshot(snapshot.id).catch(() => undefined)
+        return null
+      }
+
+      return {
+        snapshot: {
+          ...snapshot,
+          project: await restoreProjectAudioAssets(service, snapshot.project),
+        },
+        savedProject: savedProject
+          ? await restoreProjectAudioAssets(service, savedProject)
+          : null,
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to load recovery snapshot'
+      setError(msg)
+      setStatus('error')
+      return null
+    }
+  }, [getService])
+
+  const deleteRecoverySnapshot = useCallback(
+    async (snapshotId: string): Promise<boolean> => {
+      setError(null)
+      try {
+        const service = await getService()
+        await service.deleteRecoverySnapshot(snapshotId)
+        return true
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to delete recovery snapshot'
+        setError(msg)
+        setStatus('error')
+        return false
+      }
+    },
+    [getService]
+  )
+
+  const cleanupRecoverySnapshots = useCallback(async (): Promise<boolean> => {
+    try {
+      const service = await getService()
+      await service.cleanupRecoverySnapshots({
+        maxAgeMs: RECOVERY_SNAPSHOT_MAX_AGE_MS,
+        maxSnapshots: RECOVERY_SNAPSHOT_MAX_COUNT,
+      })
+      return true
+    } catch {
+      return false
+    }
+  }, [getService])
 
   const downloadPortableProject = useCallback(
     async (project: Project): Promise<boolean> => {
@@ -753,5 +917,9 @@ export const useStorage = (): UseStorageReturn => {
     loadAudioAssetBlob,
     listProjectAudioAssets,
     deleteAudioAssets,
+    saveRecoverySnapshot,
+    getRecoverableSnapshot,
+    deleteRecoverySnapshot,
+    cleanupRecoverySnapshots,
   }
 }

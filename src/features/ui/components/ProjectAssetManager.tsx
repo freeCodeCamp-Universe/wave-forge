@@ -1,4 +1,4 @@
-import { Trash2, X } from 'lucide-react'
+import { Link2, Trash2 } from 'lucide-react'
 import type { ProjectAssetManagerItem } from '../../assets/projectAssets'
 
 export interface ProjectAssetManagerProps {
@@ -6,6 +6,7 @@ export interface ProjectAssetManagerProps {
   isLoading?: boolean
   onClose: () => void
   onRemoveUnusedAssets: () => void
+  onRelinkMissingAsset?: (asset: ProjectAssetManagerItem) => void
 }
 
 const formatBytes = (bytes: number): string => {
@@ -41,6 +42,7 @@ export const ProjectAssetManager = ({
   isLoading = false,
   onClose,
   onRemoveUnusedAssets,
+  onRelinkMissingAsset,
 }: ProjectAssetManagerProps) => {
   const unusedCount = assets.filter((asset) => asset.status === 'unused').length
   const missingCount = assets.filter((asset) => asset.status === 'missing').length
@@ -57,14 +59,6 @@ export const ProjectAssetManager = ({
           <h2 id="asset-manager-title" className="app-confirm-modal__title">
             Project Asset Manager
           </h2>
-          <button
-            type="button"
-            className="context-menu__close-btn"
-            aria-label="Close asset manager"
-            onClick={onClose}
-          >
-            <X size={16} strokeWidth={2.2} aria-hidden="true" />
-          </button>
         </div>
 
         <div className="asset-manager__summary" aria-live="polite">
@@ -83,17 +77,19 @@ export const ProjectAssetManager = ({
                 <th>Size</th>
                 <th>Duration</th>
                 <th>Sample Rate</th>
+                <th>Usage</th>
                 <th>Track</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={7}>Loading assets...</td>
+                  <td colSpan={9}>Loading assets...</td>
                 </tr>
               ) : assets.length === 0 ? (
                 <tr>
-                  <td colSpan={7}>No project audio assets.</td>
+                  <td colSpan={9}>No project audio assets.</td>
                 </tr>
               ) : (
                 assets.map((asset) => (
@@ -113,7 +109,22 @@ export const ProjectAssetManager = ({
                     <td>{formatBytes(asset.size)}</td>
                     <td>{formatDuration(asset.duration)}</td>
                     <td>{formatSampleRate(asset.sampleRate)}</td>
+                    <td>{asset.usageCount}</td>
                     <td>{asset.trackName ?? '-'}</td>
+                    <td>
+                      {asset.status === 'missing' && onRelinkMissingAsset ? (
+                        <button
+                          type="button"
+                          className="asset-manager__row-btn"
+                          onClick={() => onRelinkMissingAsset(asset)}
+                        >
+                          <Link2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                          Relink
+                        </button>
+                      ) : (
+                        '-'
+                      )}
+                    </td>
                   </tr>
                 ))
               )}

@@ -91,6 +91,7 @@ interface TimelineProps {
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
   onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
+  onAudioFilesDrop?: (files: File[], drop: { trackId: string | null; beat: number }) => void
   snapEnabled?: boolean
 }
 
@@ -135,6 +136,7 @@ export const Timeline = ({
   onAutomationLaneCollapseToggle,
   onAutomationTargetAdd,
   onSampleDrop,
+  onAudioFilesDrop,
   snapEnabled = true,
 }: TimelineProps) => {
   const { viewport, handleWheel, setZoom, setScrollX, setViewport } = useTimelineScroll(
@@ -550,6 +552,23 @@ export const Timeline = ({
     [onSampleDrop, timeline.tracks]
   )
 
+  const handleTrackAudioDrop = useCallback(
+    (trackId: string, event: DragEvent<HTMLDivElement>) => {
+      if (!onAudioFilesDrop) return false
+
+      const files = Array.from(event.dataTransfer.files).filter((item) =>
+        item.type.startsWith('audio/')
+      )
+      if (files.length === 0) return false
+
+      event.preventDefault()
+      event.stopPropagation()
+      onAudioFilesDrop(files, { trackId, beat: playheadBeat ?? 0 })
+      return true
+    },
+    [onAudioFilesDrop, playheadBeat]
+  )
+
   return (
     <div className="timeline">
       <div className="timeline__toolbar">
@@ -670,7 +689,6 @@ export const Timeline = ({
                       return
                     }
                     if (
-                      track.type === 'midi' &&
                       Array.from(event.dataTransfer.items).some((item) =>
                         item.type.startsWith('audio/')
                       )
@@ -682,6 +700,10 @@ export const Timeline = ({
                   onDrop={(event) => {
                     if (trackDragState?.sourceTrackId) {
                       handleTrackDrop(event, index)
+                      return
+                    }
+                    if ((track.type ?? 'audio') === 'audio') {
+                      handleTrackAudioDrop(track.id, event)
                       return
                     }
                     handleTrackSampleDrop(track.id, event)
@@ -845,6 +867,7 @@ export const Timeline = ({
           onAutomationChange={onAutomationChange}
           onAutomationEditStart={onAutomationEditStart}
           onAutomationEditEnd={onAutomationEditEnd}
+          onAudioFilesDrop={onAudioFilesDrop}
         />
         <RecordingWaveformPreview
           timeline={timeline}

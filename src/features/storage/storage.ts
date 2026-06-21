@@ -5,6 +5,7 @@ import type {
   AudioBufferRecord,
   AudioBufferId,
   PersistedProject,
+  ProjectRecoverySnapshot,
 } from './types'
 import {
   DATABASE_NAME,
@@ -54,6 +55,14 @@ export class StorageService {
             keyPath: 'id',
           })
           audioStore.createIndex('projectId', 'projectId', { unique: false })
+        }
+
+        if (!db.objectStoreNames.contains(STORES.RECOVERY_SNAPSHOTS)) {
+          const recoveryStore = db.createObjectStore(STORES.RECOVERY_SNAPSHOTS, {
+            keyPath: 'id',
+          })
+          recoveryStore.createIndex('projectId', 'projectId', { unique: false })
+          recoveryStore.createIndex('updatedAt', 'updatedAt', { unique: false })
         }
       }
     })
@@ -156,6 +165,96 @@ export class StorageService {
         const items = projects.map((project) => createProjectListItem(normalizeProject(project)))
         items.sort((a, b) => b.updatedAt - a.updatedAt)
         resolve(items)
+      }
+    })
+  }
+
+  async saveRecoverySnapshot(snapshot: ProjectRecoverySnapshot): Promise<void> {
+    this.ensureInitialized()
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.RECOVERY_SNAPSHOTS], 'readwrite')
+      const store = transaction.objectStore(STORES.RECOVERY_SNAPSHOTS)
+      const request = store.put({
+        ...snapshot,
+        project: normalizeProject(snapshot.project),
+      })
+
+      request.onerror = () => {
+        reject(new StorageError('Failed to save recovery snapshot', request.error))
+      }
+
+      request.onsuccess = () => resolve()
+    })
+  }
+
+  async listRecoverySnapshots(): Promise<ProjectRecoverySnapshot[]> {
+    this.ensureInitialized()
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.RECOVERY_SNAPSHOTS], 'readonly')
+      const store = transaction.objectStore(STORES.RECOVERY_SNAPSHOTS)
+      const request = store.getAll()
+
+      request.onerror = () => {
+        reject(new StorageError('Failed to list recovery snapshots', request.error))
+      }
+
+      request.onsuccess = () => {
+        const snapshots = (request.result as ProjectRecoverySnapshot[]).map((snapshot) => ({
+          ...snapshot,
+          project: normalizeProject(snapshot.project),
+        }))
+        snapshots.sort((a, b) => b.updatedAt - a.updatedAt)
+        resolve(snapshots)
+      }
+    })
+  }
+
+  async deleteRecoverySnapshot(snapshotId: string): Promise<void> {
+    this.ensureInitialized()
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.RECOVERY_SNAPSHOTS], 'readwrite')
+      const store = transaction.objectStore(STORES.RECOVERY_SNAPSHOTS)
+      const request = store.delete(snapshotId)
+
+      request.onerror = () => {
+        reject(new StorageError('Failed to delete recovery snapshot', request.error))
+      }
+
+      request.onsuccess = () => resolve()
+    })
+  }
+
+  async cleanupRecoverySnapshots({
+    maxAgeMs,
+    maxSnapshots,
+  }: {
+    maxAgeMs: number
+    maxSnapshots: number
+  }): Promise<void> {
+    this.ensureInitialized()
+
+    const snapshots = await this.listRecoverySnapshots()
+    const now = Date.now()
+    const snapshotIdsToDelete = snapshots
+      .filter((snapshot, index) => now - snapshot.updatedAt > maxAgeMs || index >= maxSnapshots)
+      .map((snapshot) => snapshot.id)
+
+    if (snapshotIdsToDelete.length === 0) return
+
+    return new Promise((resolve, reject) => {
+      const transaction = this.db!.transaction([STORES.RECOVERY_SNAPSHOTS], 'readwrite')
+      const store = transaction.objectStore(STORES.RECOVERY_SNAPSHOTS)
+
+      for (const snapshotId of snapshotIdsToDelete) {
+        store.delete(snapshotId)
+      }
+
+      transaction.oncomplete = () => resolve()
+      transaction.onerror = () => {
+        reject(new StorageError('Failed to clean up recovery snapshots', transaction.error))
       }
     })
   }

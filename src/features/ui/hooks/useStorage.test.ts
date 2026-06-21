@@ -364,6 +364,47 @@ describe('useStorage audio assets', () => {
     vi.unstubAllGlobals()
   })
 
+  it('waits for one shared initialization before concurrent storage calls use IndexedDB', async () => {
+    let resolveInitialize: (() => void) | undefined
+    const initialize = vi.spyOn(StorageService.prototype, 'initialize').mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveInitialize = resolve
+        })
+    )
+    const loadProject = vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    const saveProject = vi
+      .spyOn(StorageService.prototype, 'saveProject')
+      .mockResolvedValue(undefined)
+    const listProjects = vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([])
+
+    const { result } = renderHook(() => useStorage())
+    const timeline = createAudioTimeline('asset-1')
+    const mixerState = createMixerStateFromTracks(timeline.tracks)
+    let savePromise: Promise<Project | null>
+    let listPromise: Promise<unknown>
+
+    await act(async () => {
+      savePromise = result.current.saveProject('project-1', 'Project', timeline, mixerState)
+      listPromise = result.current.listProjects()
+      await Promise.resolve()
+    })
+
+    expect(initialize).toHaveBeenCalledTimes(1)
+    expect(loadProject).not.toHaveBeenCalled()
+    expect(listProjects).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveInitialize?.()
+      await Promise.all([savePromise, listPromise])
+    })
+
+    expect(loadProject).toHaveBeenCalledTimes(1)
+    expect(saveProject).toHaveBeenCalledTimes(1)
+    expect(listProjects).toHaveBeenCalledTimes(1)
+    expect(result.current.error).toBeNull()
+  })
+
   it('persists recorded audio blobs and saves stable audio asset ids', async () => {
     const blob = new Blob(['recorded audio'], { type: 'audio/webm' })
     vi.stubGlobal(

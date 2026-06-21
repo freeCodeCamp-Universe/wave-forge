@@ -18,6 +18,10 @@ const storageMocks = vi.hoisted(() => ({
   downloadProjectJson: vi.fn(),
   downloadPortableProject: vi.fn(),
   loadPortableProjectFromFile: vi.fn(),
+  saveRecoverySnapshot: vi.fn(),
+  getRecoverableSnapshot: vi.fn(),
+  deleteRecoverySnapshot: vi.fn(),
+  cleanupRecoverySnapshots: vi.fn(),
   clearError: vi.fn(),
 }))
 
@@ -75,6 +79,13 @@ describe('App startup project modal', () => {
     storageMocks.downloadProjectJson.mockReset()
     storageMocks.downloadPortableProject.mockReset()
     storageMocks.loadPortableProjectFromFile.mockReset()
+    storageMocks.saveRecoverySnapshot.mockReset()
+    storageMocks.getRecoverableSnapshot.mockReset()
+    storageMocks.getRecoverableSnapshot.mockResolvedValue(null)
+    storageMocks.deleteRecoverySnapshot.mockReset()
+    storageMocks.deleteRecoverySnapshot.mockResolvedValue(true)
+    storageMocks.cleanupRecoverySnapshots.mockReset()
+    storageMocks.cleanupRecoverySnapshots.mockResolvedValue(true)
     storageMocks.clearError.mockReset()
     storageMocks.useStorage.mockReturnValue({
       status: 'idle' as StorageStatus,
@@ -89,13 +100,20 @@ describe('App startup project modal', () => {
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
+      loadAudioAssetBlob: vi.fn(),
+      listProjectAudioAssets: vi.fn().mockResolvedValue([]),
+      deleteAudioAssets: vi.fn().mockResolvedValue(true),
+      saveRecoverySnapshot: storageMocks.saveRecoverySnapshot,
+      getRecoverableSnapshot: storageMocks.getRecoverableSnapshot,
+      deleteRecoverySnapshot: storageMocks.deleteRecoverySnapshot,
+      cleanupRecoverySnapshots: storageMocks.cleanupRecoverySnapshots,
     })
   })
 
-  it('appears on a fresh app load and autofocuses the name input', () => {
+  it('appears on a fresh app load and autofocuses the name input', async () => {
     render(<App />)
 
-    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
     expect(screen.queryByText('Create a New Project')).not.toBeInTheDocument()
     expect(screen.queryByText('Name your project to get started.')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Project name')).toHaveFocus()
@@ -103,9 +121,10 @@ describe('App startup project modal', () => {
     expect(screen.queryByRole('button', { name: 'Open Saved Project' })).not.toBeInTheDocument()
   })
 
-  it('creates a named project and updates the header title', () => {
+  it('creates a named project and updates the header title', async () => {
     render(<App />)
 
+    await screen.findByRole('dialog', { name: 'Create project' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: '  Neon Session  ' },
     })
@@ -116,9 +135,10 @@ describe('App startup project modal', () => {
     expect(screen.queryByText('Neon Session *')).not.toBeInTheDocument()
   })
 
-  it('shows a required error for empty project names', () => {
+  it('shows a required error for empty project names', async () => {
     render(<App />)
 
+    await screen.findByRole('dialog', { name: 'Create project' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: '   ' },
     })
@@ -130,9 +150,10 @@ describe('App startup project modal', () => {
     expect(screen.getByLabelText('Project name')).toHaveAttribute('aria-invalid', 'true')
   })
 
-  it('reappears after a page refresh and clears the stored completion flag', () => {
+  it('reappears after a page refresh and clears the stored completion flag', async () => {
     const { unmount } = render(<App />)
 
+    await screen.findByRole('dialog', { name: 'Create project' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'Session One' },
     })
@@ -145,13 +166,14 @@ describe('App startup project modal', () => {
     unmount()
     render(<App />)
 
-    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
   })
 
   it('does not reappear after opening an existing project file from startup', async () => {
     storageMocks.loadProjectFromFile.mockResolvedValue(createLoadedProject('Imported Session'))
     render(<App />)
 
+    await screen.findByRole('dialog', { name: 'Create project' })
     fireEvent.click(screen.getByRole('button', { name: 'Open Project File' }))
 
     await waitFor(() => expect(storageMocks.loadProjectFromFile).toHaveBeenCalledTimes(1))
@@ -159,9 +181,10 @@ describe('App startup project modal', () => {
     expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
   })
 
-  it('preserves header renaming after startup naming', () => {
+  it('preserves header renaming after startup naming', async () => {
     render(<App />)
 
+    await screen.findByRole('dialog', { name: 'Create project' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'First Session' },
     })
@@ -173,5 +196,82 @@ describe('App startup project modal', () => {
     fireEvent.keyDown(screen.getByLabelText('Project name'), { key: 'Enter' })
 
     expect(screen.getByText('Renamed Session *')).toBeInTheDocument()
+  })
+
+  it('shows a recovery prompt when a newer recovery snapshot exists', async () => {
+    const savedProject = createLoadedProject('Saved Session', 'project-1')
+    savedProject.updatedAt = 100
+    const recoveryProject = createLoadedProject('Recovered Session', 'project-1')
+    recoveryProject.updatedAt = 200
+    storageMocks.getRecoverableSnapshot.mockResolvedValue({
+      snapshot: {
+        id: 'recovery:project-1',
+        projectId: 'project-1',
+        project: recoveryProject,
+        createdAt: 150,
+        updatedAt: 200,
+      },
+      savedProject,
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('dialog', { name: 'Recover Project?' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Project' }))
+
+    expect(screen.getByText('Recovered Session *')).toBeInTheDocument()
+    expect(storageMocks.deleteRecoverySnapshot).not.toHaveBeenCalled()
+  })
+
+  it('opens the saved version and discards the recovery snapshot', async () => {
+    const savedProject = createLoadedProject('Saved Session', 'project-1')
+    savedProject.updatedAt = 100
+    const recoveryProject = createLoadedProject('Recovered Session', 'project-1')
+    recoveryProject.updatedAt = 200
+    storageMocks.getRecoverableSnapshot.mockResolvedValue({
+      snapshot: {
+        id: 'recovery:project-1',
+        projectId: 'project-1',
+        project: recoveryProject,
+        createdAt: 150,
+        updatedAt: 200,
+      },
+      savedProject,
+    })
+
+    render(<App />)
+
+    await screen.findByRole('dialog', { name: 'Recover Project?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open Saved Version' }))
+
+    expect(screen.getByText('Saved Session')).toBeInTheDocument()
+    expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
+    expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
+  })
+
+  it('discards recovery and returns to normal startup', async () => {
+    const recoveryProject = createLoadedProject('Recovered Session', 'project-1')
+    recoveryProject.updatedAt = 200
+    storageMocks.getRecoverableSnapshot.mockResolvedValue({
+      snapshot: {
+        id: 'recovery:project-1',
+        projectId: 'project-1',
+        project: recoveryProject,
+        createdAt: 150,
+        updatedAt: 200,
+      },
+      savedProject: null,
+    })
+
+    render(<App />)
+
+    await screen.findByRole('dialog', { name: 'Recover Project?' })
+    expect(screen.getByRole('button', { name: 'Open Saved Version' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard Recovery' }))
+
+    expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
+    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
   })
 })

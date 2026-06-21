@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDefaultProject } from './features/audio/types'
 import App from './App'
-import { StorageService } from './features/storage'
+import { StorageService, createProject, createProjectListItem } from './features/storage'
+import { createClip, createTimePosition, createTrack } from './features/timeline/types'
 
 describe('audio types', () => {
   it('creates a default project', () => {
@@ -125,26 +126,76 @@ describe('App file menu save', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Save As/ }))
   }
 
-  it('shows an empty-project message when saving with no project content', () => {
+  const openProjectSettings = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    return screen.getByRole('dialog', { name: 'Project Settings' })
+  }
+
+  it('saves empty projects with project settings and track layout', async () => {
     render(<App />)
+
+    const settingsDialog = openProjectSettings()
+    fireEvent.change(within(settingsDialog).getByLabelText('Project name'), {
+      target: { value: 'Empty Sketch' },
+    })
+    fireEvent.change(within(settingsDialog).getByLabelText('BPM'), {
+      target: { value: '96' },
+    })
+    fireEvent.change(within(settingsDialog).getByLabelText('Time signature numerator'), {
+      target: { value: '7' },
+    })
+    fireEvent.change(within(settingsDialog).getByLabelText('Time signature denominator'), {
+      target: { value: '8' },
+    })
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'Confirm' }))
+    expect(settingsDialog).not.toBeInTheDocument()
 
     clickSave()
 
-    expect(
-      screen.getByText('Nothing to save. Add clips or recordings to the project first.')
-    ).toBeInTheDocument()
-    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+    await screen.findByText(/^Saved at /)
+    expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Empty Sketch',
+        timeline: expect.objectContaining({
+          bpm: 96,
+          timeSignature: [7, 8],
+          tracks: expect.arrayContaining([
+            expect.objectContaining({
+              name: 'Track 1',
+              clips: [],
+            }),
+          ]),
+        }),
+      })
+    )
   })
 
-  it('shows an empty-project message when using Save As with no project content', () => {
+  it('allows Save As for empty projects', async () => {
     render(<App />)
 
     clickSaveAs()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Empty Copy' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
 
-    expect(
-      screen.getByText('Nothing to save. Add clips or recordings to the project first.')
-    ).toBeInTheDocument()
-    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+    await screen.findByText(/^Saved at /)
+    expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Empty Copy',
+        timeline: expect.objectContaining({
+          bpm: 120,
+          timeSignature: [4, 4],
+          tracks: expect.arrayContaining([
+            expect.objectContaining({
+              name: 'Track 1',
+              clips: [],
+            }),
+          ]),
+        }),
+      })
+    )
   })
 })
 
@@ -201,12 +252,13 @@ describe('App audio import', () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
   }
 
-  const importAudio = async (file: File) => {
+  const importAudio = async (file: File, confirm = true) => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Import Audio…' }))
 
     const input = createdInputs[createdInputs.length - 1]
     expect(input.type).toBe('file')
+    expect(input.multiple).toBe(true)
     expect(input.accept).toContain('.wav')
     expect(input.accept).toContain('.mp3')
     expect(input.accept).toContain('.m4a')
@@ -222,6 +274,12 @@ describe('App audio import', () => {
     await act(async () => {
       input.onchange?.(new Event('change'))
     })
+
+    if (confirm) {
+      expect(await screen.findByRole('dialog', { name: 'Preview Audio Import' })).toBeInTheDocument()
+      expect(screen.getByText(file.name)).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Create Clips' }))
+    }
   }
 
   const addTrack = (label: string) => {
@@ -261,7 +319,10 @@ describe('App audio import', () => {
     decodeAudioDataMock.mockRejectedValueOnce(new Error('Unsupported audio'))
     render(<App />)
 
-    await importAudio(new File([new Uint8Array([7, 8, 9])], 'broken.ogg', { type: 'audio/ogg' }))
+    await importAudio(
+      new File([new Uint8Array([7, 8, 9])], 'broken.ogg', { type: 'audio/ogg' }),
+      false
+    )
 
     expect(
       await screen.findByText(
@@ -269,6 +330,118 @@ describe('App audio import', () => {
       )
     ).toBeInTheDocument()
     expect(screen.queryByDisplayValue('broken.ogg')).not.toBeInTheDocument()
+  })
+
+  it('previews and imports multiple audio files as multiple clips', async () => {
+    render(<App />)
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Import Audio…' }))
+
+    const files = [
+      new File([new Uint8Array([1, 2, 3])], 'loop-a.wav', { type: 'audio/wav' }),
+      new File([new Uint8Array([4, 5, 6])], 'loop-b.wav', { type: 'audio/wav' }),
+    ]
+    for (const file of files) {
+      Object.defineProperty(file, 'arrayBuffer', {
+        configurable: true,
+        value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+      })
+    }
+
+    const input = createdInputs[createdInputs.length - 1]
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: files,
+    })
+
+    await act(async () => {
+      input.onchange?.(new Event('change'))
+    })
+
+    expect(await screen.findByText('loop-a.wav')).toBeInTheDocument()
+    expect(screen.getByText('loop-b.wav')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create Clips' }))
+
+    expect(await screen.findByDisplayValue('loop-b.wav')).toBeInTheDocument()
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(2)
+  })
+
+  it('shows import progress while audio files are decoding', async () => {
+    let resolveDecode:
+      | ((value: { duration: number; getChannelData: () => Float32Array }) => void)
+      | undefined
+    decodeAudioDataMock.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveDecode = resolve
+        })
+    )
+    render(<App />)
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Import Audio…' }))
+
+    const file = new File([new Uint8Array([1, 2, 3])], 'slow.wav', { type: 'audio/wav' })
+    Object.defineProperty(file, 'arrayBuffer', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+    })
+    const input = createdInputs[createdInputs.length - 1]
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      value: [file],
+    })
+
+    await act(async () => {
+      input.onchange?.(new Event('change'))
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Importing audio 1/1')).toBeInTheDocument()
+
+    await act(async () => {
+      resolveDecode?.({
+        duration: 2.5,
+        getChannelData: () => new Float32Array([0, 0.25, -0.5, 1]),
+      })
+      await Promise.resolve()
+    })
+
+    expect(await screen.findByRole('dialog', { name: 'Preview Audio Import' })).toBeInTheDocument()
+  })
+
+  it('previews dropped audio files and imports them onto the dropped timeline track', async () => {
+    render(<App />)
+    const file = new File([new Uint8Array([1, 2, 3])], 'drop.wav', { type: 'audio/wav' })
+    Object.defineProperty(file, 'arrayBuffer', {
+      configurable: true,
+      value: vi.fn().mockResolvedValue(new ArrayBuffer(8)),
+    })
+
+    const dataTransfer = {
+      files: [file],
+      items: [{ type: 'audio/wav' }],
+      dropEffect: 'none',
+    }
+    const canvas = document.querySelector('canvas')!
+
+    fireEvent.dragOver(canvas, {
+      clientX: 230,
+      clientY: 64,
+      dataTransfer,
+    })
+    fireEvent.drop(canvas, {
+      clientX: 230,
+      clientY: 64,
+      dataTransfer,
+    })
+
+    expect(await screen.findByRole('dialog', { name: 'Preview Audio Import' })).toBeInTheDocument()
+    expect(screen.getByText('drop.wav')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create Clips' }))
+
+    expect(await screen.findByDisplayValue('drop.wav')).toBeInTheDocument()
+    const clipDetails = screen.getByRole('region', { name: 'Clip details' })
+    expect(within(clipDetails).getByText('Track 1')).toBeInTheDocument()
   })
 })
 
@@ -341,6 +514,147 @@ describe('App MIDI recording countdown', () => {
       screen.getByText('No track armed for recording. Click R on a track to arm it.')
     ).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveClass('status-bar')
+  })
+})
+
+describe('App Project Browser', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProjectAudioBuffers').mockResolvedValue([])
+    vi.spyOn(StorageService.prototype, 'deleteProject').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const createSavedProject = (id: string, name: string, updatedAt: number) => {
+    const track = {
+      ...createTrack(`track-${id}`, 'Track 1', 'audio'),
+      clips: [
+        createClip(
+          `clip-${id}`,
+          'Clip',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 2, 0)
+        ),
+      ],
+    }
+
+    return {
+      ...createProject(id, name, {
+        tracks: [track],
+        bpm: 120,
+        timeSignature: [4, 4],
+        currentTime: createTimePosition(1, 0, 0),
+        loopEnabled: false,
+        loopStart: createTimePosition(1, 0, 0),
+        loopEnd: createTimePosition(5, 0, 0),
+      }),
+      updatedAt,
+    }
+  }
+
+  const openProjectBrowser = async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Projects' })).toBeInTheDocument())
+  }
+
+  it('shows saved project metadata, recent projects, search, and sorting', async () => {
+    const alpha = createSavedProject('alpha', 'Alpha Session', 1000)
+    const beta = createSavedProject('beta', 'Beta Session', 2000)
+    beta.metadata = {
+      ...beta.metadata,
+      author: 'Jessica Wilkins',
+      genre: 'House',
+      notes: 'Main room arrangement.',
+      bpm: 128,
+      timeSignature: [3, 4],
+      createdDate: '2026-06-20T12:00:00.000Z',
+      lastModified: '2026-06-21T12:00:00.000Z',
+    }
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([
+      createProjectListItem(beta),
+      createProjectListItem(alpha),
+    ])
+
+    render(<App />)
+    await openProjectBrowser()
+
+    const projectList = screen.getByRole('region', { name: 'Project list' })
+    expect(within(projectList).getByText('Beta Session')).toBeInTheDocument()
+    expect(within(projectList).getByText('Alpha Session')).toBeInTheDocument()
+    expect(screen.getByText('Recent')).toBeInTheDocument()
+    expect(screen.getAllByText(/1 track · 1 clip · 0:01/).length).toBeGreaterThan(0)
+    expect(within(projectList).getAllByText('Jessica Wilkins').length).toBeGreaterThan(0)
+    expect(within(projectList).getAllByText('House').length).toBeGreaterThan(0)
+    expect(within(projectList).getAllByText('Main room arrangement.').length).toBeGreaterThan(0)
+    expect(within(projectList).getAllByText('128').length).toBeGreaterThan(0)
+    expect(within(projectList).getAllByText('3/4').length).toBeGreaterThan(0)
+
+    fireEvent.change(screen.getByPlaceholderText('Search projects'), {
+      target: { value: 'Alpha' },
+    })
+
+    expect(within(projectList).getByText('Alpha Session')).toBeInTheDocument()
+    expect(screen.queryByText('Beta Session')).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByPlaceholderText('Search projects'), { target: { value: '' } })
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name-asc' } })
+
+    const projectNames = within(projectList)
+      .getAllByText(/Session$/)
+      .map((element) => element.textContent)
+      .filter(Boolean)
+    expect(projectNames.indexOf('Alpha Session')).toBeLessThan(projectNames.indexOf('Beta Session'))
+  })
+
+  it('opens, renames, duplicates, and deletes saved projects from the browser', async () => {
+    const alpha = createSavedProject('alpha', 'Alpha Session', 1000)
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([createProjectListItem(alpha)])
+    vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(alpha)
+
+    render(<App />)
+    await openProjectBrowser()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    fireEvent.change(screen.getByLabelText('Rename project: Alpha Session'), {
+      target: { value: 'Renamed Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => {
+      const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({ id: 'alpha', name: 'Renamed Session' })
+      )
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    await waitFor(() => {
+      const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({ name: 'Alpha Session Copy' })
+      )
+    })
+
+    fireEvent.click(screen.getByLabelText('Delete saved project: Alpha Session'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
+
+    await waitFor(() => {
+      expect(StorageService.prototype.deleteProject).toHaveBeenCalledWith('alpha')
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    await openProjectBrowser()
+    fireEvent.click(screen.getByRole('button', { name: 'Open' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('Alpha Session')).toBeInTheDocument()
+    })
   })
 })
 
@@ -478,6 +792,7 @@ describe('App undo and redo history', () => {
       await act(async () => {
         input.onchange?.(new Event('change'))
       })
+      fireEvent.click(await screen.findByRole('button', { name: 'Create Clips' }))
     }
   }
 

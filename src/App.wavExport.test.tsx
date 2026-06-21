@@ -118,6 +118,15 @@ describe('App WAV export with MIDI rendering support', () => {
     await waitFor(() => expect(exportMocks.exportWAV).toHaveBeenCalledTimes(1))
   })
 
+  it('requires playable content before exporting WAV', () => {
+    render(<App />)
+
+    clickExportWav()
+
+    expect(screen.getByText('Add a recording or MIDI notes to start playback.')).toBeInTheDocument()
+    expect(exportMocks.exportWAV).not.toHaveBeenCalled()
+  })
+
   it('exports mixed audio and MIDI timelines', async () => {
     render(<App />)
     fireEvent.click(screen.getByRole('button', { name: 'Use Mixed Timeline' }))
@@ -144,5 +153,33 @@ describe('App WAV export with MIDI rendering support', () => {
 
     await waitFor(() => expect(exportMocks.exportStems).toHaveBeenCalledTimes(1))
     expect(exportMocks.exportStems.mock.calls[0][2]).toBe('Untitled Project')
+  })
+
+  it('requires playable content before exporting stems', () => {
+    render(<App />)
+
+    clickExportStems()
+
+    expect(screen.getByText('Add a recording or MIDI notes to start playback.')).toBeInTheDocument()
+    expect(exportMocks.exportStems).not.toHaveBeenCalled()
+  })
+
+  it('shows completed WAV export jobs in the Render Manager', async () => {
+    exportMocks.exportWAV.mockImplementation(async (...args) => {
+      const onProgress = args[5] as ((progress: { phase: 'rendering' | 'complete'; progress: number }) => void) | undefined
+      onProgress?.({ phase: 'rendering', progress: 0.5 })
+      onProgress?.({ phase: 'complete', progress: 1 })
+      return true
+    })
+
+    render(<App />)
+    fireEvent.click(screen.getByRole('button', { name: 'Use Mixed Timeline' }))
+
+    clickExportWav()
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Render Manager' })).toBeInTheDocument())
+    expect(screen.getByText('WAV Export')).toBeInTheDocument()
+    expect(screen.getByText('Export Untitled Project WAV')).toBeInTheDocument()
+    expect(screen.getByText('0 active · 1 complete')).toBeInTheDocument()
   })
 })

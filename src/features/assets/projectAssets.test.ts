@@ -104,18 +104,81 @@ describe('project asset manager utilities', () => {
           status: 'used',
           duration: 4,
           sampleRate: 48000,
+          usageCount: 1,
         }),
         expect.objectContaining({
           id: 'asset-recording',
           kind: 'recording',
           status: 'used',
+          usageCount: 1,
         }),
         expect.objectContaining({
           id: 'asset-sample',
           kind: 'sample',
           name: 'Kick.wav',
           status: 'used',
+          usageCount: 1,
         }),
+      ])
+    )
+  })
+
+  it('counts repeated asset usage across clips and sampler instruments', () => {
+    const timeline = createTimeline([
+      createTrack({
+        clips: [
+          {
+            id: 'clip-1',
+            name: 'Loop.wav',
+            type: 'audio',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioAssetId: 'asset-loop',
+            audioBufferId: 'blob:loop-a',
+          },
+          {
+            id: 'clip-2',
+            name: 'Loop Copy.wav',
+            type: 'audio',
+            startTime: { bars: 2, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioAssetId: 'asset-loop',
+            audioBufferId: 'blob:loop-b',
+          },
+        ],
+      }),
+      createTrack({
+        id: 'track-2',
+        name: 'Sampler A',
+        type: 'midi',
+        instrument: {
+          kind: 'sampler',
+          waveform: 'sine',
+          volume: 1,
+          sampleAssetId: 'asset-sample',
+          sampleBufferId: 'blob:sample-a',
+        },
+      }),
+      createTrack({
+        id: 'track-3',
+        name: 'Sampler B',
+        type: 'midi',
+        instrument: {
+          kind: 'sampler',
+          waveform: 'sine',
+          volume: 1,
+          sampleAssetId: 'asset-sample',
+          sampleBufferId: 'blob:sample-b',
+        },
+      }),
+    ])
+
+    expect(createProjectAssetManagerItems(timeline, [])).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: 'asset-loop', usageCount: 2 }),
+        expect.objectContaining({ id: 'asset-sample', usageCount: 2 }),
       ])
     )
   })
@@ -165,7 +228,7 @@ describe('project asset manager utilities', () => {
     ])
 
     expect(createProjectAssetManagerItems(timeline, [])).toEqual([
-      expect.objectContaining({ id: 'asset-missing', status: 'missing' }),
+      expect.objectContaining({ id: 'asset-missing', status: 'missing', usageCount: 1 }),
     ])
   })
 

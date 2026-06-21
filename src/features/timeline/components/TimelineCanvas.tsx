@@ -2366,6 +2366,7 @@ interface TimelineCanvasProps {
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationChange?: (timeline: TimelineState) => void
+  onAudioFilesDrop?: (files: File[], drop: { trackId: string | null; beat: number }) => void
 }
 
 export const TimelineCanvas = ({
@@ -2397,6 +2398,7 @@ export const TimelineCanvas = ({
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationChange,
+  onAudioFilesDrop,
 }: TimelineCanvasProps) => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null)
@@ -2688,6 +2690,69 @@ export const TimelineCanvas = ({
     const rect = canvas.getBoundingClientRect()
     return { x: e.clientX - rect.left, y: e.clientY - rect.top }
   }, [])
+
+  const getDragEventPos = useCallback((event: React.DragEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current
+    if (!canvas) return null
+    const rect = canvas.getBoundingClientRect()
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top }
+  }, [])
+
+  const resolveAudioDropTarget = useCallback((pos: { x: number; y: number }) => {
+    const visibleTrackItems = getVisibleTracks(timelineRef.current)
+    const trackItem = visibleTrackItems.find(({ index }) => {
+      const top = getTrackTop(
+        timelineRef.current,
+        index,
+        automationVisibleRef.current,
+        automationLaneTargetsByTrackRef.current
+      )
+      const height = getTrackRowHeight(
+        timelineRef.current,
+        timelineRef.current.tracks[index],
+        automationVisibleRef.current,
+        automationLaneTargetsByTrackRef.current
+      )
+      return pos.y >= top && pos.y <= top + height
+    })
+
+    return {
+      trackId: trackItem?.track.id ?? null,
+      beat: gridXToTime(pos.x, viewportRef.current),
+    }
+  }, [])
+
+  const handleDragOver = useCallback(
+    (event: React.DragEvent<HTMLCanvasElement>) => {
+      if (!onAudioFilesDrop) return
+      const hasAudioFile = Array.from(event.dataTransfer.items).some((item) =>
+        item.type.startsWith('audio/')
+      )
+      if (!hasAudioFile) return
+
+      event.preventDefault()
+      event.dataTransfer.dropEffect = 'copy'
+    },
+    [onAudioFilesDrop]
+  )
+
+  const handleDrop = useCallback(
+    (event: React.DragEvent<HTMLCanvasElement>) => {
+      if (!onAudioFilesDrop) return
+      const files = Array.from(event.dataTransfer.files).filter((file) =>
+        file.type.startsWith('audio/')
+      )
+      if (files.length === 0) return
+
+      const pos = getDragEventPos(event)
+      if (!pos) return
+
+      event.preventDefault()
+      event.stopPropagation()
+      onAudioFilesDrop(files, resolveAudioDropTarget(pos))
+    },
+    [getDragEventPos, onAudioFilesDrop, resolveAudioDropTarget]
+  )
 
   const handleMouseDown = useCallback(
     (e: React.MouseEvent<HTMLCanvasElement>) => {
@@ -3323,6 +3388,8 @@ export const TimelineCanvas = ({
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
       onDoubleClick={handleDoubleClick}
       onContextMenu={handleContextMenu}
       onKeyDown={handleKeyDown}

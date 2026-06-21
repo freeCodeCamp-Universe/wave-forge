@@ -1,6 +1,11 @@
 import type { Clip, MeterEvent, TempoEvent, TimelineMarker, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
-import { clampTimePositionToTimelineStart, sanitizeTimeSignature } from '../timeline/operations'
+import {
+  clampTimePositionToTimelineStart,
+  durationTimePositionToBeats,
+  sanitizeTimeSignature,
+  timePositionToBeats,
+} from '../timeline/operations'
 import type { MixerState } from '../mixer/types'
 import { reconcileMixerStateWithTracks } from '../mixer/operations'
 import { sanitizeTrackFolderAssignments } from '../timeline/trackFolders'
@@ -48,14 +53,32 @@ export interface ProjectListItem {
   updatedAt: number
   trackCount: number
   clipCount: number
+  durationSeconds: number
+  author?: string
+  genre?: string
+  notes?: string
+  createdDate?: string
+  lastModified?: string
+  bpm?: number
+  timeSignature?: [number, number]
+  thumbnailUrl?: string
+}
+
+export interface ProjectRecoverySnapshot {
+  id: string
+  projectId: ProjectId
+  project: Project
+  createdAt: number
+  updatedAt: number
 }
 
 export const DATABASE_NAME = 'waveforge-db'
-export const DATABASE_VERSION = 1
+export const DATABASE_VERSION = 2
 
 export const STORES = {
   PROJECTS: 'projects',
   AUDIO_BUFFERS: 'audioBuffers',
+  RECOVERY_SNAPSHOTS: 'recoverySnapshots',
 } as const
 
 export const createProject = (
@@ -65,16 +88,26 @@ export const createProject = (
   mixerState?: MixerState
 ): Project => {
   const normalizedTimeline = normalizeTimeline(timeline)
+  const now = Date.now()
+  const nowIso = new Date(now).toISOString()
 
   return {
     id,
     name,
-    metadata: createProjectMetadata(),
+    metadata: createProjectMetadata({
+      author: '',
+      notes: '',
+      genre: '',
+      createdDate: nowIso,
+      lastModified: nowIso,
+      bpm: normalizedTimeline.bpm,
+      timeSignature: normalizedTimeline.timeSignature,
+    }),
     timeline: normalizedTimeline,
     mixerState: reconcileMixerStateWithTracks(normalizedTimeline.tracks, mixerState),
     operationLog: createEmptyProjectOperationLog(),
-    createdAt: Date.now(),
-    updatedAt: Date.now(),
+    createdAt: now,
+    updatedAt: now,
   }
 }
 
@@ -187,20 +220,42 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ),
 })
 
+const normalizeProjectMetadata = (
+  metadata: Partial<ProjectMetadata> | undefined,
+  timeline: TimelineState,
+  createdAt: number,
+  updatedAt: number
+): ProjectMetadata =>
+  createProjectMetadata({
+    ...metadata,
+    author: metadata?.author ?? '',
+    notes: metadata?.notes ?? '',
+    genre: metadata?.genre ?? '',
+    createdDate: metadata?.createdDate ?? new Date(createdAt).toISOString(),
+    lastModified: new Date(updatedAt).toISOString(),
+    bpm: timeline.bpm,
+    timeSignature: timeline.timeSignature,
+  })
+
 export const migrateProject = (project: PersistedProject): Project => {
   const sourceVersion = project.metadata?.schemaVersion ?? project.schemaVersion ?? 1
   const timeline = normalizeTimeline(project.timeline)
 
   return {
     ...project,
-    metadata: createProjectMetadata({
-      ...project.metadata,
-      schemaVersion: PROJECT_SCHEMA_VERSION,
-      migratedFromVersion:
-        sourceVersion < PROJECT_SCHEMA_VERSION
-          ? sourceVersion
-          : project.metadata?.migratedFromVersion,
-    }),
+    metadata: normalizeProjectMetadata(
+      {
+        ...project.metadata,
+        schemaVersion: PROJECT_SCHEMA_VERSION,
+        migratedFromVersion:
+          sourceVersion < PROJECT_SCHEMA_VERSION
+            ? sourceVersion
+            : project.metadata?.migratedFromVersion,
+      },
+      timeline,
+      project.createdAt,
+      project.updatedAt
+    ),
     timeline,
     mixerState: reconcileMixerStateWithTracks(timeline.tracks, project.mixerState),
     operationLog: {
@@ -213,12 +268,35 @@ export const migrateProject = (project: PersistedProject): Project => {
 
 export const normalizeProject = (project: PersistedProject): Project => migrateProject(project)
 
+const getProjectDurationSeconds = (timeline: TimelineState): number => {
+  const maxEndBeat = timeline.tracks.reduce((projectEndBeat, track) => {
+    const trackEndBeat = track.clips.reduce((clipEndBeat, clip) => {
+      const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
+      const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
+      return Math.max(clipEndBeat, startBeat + durationBeats)
+    }, 0)
+
+    return Math.max(projectEndBeat, trackEndBeat)
+  }, 0)
+
+  if (!Number.isFinite(maxEndBeat) || maxEndBeat <= 0 || timeline.bpm <= 0) return 0
+  return maxEndBeat / (timeline.bpm / 60)
+}
+
 export const createProjectListItem = (project: Project): ProjectListItem => ({
   id: project.id,
   name: project.name,
   updatedAt: project.updatedAt,
   trackCount: project.timeline.tracks.length,
   clipCount: project.timeline.tracks.reduce((sum, track) => sum + track.clips.length, 0),
+  durationSeconds: getProjectDurationSeconds(project.timeline),
+  author: project.metadata.author,
+  genre: project.metadata.genre,
+  notes: project.metadata.notes,
+  createdDate: project.metadata.createdDate,
+  lastModified: project.metadata.lastModified,
+  bpm: project.metadata.bpm,
+  timeSignature: project.metadata.timeSignature,
 })
 
 export interface ProjectJsonExportMetadata {

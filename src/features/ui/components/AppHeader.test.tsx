@@ -32,6 +32,89 @@ describe('AppHeader', () => {
     expect(screen.getByLabelText('Project name')).toHaveValue('Session One')
   })
 
+  it('renames Open Saved Project to Projects in the File menu', () => {
+    const onOpenSavedProjects = vi.fn()
+    render(<AppHeader projectName="Session One" onOpenSavedProjects={onOpenSavedProjects} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+
+    expect(onOpenSavedProjects).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Open Saved Project' })).not.toBeInTheDocument()
+  })
+
+  it('labels project export formats clearly in the File menu', () => {
+    const onExportProjectFile = vi.fn()
+    const onExportPortableProject = vi.fn()
+    render(
+      <AppHeader
+        projectName="Session One"
+        onExportProjectFile={onExportProjectFile}
+        onExportPortableProject={onExportPortableProject}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    const jsonExport = screen.getByRole('button', { name: 'Export Project JSON' })
+    const portableExport = screen.getByRole('button', {
+      name: 'Export Portable Project Bundle',
+    })
+
+    expect(jsonExport.querySelector('svg')).toBeInTheDocument()
+    expect(portableExport.querySelector('svg')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Export Project File' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Export Portable Project' })).not.toBeInTheDocument()
+
+    fireEvent.click(jsonExport)
+    expect(onExportProjectFile).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project Bundle' }))
+    expect(onExportPortableProject).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens Project Assets from the File menu', () => {
+    const onShowAssetManager = vi.fn()
+    render(<AppHeader projectName="Session One" onShowAssetManager={onShowAssetManager} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Project Assets' }))
+
+    expect(onShowAssetManager).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows Open Recent projects from the File menu', () => {
+    const onOpenRecentProject = vi.fn()
+    const onRefreshRecentProjects = vi.fn()
+    render(
+      <AppHeader
+        projectName="Session One"
+        recentProjects={[
+          { id: 'browser:project-1', name: 'Browser Session', detail: 'Browser project' },
+          { id: 'imported:project-2', name: 'Imported Session', detail: 'Project JSON' },
+        ]}
+        onOpenRecentProject={onOpenRecentProject}
+        onRefreshRecentProjects={onRefreshRecentProjects}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    expect(onRefreshRecentProjects).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Recent' }))
+    expect(onRefreshRecentProjects).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: 'Browser Session Browser project' }))
+
+    expect(onOpenRecentProject).toHaveBeenCalledWith('browser:project-1')
+  })
+
+  it('disables Open Recent when no recent projects exist', () => {
+    render(<AppHeader projectName="Session One" recentProjects={[]} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+
+    expect(screen.getByRole('button', { name: 'Open Recent' })).toBeDisabled()
+  })
+
   it('commits rename on Enter', () => {
     const onProjectNameChange = vi.fn()
     render(<AppHeader projectName="Session One" onProjectNameChange={onProjectNameChange} />)

@@ -1,6 +1,6 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Trash2, X } from 'lucide-react'
+import { FileJson, Package, Trash2, X } from 'lucide-react'
 import type {
   AutomationTarget,
   Clip,
@@ -54,6 +54,7 @@ import { TimelineContainer } from './features/ui/components/TimelineContainer'
 import { ClipInspector } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
 import { ProjectAssetManager } from './features/ui/components/ProjectAssetManager'
+import { RenderManager } from './features/ui/components/RenderManager'
 import { ContextMenu, type ContextMenuItem } from './features/ui/components/ContextMenu'
 import type { PianoRollGhostNote } from './features/ui/components/PianoRoll'
 import { createMixerStateFromTracks } from './features/mixer'
@@ -82,12 +83,16 @@ import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
 import { decodeAudioPreviewData, extractWaveformData } from './features/audio/recording'
 import { useStorage } from './features/ui/hooks/useStorage'
+import type { ProjectRecoveryPrompt } from './features/ui/hooks/useStorage'
 import { useExport } from './features/ui/hooks/useExport'
+import type { RenderProgress } from './features/audio/export/types'
 import { getOfflineRenderTailSeconds } from './features/audio/export/OfflineRenderer'
 import { RenderWorkerClient } from './features/audio/export/RenderWorkerClient'
 import {
   MissingAudioAssetError,
   collectTimelineAudioBlobs as collectAudioBlobsForTimeline,
+  getClipAudioAssetId,
+  getInstrumentSampleAssetId,
 } from './features/audio/export/audioAssetResolver'
 import {
   createCountInSchedule,
@@ -126,12 +131,31 @@ import {
   getMarkerDisplayColor,
   getSongSectionMarkerColor,
 } from './features/timeline/markers'
+import { createProjectMetadata, type ProjectMetadata } from './features/project/state'
 import {
   createProjectAssetManagerItems,
   getTimelineObjectUrls,
   getUnusedProjectAssetIds,
   type ProjectAssetManagerItem,
 } from './features/assets/projectAssets'
+import {
+  cancelRenderQueueJob,
+  completeRenderQueueJob,
+  createRenderQueueJob,
+  failRenderQueueJob,
+  updateRenderQueueJobProgress,
+  type RenderJobKind,
+  type RenderQueueJob,
+} from './features/render/renderQueue'
+import {
+  addBrowserRecentProject,
+  addImportedRecentProject,
+  parseImportedRecentProject,
+  pruneMissingBrowserRecentProjects,
+  readRecentProjects,
+  writeRecentProjects,
+  type RecentProjectEntry,
+} from './features/recent/recentProjects'
 import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
@@ -238,9 +262,9 @@ const initialTimeline: TimelineState = {
   loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
 }
 
-const EMPTY_PROJECT_SAVE_MESSAGE = 'Nothing to save. Add clips or recordings to the project first.'
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
+const RECOVERY_SNAPSHOT_INTERVAL_MS = 30_000
 const STARTUP_PROJECT_MODAL_SESSION_KEY = 'waveforge-startup-project-modal-complete'
 const DEFAULT_RECORDING_COUNTDOWN_SECONDS = 3
 const MIN_PROJECT_BPM = 20
@@ -260,10 +284,85 @@ const AUDIO_IMPORT_ACCEPT = [
 const AUDIO_IMPORT_ERROR_MESSAGE =
   'Could not import audio file. Choose a browser-supported WAV, MP3, M4A, or OGG file.'
 
+const isSupportedAudioImportFile = (file: File): boolean => {
+  if (file.type.startsWith('audio/')) return true
+
+  const filename = file.name.toLowerCase()
+  return ['.wav', '.mp3', '.m4a', '.ogg', '.flac', '.aac'].some((extension) =>
+    filename.endsWith(extension)
+  )
+}
+
 const timelineHasRecordedAudioAssets = (timeline: TimelineState): boolean =>
   timeline.tracks.some((track) =>
     track.clips.some((clip) => clip.audioAssetId || clip.audioBufferId?.startsWith('blob:'))
   )
+
+const relinkProjectAudioAsset = ({
+  timeline,
+  assetId,
+  fileName,
+  runtimeUrl,
+  duration,
+  waveformData,
+}: {
+  timeline: TimelineState
+  assetId: string
+  fileName: string
+  runtimeUrl: string
+  duration: number
+  waveformData: number[]
+}): TimelineState => {
+  let didRelink = false
+
+  const tracks = timeline.tracks.map((track) => {
+    const instrument =
+      track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument) === assetId
+        ? {
+            ...track.instrument,
+            sampleAssetId: assetId,
+            sampleBufferId: runtimeUrl,
+            sampleName: fileName.trim() || track.instrument.sampleName || 'Relinked sample',
+            sampleMissing: false,
+            sampleWaveformData: waveformData,
+            sampleDuration: duration,
+            trimStartSeconds: Math.min(track.instrument.trimStartSeconds ?? 0, duration),
+            trimEndSeconds: Math.min(track.instrument.trimEndSeconds ?? duration, duration),
+          }
+        : track.instrument
+
+    if (instrument !== track.instrument) {
+      didRelink = true
+    }
+
+    let didRelinkTrackClip = false
+    const clips = track.clips.map((clip) => {
+      if ((clip.type ?? 'audio') !== 'audio' || getClipAudioAssetId(clip) !== assetId) {
+        return clip
+      }
+
+      didRelink = true
+      didRelinkTrackClip = true
+      return {
+        ...clip,
+        audioAssetId: assetId,
+        audioBufferId: runtimeUrl,
+        audioMissing: false,
+        waveformData,
+      }
+    })
+
+    return instrument !== track.instrument || didRelinkTrackClip
+      ? {
+          ...track,
+          instrument,
+          clips,
+        }
+      : track
+  })
+
+  return didRelink ? { ...timeline, tracks } : timeline
+}
 
 const linearGainToDb = (gain: number): number => {
   if (gain <= 0) {
@@ -300,6 +399,27 @@ const formatProjectModifiedDate = (timestamp: number): string =>
     dateStyle: 'medium',
     timeStyle: 'short',
   })
+
+const formatProjectMetadataDate = (value: string | undefined): string => {
+  if (!value) return '-'
+  const timestamp = new Date(value).getTime()
+  return Number.isNaN(timestamp) ? '-' : formatProjectModifiedDate(timestamp)
+}
+
+const formatProjectDuration = (seconds: number): string => {
+  if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
+
+  const totalSeconds = Math.round(seconds)
+  const hours = Math.floor(totalSeconds / 3600)
+  const minutes = Math.floor((totalSeconds % 3600) / 60)
+  const remainingSeconds = totalSeconds % 60
+
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, '0')}:${String(remainingSeconds).padStart(2, '0')}`
+  }
+
+  return `${minutes}:${String(remainingSeconds).padStart(2, '0')}`
+}
 
 const getProjectWavFilename = (name: string): string => {
   const safeName =
@@ -346,12 +466,77 @@ interface UndoableProjectSnapshot {
 
 interface ProjectSettingsDraft {
   projectName: string
+  author: string
+  notes: string
+  genre: string
+  createdDate: string
+  lastModified: string
   bpm: string
   numerator: string
   denominator: string
   countInMode: CountInMode
   metronomeEnabled: boolean
+  autoSaveIntervalSeconds: AutoSaveIntervalSeconds
 }
+
+type ProjectBrowserSort = 'date-desc' | 'date-asc' | 'name-asc' | 'name-desc'
+
+type ProjectExportPreviewKind = 'json' | 'portable'
+
+type AutoSaveIntervalSeconds = 0 | 30 | 60 | 300
+
+type LastSaveSource = 'manual' | 'auto' | null
+
+interface AudioImportPreviewItem {
+  id: string
+  file: File
+  filename: string
+  duration: number
+  waveformData: number[]
+}
+
+interface PendingAudioImport {
+  items: AudioImportPreviewItem[]
+  targetTrackId: string | null
+  startBeat: number
+}
+
+const AUTO_SAVE_INTERVAL_OPTIONS: Array<{
+  label: string
+  value: AutoSaveIntervalSeconds
+}> = [
+  { label: 'Off', value: 0 },
+  { label: '30 sec', value: 30 },
+  { label: '1 min', value: 60 },
+  { label: '5 min', value: 300 },
+]
+
+export const canAutoSaveProject = ({
+  isDirty,
+  isExporting,
+  isRecording,
+  intervalSeconds,
+}: {
+  isDirty: boolean
+  isExporting: boolean
+  isRecording: boolean
+  intervalSeconds: AutoSaveIntervalSeconds
+}): boolean => intervalSeconds > 0 && isDirty && !isExporting && !isRecording
+
+const createProjectMetadataPatch = (
+  metadata: Partial<ProjectMetadata>,
+  timeline: TimelineState,
+  createdAt: number,
+  updatedAt: number
+): Partial<ProjectMetadata> => ({
+  ...metadata,
+  createdDate: metadata.createdDate ?? new Date(createdAt).toISOString(),
+  lastModified: new Date(updatedAt).toISOString(),
+  bpm: timeline.bpm,
+  timeSignature: timeline.timeSignature,
+})
+
+const getProjectMetadataDraftValue = (value: string | undefined): string => value ?? ''
 
 interface ClipboardClipEntry {
   clip: Clip
@@ -558,21 +743,31 @@ function formatMarkerManagerTime(
 
 const createProjectSettingsDraft = ({
   projectName,
+  metadata,
   timeline,
   countInMode,
   metronomeEnabled,
+  autoSaveIntervalSeconds,
 }: {
   projectName: string
+  metadata: Partial<ProjectMetadata>
   timeline: TimelineState
   countInMode: CountInMode
   metronomeEnabled: boolean
+  autoSaveIntervalSeconds: AutoSaveIntervalSeconds
 }): ProjectSettingsDraft => ({
   projectName,
+  author: getProjectMetadataDraftValue(metadata.author),
+  notes: getProjectMetadataDraftValue(metadata.notes),
+  genre: getProjectMetadataDraftValue(metadata.genre),
+  createdDate: metadata.createdDate ?? '',
+  lastModified: metadata.lastModified ?? '',
   bpm: String(timeline.bpm),
   numerator: String(timeline.timeSignature[0]),
   denominator: String(timeline.timeSignature[1]),
   countInMode,
   metronomeEnabled,
+  autoSaveIntervalSeconds,
 })
 
 function App() {
@@ -582,9 +777,25 @@ function App() {
   )
   const [projectId, setProjectId] = useState<string | null>(null)
   const [projectName, setProjectName] = useState('Untitled Project')
+  const [projectMetadata, setProjectMetadata] = useState<ProjectMetadata>(() => {
+    const now = new Date().toISOString()
+    return createProjectMetadata({
+      author: '',
+      notes: '',
+      genre: '',
+      createdDate: now,
+      lastModified: now,
+      bpm: initialTimeline.bpm,
+      timeSignature: initialTimeline.timeSignature,
+    })
+  })
   const [hasActiveProject, setHasActiveProject] = useState(false)
   const [isStartupProjectModalComplete, setIsStartupProjectModalComplete] = useState(
     getHasCompletedStartupProjectModal
+  )
+  const [isRecoveryCheckComplete, setIsRecoveryCheckComplete] = useState(false)
+  const [pendingRecoveryPrompt, setPendingRecoveryPrompt] = useState<ProjectRecoveryPrompt | null>(
+    null
   )
   const [lastSavedAt, setLastSavedAt] = useState<number | null>(null)
   const [isDirty, setIsDirty] = useState(false)
@@ -605,17 +816,31 @@ function App() {
   const [isSavedProjectPickerOpen, setIsSavedProjectPickerOpen] = useState(false)
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
   const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
+  const [projectBrowserSearch, setProjectBrowserSearch] = useState('')
+  const [projectBrowserSort, setProjectBrowserSort] = useState<ProjectBrowserSort>('date-desc')
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
+  const [pendingRecentProjectId, setPendingRecentProjectId] = useState<string | null>(null)
+  const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(readRecentProjects)
   const [isPortableProjectImportPending, setIsPortableProjectImportPending] = useState(false)
   const [pendingDeleteSavedProjectId, setPendingDeleteSavedProjectId] = useState<string | null>(
     null
   )
+  const [renamingSavedProjectId, setRenamingSavedProjectId] = useState<string | null>(null)
+  const [renamingSavedProjectName, setRenamingSavedProjectName] = useState('')
+  const [renamingSavedProjectError, setRenamingSavedProjectError] = useState<string | null>(null)
   const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
   const [saveAsName, setSaveAsName] = useState('Untitled Project')
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
   const [shouldDownloadSaveAsJson, setShouldDownloadSaveAsJson] = useState(false)
+  const [pendingProjectExport, setPendingProjectExport] = useState<ProjectExportPreviewKind | null>(
+    null
+  )
+  const [pendingAudioImport, setPendingAudioImport] = useState<PendingAudioImport | null>(null)
+  const [audioImportProgress, setAudioImportProgress] = useState<string | null>(null)
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
   const [trackRenderMessage, setTrackRenderMessage] = useState<string | null>(null)
+  const [renderJobs, setRenderJobs] = useState<RenderQueueJob[]>([])
+  const [lastSaveSource, setLastSaveSource] = useState<LastSaveSource>(null)
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
@@ -626,13 +851,17 @@ function App() {
   const [clipboardClips, setClipboardClips] = useState<ClipboardClipEntry[]>([])
   const [isMetronomeEnabled, setIsMetronomeEnabled] = useState(false)
   const [countInMode, setCountInMode] = useState<CountInMode>('off')
+  const [autoSaveIntervalSeconds, setAutoSaveIntervalSeconds] =
+    useState<AutoSaveIntervalSeconds>(60)
   const [isProjectSettingsOpen, setIsProjectSettingsOpen] = useState(false)
   const [projectSettingsDraft, setProjectSettingsDraft] = useState<ProjectSettingsDraft>(() =>
     createProjectSettingsDraft({
       projectName: 'Untitled Project',
+      metadata: projectMetadata,
       timeline: initialTimeline,
       countInMode: 'off',
       metronomeEnabled: false,
+      autoSaveIntervalSeconds: 60,
     })
   )
   const [projectSettingsError, setProjectSettingsError] = useState<string | null>(null)
@@ -762,14 +991,23 @@ function App() {
     setProjectSettingsDraft(
       createProjectSettingsDraft({
         projectName,
+        metadata: projectMetadata,
         timeline,
         countInMode,
         metronomeEnabled: isMetronomeEnabled,
+        autoSaveIntervalSeconds,
       })
     )
     setProjectSettingsError(null)
     setIsProjectSettingsOpen(true)
-  }, [countInMode, isMetronomeEnabled, projectName, timeline])
+  }, [
+    autoSaveIntervalSeconds,
+    countInMode,
+    isMetronomeEnabled,
+    projectMetadata,
+    projectName,
+    timeline,
+  ])
   const handleProjectSettingsDraftChange = useCallback(
     <Key extends keyof ProjectSettingsDraft>(key: Key, value: ProjectSettingsDraft[Key]) => {
       setProjectSettingsDraft((current) => ({
@@ -788,6 +1026,8 @@ function App() {
   const handleCloseMarkerManager = useCallback(() => setIsMarkerManagerOpen(false), [])
   const handleCloseAssetManager = useCallback(() => setIsAssetManagerOpen(false), [])
   const objectUrlRegistryRef = useRef<Set<string>>(new Set())
+  const renderCancelersRef = useRef<Map<string, () => void>>(new Map())
+  const cancelledRenderJobIdsRef = useRef<Set<string>>(new Set())
   const registerTimelineObjectUrls = useCallback((sourceTimeline: TimelineState) => {
     for (const url of getTimelineObjectUrls(sourceTimeline)) {
       objectUrlRegistryRef.current.add(url)
@@ -812,6 +1052,62 @@ function App() {
       URL.revokeObjectURL(url)
     }
     objectUrlRegistryRef.current.clear()
+  }, [])
+  const createRenderJob = useCallback(
+    (kind: RenderJobKind, label: string, cancel?: () => void, cancellable = true): string => {
+      const id = `render-${Date.now()}-${Math.random().toString(16).slice(2)}`
+      setRenderJobs((current) => [
+        createRenderQueueJob({
+          id,
+          kind,
+          label,
+          cancellable,
+        }),
+        ...current,
+      ])
+
+      if (cancel) {
+        renderCancelersRef.current.set(id, cancel)
+      }
+      cancelledRenderJobIdsRef.current.delete(id)
+
+      return id
+    },
+    []
+  )
+  const updateRenderJobProgress = useCallback((jobId: string, progress: RenderProgress) => {
+    setRenderJobs((current) =>
+      current.map((job) =>
+        job.id === jobId ? updateRenderQueueJobProgress(job, progress) : job
+      )
+    )
+  }, [])
+  const completeRenderJob = useCallback((jobId: string) => {
+    renderCancelersRef.current.delete(jobId)
+    cancelledRenderJobIdsRef.current.delete(jobId)
+    setRenderJobs((current) =>
+      current.map((job) => (job.id === jobId ? completeRenderQueueJob(job) : job))
+    )
+  }, [])
+  const cancelRenderJob = useCallback((jobId: string) => {
+    cancelledRenderJobIdsRef.current.add(jobId)
+    renderCancelersRef.current.get(jobId)?.()
+    renderCancelersRef.current.delete(jobId)
+    setRenderJobs((current) =>
+      current.map((job) => (job.id === jobId ? cancelRenderQueueJob(job) : job))
+    )
+  }, [])
+  const failRenderJob = useCallback((jobId: string, message: string) => {
+    renderCancelersRef.current.delete(jobId)
+    cancelledRenderJobIdsRef.current.delete(jobId)
+    setRenderJobs((current) =>
+      current.map((job) => (job.id === jobId ? failRenderQueueJob(job, message) : job))
+    )
+  }, [])
+  const clearCompletedRenderJobs = useCallback(() => {
+    setRenderJobs((current) =>
+      current.filter((job) => job.status !== 'complete' && job.status !== 'cancelled')
+    )
   }, [])
   const handleTimelineSnapToggle = useCallback(() => {
     setActiveTab('arrangement')
@@ -1018,12 +1314,15 @@ function App() {
   const midiRecordStartTimestampRef = useRef(0)
   const midiRecordingSessionRef = useRef<MidiRecordingSession | null>(null)
   const midiCountdownIntervalRef = useRef<number | null>(null)
+  const recoveryProjectIdRef = useRef<string>(crypto.randomUUID())
   const recordingPreviewClipIdsRef = useRef<string[]>([])
   const countInMetronomeRef = useRef<LightweightMetronome | null>(null)
   const currentTimeRef = useRef(currentTime)
   const bpmRef = useRef(bpm)
   const recordingDurationRef = useRef(recordingDuration)
   const previousRecordingStateRef = useRef(recordingState)
+  const isAutoSaveInProgressRef = useRef(false)
+  const isRecoverySnapshotInProgressRef = useRef(false)
 
   const resolveRecordingTargetTrackIds = useCallback((): string[] => {
     const armedAudioTrackIds = timeline.tracks
@@ -1121,6 +1420,39 @@ function App() {
 
     return selectedIds.filter((clipId) => timelineClipIds.has(clipId))
   }, [selectedClipId, selectedClipIds, timeline.tracks])
+  const recentProjectItems = useMemo(
+    () => [...savedProjectItems].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3),
+    [savedProjectItems]
+  )
+  const fileMenuRecentProjects = useMemo(
+    () =>
+      recentProjects.map((project) => ({
+        id: project.id,
+        name: project.name,
+        detail: project.kind === 'browser' ? 'Browser project' : project.source,
+      })),
+    [recentProjects]
+  )
+  const visibleProjectItems = useMemo(() => {
+    const query = projectBrowserSearch.trim().toLowerCase()
+    const filtered = query
+      ? savedProjectItems.filter((item) => item.name.toLowerCase().includes(query))
+      : savedProjectItems
+
+    return [...filtered].sort((a, b) => {
+      switch (projectBrowserSort) {
+        case 'date-asc':
+          return a.updatedAt - b.updatedAt
+        case 'name-asc':
+          return a.name.localeCompare(b.name)
+        case 'name-desc':
+          return b.name.localeCompare(a.name)
+        case 'date-desc':
+        default:
+          return b.updatedAt - a.updatedAt
+      }
+    })
+  }, [projectBrowserSearch, projectBrowserSort, savedProjectItems])
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
@@ -1560,7 +1892,54 @@ function App() {
     loadAudioAssetBlob,
     listProjectAudioAssets,
     deleteAudioAssets,
+    saveRecoverySnapshot,
+    getRecoverableSnapshot,
+    deleteRecoverySnapshot,
+    cleanupRecoverySnapshots,
   } = useStorage()
+
+  const persistRecentProjects = useCallback((nextProjects: RecentProjectEntry[]) => {
+    const persisted = writeRecentProjects(nextProjects)
+    setRecentProjects(persisted)
+    return persisted
+  }, [])
+
+  const addBrowserProjectToRecent = useCallback(
+    (project: Pick<Project | ProjectListItem, 'id' | 'name' | 'updatedAt'>) => {
+      setRecentProjects((current) => {
+        const nextProjects = addBrowserRecentProject(current, project)
+        writeRecentProjects(nextProjects)
+        return nextProjects
+      })
+    },
+    []
+  )
+
+  const addImportedProjectToRecent = useCallback(
+    (
+      project: Project,
+      source: Parameters<typeof addImportedRecentProject>[2],
+      openProjectId: string | null
+    ) => {
+      setRecentProjects((current) => {
+        const nextProjects = addImportedRecentProject(current, project, source, openProjectId)
+        writeRecentProjects(nextProjects)
+        return nextProjects
+      })
+    },
+    []
+  )
+
+  const refreshRecentProjects = useCallback(async () => {
+    const projects = await listProjects()
+    if (!projects) return
+
+    setRecentProjects((current) => {
+      const nextProjects = pruneMissingBrowserRecentProjects(current, projects)
+      writeRecentProjects(nextProjects)
+      return nextProjects
+    })
+  }, [listProjects])
 
   const applyLoadedProject = useCallback(
     (loaded: Project, nextProjectId: string | null) => {
@@ -1574,10 +1953,13 @@ function App() {
       registerTimelineObjectUrls(loaded.timeline)
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
+      recoveryProjectIdRef.current = nextProjectId ?? loaded.id
       setProjectId(nextProjectId)
       setHasActiveProject(true)
       setProjectName(loaded.name?.trim() || 'Untitled Project')
+      setProjectMetadata(loaded.metadata)
       setLastSavedAt(loaded.updatedAt ?? null)
+      setLastSaveSource(loaded.updatedAt ? 'manual' : null)
       setIsDirty(false)
       setPlaybackMessage(
         missingAudioCount > 0
@@ -1593,37 +1975,46 @@ function App() {
   )
 
   const handleSave = useCallback(async () => {
-    if (!timelineHasPlayableContent(timeline)) {
-      setPlaybackMessage(EMPTY_PROJECT_SAVE_MESSAGE)
-      return
-    }
-
     setPlaybackMessage(null)
-    const nextProjectId = projectId ?? crypto.randomUUID()
+    const nextProjectId = projectId ?? recoveryProjectIdRef.current
     const nextProjectName = projectName.trim() || 'Untitled Project'
-    const saved = await saveProject(nextProjectId, nextProjectName, timeline, mixerState)
+    const saved = await saveProject(
+      nextProjectId,
+      nextProjectName,
+      timeline,
+      mixerState,
+      projectMetadata
+    )
 
     if (!saved) return
 
+    void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
     setProjectId(nextProjectId)
     setHasActiveProject(true)
     setProjectName(nextProjectName)
+    setProjectMetadata(saved.metadata)
     setLastSavedAt(saved.updatedAt)
+    setLastSaveSource('manual')
     setIsDirty(false)
-  }, [mixerState, projectId, projectName, saveProject, timeline])
+    addBrowserProjectToRecent(saved)
+  }, [
+    addBrowserProjectToRecent,
+    deleteRecoverySnapshot,
+    mixerState,
+    projectId,
+    projectMetadata,
+    projectName,
+    saveProject,
+    timeline,
+  ])
 
   const handleSaveAs = useCallback(() => {
-    if (!timelineHasPlayableContent(timeline)) {
-      setPlaybackMessage(EMPTY_PROJECT_SAVE_MESSAGE)
-      return
-    }
-
     setPlaybackMessage(null)
     setSaveAsName(projectName.trim() || 'Untitled Project')
     setSaveAsError(null)
     setShouldDownloadSaveAsJson(false)
     setIsSaveAsOpen(true)
-  }, [projectName, timeline])
+  }, [projectName])
 
   const cancelSaveAs = useCallback(() => {
     setIsSaveAsOpen(false)
@@ -1639,7 +2030,13 @@ function App() {
     }
 
     const nextProjectId = crypto.randomUUID()
-    const saved = await saveProject(nextProjectId, nextProjectName, timeline, mixerState)
+    const saved = await saveProject(
+      nextProjectId,
+      nextProjectName,
+      timeline,
+      mixerState,
+      projectMetadata
+    )
 
     if (!saved) return
 
@@ -1656,33 +2053,29 @@ function App() {
     setProjectId(nextProjectId)
     setHasActiveProject(true)
     setProjectName(nextProjectName)
+    setProjectMetadata(saved.metadata)
     setLastSavedAt(saved.updatedAt)
+    setLastSaveSource('manual')
     setIsDirty(false)
+    addBrowserProjectToRecent(saved)
+    void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
+    void deleteRecoverySnapshot(`recovery:${projectId ?? recoveryProjectIdRef.current}`)
     setIsSaveAsOpen(false)
     setSaveAsError(null)
     if (!shouldShowJsonAudioWarning) {
       setPlaybackMessage(null)
     }
-  }, [downloadProjectJson, mixerState, saveAsName, saveProject, shouldDownloadSaveAsJson, timeline])
-
-  const handleExportProjectFile = useCallback(() => {
-    if (timelineHasRecordedAudioAssets(timeline)) {
-      setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
-    }
-
-    const now = Date.now()
-    const timestamp = lastSavedAt ?? now
-    const exportProject = normalizeProject({
-      id: projectId ?? crypto.randomUUID(),
-      name: projectName.trim() || 'Untitled Project',
-      timeline,
-      mixerState,
-      createdAt: timestamp,
-      updatedAt: timestamp,
-    })
-
-    downloadProjectJson(exportProject)
-  }, [downloadProjectJson, lastSavedAt, mixerState, projectId, projectName, timeline])
+  }, [
+    deleteRecoverySnapshot,
+    downloadProjectJson,
+    addBrowserProjectToRecent,
+    mixerState,
+    projectMetadata,
+    saveAsName,
+    saveProject,
+    shouldDownloadSaveAsJson,
+    timeline,
+  ])
 
   const createProjectForExport = useCallback((): Project => {
     const now = Date.now()
@@ -1693,29 +2086,66 @@ function App() {
       name: projectName.trim() || 'Untitled Project',
       timeline,
       mixerState,
+      metadata: createProjectMetadataPatch(projectMetadata, timeline, timestamp, now),
       createdAt: timestamp,
-      updatedAt: timestamp,
+      updatedAt: now,
     })
-  }, [lastSavedAt, mixerState, projectId, projectName, timeline])
+  }, [lastSavedAt, mixerState, projectId, projectMetadata, projectName, timeline])
+
+  const handleExportProjectFile = useCallback(() => {
+    setPendingProjectExport('json')
+  }, [])
 
   const handleExportPortableProject = useCallback(() => {
-    setPlaybackMessage(null)
-    void downloadPortableProject(createProjectForExport())
-  }, [createProjectForExport, downloadPortableProject])
+    setPendingProjectExport('portable')
+  }, [])
+
+  const cancelProjectExportPreview = useCallback(() => {
+    setPendingProjectExport(null)
+  }, [])
+
+  const confirmProjectExportPreview = useCallback(() => {
+    if (!pendingProjectExport) return
+
+    const exportProject = createProjectForExport()
+
+    if (pendingProjectExport === 'json') {
+      if (timelineHasRecordedAudioAssets(timeline)) {
+        setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
+      } else {
+        setPlaybackMessage(null)
+      }
+
+      downloadProjectJson(exportProject)
+    } else {
+      setPlaybackMessage(null)
+      void downloadPortableProject(exportProject)
+    }
+
+    setPendingProjectExport(null)
+  }, [
+    createProjectForExport,
+    downloadPortableProject,
+    downloadProjectJson,
+    pendingProjectExport,
+    timeline,
+  ])
 
   const openProjectFromFile = useCallback(async () => {
     const loaded = await loadProjectFromFile()
     if (!loaded) return
 
     applyLoadedProject(loaded, null)
-  }, [applyLoadedProject, loadProjectFromFile])
+    addImportedProjectToRecent(loaded, 'Project JSON', null)
+  }, [addImportedProjectToRecent, applyLoadedProject, loadProjectFromFile])
 
   const openPortableProjectFromFile = useCallback(async () => {
     const loaded = await loadPortableProjectFromFile()
     if (!loaded) return
 
     applyLoadedProject(loaded, loaded.id)
-  }, [applyLoadedProject, loadPortableProjectFromFile])
+    addImportedProjectToRecent(loaded, 'Portable Bundle', loaded.id)
+  }, [addImportedProjectToRecent, applyLoadedProject, loadPortableProjectFromFile])
 
   const handleLoad = useCallback(() => {
     if (isDirty) {
@@ -1736,9 +2166,59 @@ function App() {
     void openPortableProjectFromFile()
   }, [isDirty, openPortableProjectFromFile])
 
+  const loadRecentProjectById = useCallback(
+    async (recentProjectId: string) => {
+      const entry = recentProjects.find((project) => project.id === recentProjectId)
+      if (!entry) return
+
+      if (entry.kind === 'browser') {
+        const loaded = await loadSavedProject(entry.projectId)
+        if (!loaded) {
+          persistRecentProjects(recentProjects.filter((project) => project.id !== entry.id))
+          return
+        }
+
+        applyLoadedProject(loaded, entry.projectId)
+        addBrowserProjectToRecent(loaded)
+        return
+      }
+
+      const loaded = parseImportedRecentProject(entry)
+      if (!loaded) {
+        persistRecentProjects(recentProjects.filter((project) => project.id !== entry.id))
+        return
+      }
+
+      applyLoadedProject(loaded, entry.openProjectId)
+      addImportedProjectToRecent(loaded, entry.source, entry.openProjectId)
+    },
+    [
+      addBrowserProjectToRecent,
+      addImportedProjectToRecent,
+      applyLoadedProject,
+      loadSavedProject,
+      persistRecentProjects,
+      recentProjects,
+    ]
+  )
+
+  const handleOpenRecentProject = useCallback(
+    (recentProjectId: string) => {
+      if (isDirty) {
+        setPendingRecentProjectId(recentProjectId)
+        setIsOpenProjectConfirmOpen(true)
+        return
+      }
+
+      void loadRecentProjectById(recentProjectId)
+    },
+    [isDirty, loadRecentProjectById]
+  )
+
   const cancelOpenProject = useCallback(() => {
     setIsOpenProjectConfirmOpen(false)
     setPendingSavedProjectId(null)
+    setPendingRecentProjectId(null)
     setIsPortableProjectImportPending(false)
   }, [])
 
@@ -1752,7 +2232,15 @@ function App() {
         if (!loaded) return
         setIsSavedProjectPickerOpen(false)
         applyLoadedProject(loaded, projectIdToLoad)
+        addBrowserProjectToRecent(loaded)
       })()
+      return
+    }
+
+    if (pendingRecentProjectId) {
+      const recentProjectId = pendingRecentProjectId
+      setPendingRecentProjectId(null)
+      void loadRecentProjectById(recentProjectId)
       return
     }
 
@@ -1765,11 +2253,14 @@ function App() {
     void openProjectFromFile()
   }, [
     applyLoadedProject,
+    addBrowserProjectToRecent,
     isPortableProjectImportPending,
     loadSavedProject,
+    loadRecentProjectById,
     openPortableProjectFromFile,
     openProjectFromFile,
     pendingSavedProjectId,
+    pendingRecentProjectId,
   ])
 
   const handleOpenSavedProjects = useCallback(async () => {
@@ -1778,6 +2269,13 @@ function App() {
     setIsSavedProjectListLoading(true)
     const projects = await listProjects()
     setSavedProjectItems(projects ?? [])
+    if (projects) {
+      setRecentProjects((current) => {
+        const nextProjects = pruneMissingBrowserRecentProjects(current, projects)
+        writeRecentProjects(nextProjects)
+        return nextProjects
+      })
+    }
     setIsSavedProjectListLoading(false)
   }, [listProjects])
 
@@ -1785,6 +2283,13 @@ function App() {
     setIsSavedProjectListLoading(true)
     const projects = await listProjects()
     setSavedProjectItems(projects ?? [])
+    if (projects) {
+      setRecentProjects((current) => {
+        const nextProjects = pruneMissingBrowserRecentProjects(current, projects)
+        writeRecentProjects(nextProjects)
+        return nextProjects
+      })
+    }
     setIsSavedProjectListLoading(false)
   }, [listProjects])
 
@@ -1792,6 +2297,9 @@ function App() {
     setIsSavedProjectPickerOpen(false)
     setPendingSavedProjectId(null)
     setPendingDeleteSavedProjectId(null)
+    setRenamingSavedProjectId(null)
+    setRenamingSavedProjectName('')
+    setRenamingSavedProjectError(null)
   }, [])
 
   const loadSavedProjectById = useCallback(
@@ -1801,8 +2309,9 @@ function App() {
 
       setIsSavedProjectPickerOpen(false)
       applyLoadedProject(loaded, savedProjectId)
+      addBrowserProjectToRecent(loaded)
     },
-    [applyLoadedProject, loadSavedProject]
+    [addBrowserProjectToRecent, applyLoadedProject, loadSavedProject]
   )
 
   const handleSavedProjectSelect = useCallback(
@@ -1823,6 +2332,82 @@ function App() {
     setPendingDeleteSavedProjectId(savedProjectId)
   }, [])
 
+  const handleSavedProjectRenameRequest = useCallback((item: ProjectListItem) => {
+    setRenamingSavedProjectId(item.id)
+    setRenamingSavedProjectName(item.name)
+    setRenamingSavedProjectError(null)
+  }, [])
+
+  const cancelRenameSavedProject = useCallback(() => {
+    setRenamingSavedProjectId(null)
+    setRenamingSavedProjectName('')
+    setRenamingSavedProjectError(null)
+  }, [])
+
+  const confirmRenameSavedProject = useCallback(async () => {
+    if (!renamingSavedProjectId) return
+
+    const nextName = renamingSavedProjectName.trim()
+    if (!nextName) {
+      setRenamingSavedProjectError('Enter a project name.')
+      return
+    }
+
+    const loaded = await loadSavedProject(renamingSavedProjectId)
+    if (!loaded) return
+
+    const saved = await saveProject(
+      renamingSavedProjectId,
+      nextName,
+      loaded.timeline,
+      loaded.mixerState,
+      loaded.metadata
+    )
+    if (!saved) return
+
+    if (projectId === renamingSavedProjectId) {
+      setProjectName(nextName)
+      setProjectMetadata(saved.metadata)
+      setLastSavedAt(saved.updatedAt)
+      setLastSaveSource('manual')
+      setIsDirty(false)
+    }
+
+    cancelRenameSavedProject()
+    addBrowserProjectToRecent(saved)
+    await refreshSavedProjectItems()
+  }, [
+    addBrowserProjectToRecent,
+    cancelRenameSavedProject,
+    loadSavedProject,
+    projectId,
+    refreshSavedProjectItems,
+    renamingSavedProjectId,
+    renamingSavedProjectName,
+    saveProject,
+  ])
+
+  const handleSavedProjectDuplicate = useCallback(
+    async (savedProjectId: string) => {
+      const loaded = await loadSavedProject(savedProjectId)
+      if (!loaded) return
+
+      const duplicateName = `${loaded.name.trim() || 'Untitled Project'} Copy`
+      const saved = await saveProject(
+        crypto.randomUUID(),
+        duplicateName,
+        loaded.timeline,
+        loaded.mixerState,
+        loaded.metadata
+      )
+      if (!saved) return
+
+      await refreshSavedProjectItems()
+      setPlaybackMessage(`Duplicated ${duplicateName}.`)
+    },
+    [loadSavedProject, refreshSavedProjectItems, saveProject]
+  )
+
   const cancelDeleteSavedProject = useCallback(() => {
     setPendingDeleteSavedProjectId(null)
   }, [])
@@ -1836,11 +2421,20 @@ function App() {
 
     if (projectId === deletedProjectId) {
       setProjectId(null)
+      recoveryProjectIdRef.current = crypto.randomUUID()
       setLastSavedAt(null)
+      setLastSaveSource(null)
       setIsDirty(true)
     }
 
     setPendingDeleteSavedProjectId(null)
+    setRecentProjects((current) => {
+      const nextProjects = current.filter(
+        (item) => !(item.kind === 'browser' && item.projectId === deletedProjectId)
+      )
+      writeRecentProjects(nextProjects)
+      return nextProjects
+    })
     await refreshSavedProjectItems()
   }, [deleteSavedProject, pendingDeleteSavedProjectId, projectId, refreshSavedProjectItems])
 
@@ -1855,6 +2449,116 @@ function App() {
     exportWAV,
     exportStems,
   } = useExport()
+
+  const runAutoSave = useCallback(async () => {
+    if (
+      !canAutoSaveProject({
+        isDirty,
+        isExporting: exportStatus === 'exporting',
+        isRecording: effectiveIsRecording,
+        intervalSeconds: autoSaveIntervalSeconds,
+      }) ||
+      storageStatus === 'saving' ||
+      isAutoSaveInProgressRef.current
+    ) {
+      return
+    }
+
+    isAutoSaveInProgressRef.current = true
+
+    try {
+      const nextProjectId = projectId ?? recoveryProjectIdRef.current
+      const nextProjectName = projectName.trim() || 'Untitled Project'
+      const saved = await saveProject(
+        nextProjectId,
+        nextProjectName,
+        timeline,
+        mixerState,
+        projectMetadata
+      )
+
+      if (!saved) return
+
+      setProjectId(nextProjectId)
+      setHasActiveProject(true)
+      setProjectName(nextProjectName)
+      setProjectMetadata(saved.metadata)
+      setLastSavedAt(saved.updatedAt)
+      setLastSaveSource('auto')
+      setIsDirty(false)
+      void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
+    } finally {
+      isAutoSaveInProgressRef.current = false
+    }
+  }, [
+    autoSaveIntervalSeconds,
+    effectiveIsRecording,
+    exportStatus,
+    isDirty,
+    mixerState,
+    projectId,
+    projectMetadata,
+    projectName,
+    deleteRecoverySnapshot,
+    saveProject,
+    storageStatus,
+    timeline,
+  ])
+
+  useEffect(() => {
+    if (autoSaveIntervalSeconds === 0) return undefined
+
+    const intervalId = window.setInterval(() => {
+      void runAutoSave()
+    }, autoSaveIntervalSeconds * 1000)
+
+    return () => window.clearInterval(intervalId)
+  }, [autoSaveIntervalSeconds, runAutoSave])
+
+  const runRecoverySnapshotSave = useCallback(async () => {
+    if (
+      !isDirty ||
+      exportStatus === 'exporting' ||
+      effectiveIsRecording ||
+      storageStatus === 'saving' ||
+      isRecoverySnapshotInProgressRef.current
+    ) {
+      return
+    }
+
+    isRecoverySnapshotInProgressRef.current = true
+
+    try {
+      await saveRecoverySnapshot(
+        projectId ?? recoveryProjectIdRef.current,
+        projectName.trim() || 'Untitled Project',
+        timeline,
+        mixerState,
+        projectMetadata
+      )
+    } finally {
+      isRecoverySnapshotInProgressRef.current = false
+    }
+  }, [
+    effectiveIsRecording,
+    exportStatus,
+    isDirty,
+    mixerState,
+    projectId,
+    projectMetadata,
+    projectName,
+    saveRecoverySnapshot,
+    storageStatus,
+    timeline,
+  ])
+
+  useEffect(() => {
+    const intervalId = window.setInterval(() => {
+      void runRecoverySnapshotSave()
+    }, RECOVERY_SNAPSHOT_INTERVAL_MS)
+
+    return () => window.clearInterval(intervalId)
+  }, [runRecoverySnapshotSave])
 
   const resetProjectState = useCallback(
     (nextProjectName = 'Untitled Project') => {
@@ -1880,10 +2584,24 @@ function App() {
       setSaveAsName('Untitled Project')
       setSaveAsError(null)
       setShouldDownloadSaveAsJson(false)
+      recoveryProjectIdRef.current = crypto.randomUUID()
       setProjectId(null)
       setHasActiveProject(true)
       setProjectName(nextProjectName.trim() || 'Untitled Project')
+      const now = new Date().toISOString()
+      setProjectMetadata(
+        createProjectMetadata({
+          author: '',
+          notes: '',
+          genre: '',
+          createdDate: now,
+          lastModified: now,
+          bpm: initialTimeline.bpm,
+          timeSignature: initialTimeline.timeSignature,
+        })
+      )
       setLastSavedAt(null)
+      setLastSaveSource(null)
       setIsDirty(false)
       setIsNewProjectConfirmOpen(false)
       setIsNewProjectNameModalOpen(false)
@@ -1933,6 +2651,43 @@ function App() {
     void openProjectFromFile()
   }, [completeStartupProjectModal, openProjectFromFile])
 
+  const handleRecoverProject = useCallback(() => {
+    if (!pendingRecoveryPrompt) return
+
+    completeStartupProjectModal()
+    applyLoadedProject(
+      pendingRecoveryPrompt.snapshot.project,
+      pendingRecoveryPrompt.snapshot.projectId
+    )
+    setIsDirty(true)
+    setLastSaveSource(null)
+    setPendingRecoveryPrompt(null)
+    setIsRecoveryCheckComplete(true)
+  }, [applyLoadedProject, completeStartupProjectModal, pendingRecoveryPrompt])
+
+  const handleOpenSavedRecoveryVersion = useCallback(() => {
+    if (!pendingRecoveryPrompt?.savedProject) return
+
+    completeStartupProjectModal()
+    applyLoadedProject(pendingRecoveryPrompt.savedProject, pendingRecoveryPrompt.savedProject.id)
+    void deleteRecoverySnapshot(pendingRecoveryPrompt.snapshot.id)
+    setPendingRecoveryPrompt(null)
+    setIsRecoveryCheckComplete(true)
+  }, [
+    applyLoadedProject,
+    completeStartupProjectModal,
+    deleteRecoverySnapshot,
+    pendingRecoveryPrompt,
+  ])
+
+  const handleDiscardRecovery = useCallback(() => {
+    if (pendingRecoveryPrompt) {
+      void deleteRecoverySnapshot(pendingRecoveryPrompt.snapshot.id)
+    }
+    setPendingRecoveryPrompt(null)
+    setIsRecoveryCheckComplete(true)
+  }, [deleteRecoverySnapshot, pendingRecoveryPrompt])
+
   const handleNewProjectCreate = useCallback(
     (nextProjectName: string) => {
       resetProjectState(nextProjectName)
@@ -1940,7 +2695,39 @@ function App() {
     [resetProjectState]
   )
 
-  const shouldShowStartupProjectModal = !hasActiveProject && !isStartupProjectModalComplete
+  const shouldShowStartupProjectModal =
+    !hasActiveProject &&
+    !isStartupProjectModalComplete &&
+    isRecoveryCheckComplete &&
+    !pendingRecoveryPrompt
+
+  useEffect(() => {
+    if (hasActiveProject || isStartupProjectModalComplete) {
+      setIsRecoveryCheckComplete(true)
+      return
+    }
+
+    let isCanceled = false
+
+    void (async () => {
+      const recoveryPrompt = await getRecoverableSnapshot()
+      await cleanupRecoverySnapshots()
+
+      if (isCanceled) return
+
+      setPendingRecoveryPrompt(recoveryPrompt)
+      setIsRecoveryCheckComplete(true)
+    })()
+
+    return () => {
+      isCanceled = true
+    }
+  }, [
+    cleanupRecoverySnapshots,
+    getRecoverableSnapshot,
+    hasActiveProject,
+    isStartupProjectModalComplete,
+  ])
 
   useEffect(() => {
     window.addEventListener('beforeunload', clearStoredStartupProjectModalComplete)
@@ -2089,24 +2876,102 @@ function App() {
   }, [])
 
   const handleExport = useCallback(async () => {
-    setPlaybackMessage(null)
+    if (!timelineHasPlayableContent(timeline)) {
+      setPlaybackMessage(EMPTY_PLAYBACK_MESSAGE)
+      return
+    }
 
-    const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
-    await exportWAV(timeline, blobMap, getProjectWavFilename(projectName), mixerState)
-  }, [exportWAV, loadAudioAssetBlob, mixerState, projectName, timeline])
+    setPlaybackMessage(null)
+    const renderJobId = createRenderJob('wav-export', `Export ${projectName || 'Project'} WAV`)
+    renderCancelersRef.current.set(renderJobId, cancelExport)
+
+    try {
+      const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
+      const didExport = await exportWAV(
+        timeline,
+        blobMap,
+        getProjectWavFilename(projectName),
+        mixerState,
+        undefined,
+        (progress) => updateRenderJobProgress(renderJobId, progress)
+      )
+
+      if (didExport) {
+        completeRenderJob(renderJobId)
+      } else if (cancelledRenderJobIdsRef.current.has(renderJobId)) {
+        cancelRenderJob(renderJobId)
+      } else {
+        failRenderJob(renderJobId, 'WAV export did not complete.')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'WAV export failed'
+      failRenderJob(renderJobId, message)
+      logError('[App] WAV export failed', error)
+    }
+  }, [
+    cancelExport,
+    cancelRenderJob,
+    completeRenderJob,
+    createRenderJob,
+    exportWAV,
+    failRenderJob,
+    loadAudioAssetBlob,
+    mixerState,
+    projectName,
+    timeline,
+    updateRenderJobProgress,
+  ])
 
   const handleBounceTimeSelection = useCallback(async () => {
     if (!activeTimeSelection) return
 
     setPlaybackMessage(null)
-    const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
-    const beatsPerSecond = timeline.bpm / 60
-    const startTime = activeTimeSelection.startBeat / beatsPerSecond
-    const duration = (activeTimeSelection.endBeat - activeTimeSelection.startBeat) / beatsPerSecond
-    const filename = getProjectWavFilename(`${projectName}-selection`)
+    const renderJobId = createRenderJob('bounce', `Bounce selection`)
+    renderCancelersRef.current.set(renderJobId, cancelExport)
 
-    await exportWAV(timeline, blobMap, filename, mixerState, { startTime, duration })
-  }, [activeTimeSelection, exportWAV, loadAudioAssetBlob, mixerState, projectName, timeline])
+    try {
+      const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
+      const beatsPerSecond = timeline.bpm / 60
+      const startTime = activeTimeSelection.startBeat / beatsPerSecond
+      const duration = (activeTimeSelection.endBeat - activeTimeSelection.startBeat) / beatsPerSecond
+      const filename = getProjectWavFilename(`${projectName}-selection`)
+
+      const didExport = await exportWAV(
+        timeline,
+        blobMap,
+        filename,
+        mixerState,
+        { startTime, duration },
+        (progress) => updateRenderJobProgress(renderJobId, progress)
+      )
+
+      if (didExport) {
+        completeRenderJob(renderJobId)
+      } else if (cancelledRenderJobIdsRef.current.has(renderJobId)) {
+        cancelRenderJob(renderJobId)
+      } else {
+        failRenderJob(renderJobId, 'Bounce export did not complete.')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Bounce export failed'
+      failRenderJob(renderJobId, message)
+      logError('[App] bounce export failed', error)
+    }
+  }, [
+    activeTimeSelection,
+    cancelExport,
+    cancelRenderJob,
+    collectAudioBlobsForTimeline,
+    completeRenderJob,
+    createRenderJob,
+    exportWAV,
+    failRenderJob,
+    loadAudioAssetBlob,
+    mixerState,
+    projectName,
+    timeline,
+    updateRenderJobProgress,
+  ])
 
   const collectTimelineAudioBlobs = useCallback(
     async (sourceTimeline: TimelineState, requirePlayableAudio = false) =>
@@ -2118,10 +2983,50 @@ function App() {
   )
 
   const handleExportStems = useCallback(async () => {
+    if (!timelineHasPlayableContent(timeline)) {
+      setPlaybackMessage(EMPTY_PLAYBACK_MESSAGE)
+      return
+    }
+
     setPlaybackMessage(null)
-    const audioBlobs = await collectTimelineAudioBlobs(timeline)
-    await exportStems(timeline, audioBlobs, projectName, mixerState)
-  }, [collectTimelineAudioBlobs, exportStems, mixerState, projectName, timeline])
+    const renderJobId = createRenderJob('stem-export', `Export ${projectName || 'Project'} stems`)
+    renderCancelersRef.current.set(renderJobId, cancelExport)
+
+    try {
+      const audioBlobs = await collectTimelineAudioBlobs(timeline)
+      const didExport = await exportStems(
+        timeline,
+        audioBlobs,
+        projectName,
+        mixerState,
+        (progress) => updateRenderJobProgress(renderJobId, progress)
+      )
+
+      if (didExport) {
+        completeRenderJob(renderJobId)
+      } else if (cancelledRenderJobIdsRef.current.has(renderJobId)) {
+        cancelRenderJob(renderJobId)
+      } else {
+        failRenderJob(renderJobId, 'Stem export did not complete.')
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Stem export failed'
+      failRenderJob(renderJobId, message)
+      logError('[App] stem export failed', error)
+    }
+  }, [
+    cancelExport,
+    cancelRenderJob,
+    collectTimelineAudioBlobs,
+    completeRenderJob,
+    createRenderJob,
+    exportStems,
+    failRenderJob,
+    mixerState,
+    projectName,
+    timeline,
+    updateRenderJobProgress,
+  ])
 
   const refreshAssetManagerItems = useCallback(async () => {
     setIsAssetManagerLoading(true)
@@ -2158,6 +3063,66 @@ function App() {
     )
   }, [deleteAudioAssets, listProjectAudioAssets, projectId, revokeUnusedObjectUrls, timeline])
 
+  const handleRelinkMissingAsset = useCallback(
+    (asset: ProjectAssetManagerItem) => {
+      const input = document.createElement('input')
+      input.type = 'file'
+      input.accept = AUDIO_IMPORT_ACCEPT
+      input.onchange = async () => {
+        const file = input.files?.[0]
+        if (!file) return
+
+        try {
+          const { duration, waveformData } = await decodeAudioPreviewData(file)
+          if (!Number.isFinite(duration) || duration <= 0) {
+            throw new Error('Relinked asset has no playable duration.')
+          }
+
+          const runtimeUrl = createManagedObjectUrl(file)
+          const nextTimeline = relinkProjectAudioAsset({
+            timeline,
+            assetId: asset.id,
+            fileName: file.name,
+            runtimeUrl,
+            duration,
+            waveformData,
+          })
+
+          if (nextTimeline === timeline) {
+            setPlaybackMessage('Asset reference was not found in the current project.')
+            URL.revokeObjectURL(runtimeUrl)
+            objectUrlRegistryRef.current.delete(runtimeUrl)
+            return
+          }
+
+          recordUndoSnapshot()
+          markProjectDirty()
+          setTimeline(nextTimeline)
+          setAssetManagerItems((current) =>
+            current.map((item) =>
+              item.id === asset.id
+                ? {
+                    ...item,
+                    name: item.kind === 'sample' ? file.name.trim() || item.name : item.name,
+                    size: file.size,
+                    duration,
+                    status: 'used',
+                    runtimeUrl,
+                  }
+                : item
+            )
+          )
+          setPlaybackMessage(`Relinked ${asset.name}.`)
+        } catch (error) {
+          logError('[App] asset relink failed', error)
+          setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
+        }
+      }
+      input.click()
+    },
+    [createManagedObjectUrl, markProjectDirty, recordUndoSnapshot, timeline]
+  )
+
   useEffect(() => {
     if (!isAssetManagerOpen) return
     void refreshAssetManagerItems()
@@ -2165,7 +3130,11 @@ function App() {
 
   const renderTrackToAudio = useCallback(
     async (
-      trackId: string
+      trackId: string,
+      options: {
+        jobId?: string
+        onCancelReady?: (cancel: () => void) => void
+      } = {}
     ): Promise<{
       audioBufferId: string
       waveformData: number[]
@@ -2177,15 +3146,23 @@ function App() {
       const renderTimeline = createTrackRenderTimeline(timeline, trackId)
       const audioBlobs = await collectTimelineAudioBlobs(renderTimeline, true)
       const renderer = new RenderWorkerClient()
+      options.onCancelReady?.(() => renderer.cancel())
       const duration = getTrackRenderDurationSeconds(timeline, track)
       const durationWithTail = duration + getOfflineRenderTailSeconds(mixerState)
       try {
-        const result = await renderer.render(renderTimeline, audioBlobs, {
-          sampleRate: 44100,
-          startTime: 0,
-          duration,
-          mixerState,
-        })
+        const result = await renderer.render(
+          renderTimeline,
+          audioBlobs,
+          {
+            sampleRate: 44100,
+            startTime: 0,
+            duration,
+            mixerState,
+          },
+          options.jobId
+            ? (progress) => updateRenderJobProgress(options.jobId!, progress)
+            : undefined
+        )
         const audioBufferId = createManagedObjectUrl(result.blob)
         const waveformData = await extractWaveformData(result.blob).catch(() => [])
 
@@ -2194,7 +3171,7 @@ function App() {
         renderer.dispose()
       }
     },
-    [collectTimelineAudioBlobs, createManagedObjectUrl, mixerState, timeline]
+    [collectTimelineAudioBlobs, createManagedObjectUrl, mixerState, timeline, updateRenderJobProgress]
   )
 
   const finishRecording = useCallback(async () => {
@@ -2582,6 +3559,10 @@ function App() {
       setIsMetronomeEnabled(projectSettingsDraft.metronomeEnabled)
     }
 
+    if (projectSettingsDraft.autoSaveIntervalSeconds !== autoSaveIntervalSeconds) {
+      setAutoSaveIntervalSeconds(projectSettingsDraft.autoSaveIntervalSeconds)
+    }
+
     const nextTimeSignature: TimelineState['timeSignature'] = [nextNumerator, nextDenominator]
     if (
       nextTimeSignature[0] !== timeline.timeSignature[0] ||
@@ -2590,14 +3571,33 @@ function App() {
       handleTimeSignatureChange(nextTimeSignature)
     }
 
+    const nextMetadata = createProjectMetadata({
+      ...projectMetadata,
+      author: projectSettingsDraft.author.trim(),
+      notes: projectSettingsDraft.notes.trim(),
+      genre: projectSettingsDraft.genre.trim(),
+      createdDate: projectMetadata.createdDate ?? new Date().toISOString(),
+      lastModified: projectMetadata.lastModified ?? new Date().toISOString(),
+      bpm: nextBpm,
+      timeSignature: nextTimeSignature,
+    })
+    const didMetadataChange = JSON.stringify(projectMetadata) !== JSON.stringify(nextMetadata)
+    if (didMetadataChange) {
+      setProjectMetadata(nextMetadata)
+      markProjectDirty()
+    }
+
     setIsProjectSettingsOpen(false)
     setProjectSettingsError(null)
   }, [
     countInMode,
+    autoSaveIntervalSeconds,
     handleBpmChange,
     handleProjectNameChange,
     handleTimeSignatureChange,
     isMetronomeEnabled,
+    markProjectDirty,
+    projectMetadata,
     projectName,
     projectSettingsDraft,
     timeline.bpm,
@@ -2978,97 +3978,171 @@ function App() {
     timeline.tracks,
   ])
 
-  const importAudioFile = useCallback(
-    async (file: File) => {
+  const prepareAudioImport = useCallback(
+    async (
+      files: File[],
+      drop?: {
+        trackId: string | null
+        beat: number
+      }
+    ) => {
+      const audioFiles = files.filter(isSupportedAudioImportFile)
+      if (audioFiles.length === 0) return
+
       setPlaybackMessage(null)
+      setPendingAudioImport(null)
+      setAudioImportProgress(`Importing audio 0/${audioFiles.length}`)
 
       try {
-        const { duration, waveformData } = await decodeAudioPreviewData(file)
+        const items: AudioImportPreviewItem[] = []
 
-        if (!Number.isFinite(duration) || duration <= 0) {
-          throw new Error('Imported audio has no playable duration.')
-        }
+        for (let index = 0; index < audioFiles.length; index += 1) {
+          const file = audioFiles[index]
+          setAudioImportProgress(`Importing audio ${index + 1}/${audioFiles.length}`)
+          const { duration, waveformData } = await decodeAudioPreviewData(file)
 
-        const selectedAudioTrack =
-          selectedTrack && (selectedTrack.type ?? 'audio') === 'audio' ? selectedTrack : null
-        const armedAudioTrack = timeline.tracks.find(
-          (track) => track.isArmed && (track.type ?? 'audio') === 'audio'
-        )
-        const firstAudioTrack = timeline.tracks.find((track) => (track.type ?? 'audio') === 'audio')
-        const existingTargetTrack = selectedAudioTrack ?? armedAudioTrack ?? firstAudioTrack
-        const newTrack = existingTargetTrack
-          ? null
-          : createTrack(crypto.randomUUID(), 'Track 1', 'audio')
-        const targetTrack = existingTargetTrack ?? newTrack
-
-        if (!targetTrack) {
-          throw new Error('No audio track is available for import.')
-        }
-
-        const audioAssetId = crypto.randomUUID()
-        const audioBufferId = createManagedObjectUrl(file)
-        const clipId = crypto.randomUUID()
-        const importedClip = {
-          ...createClip(
-            clipId,
-            file.name.trim() || 'Imported Audio',
-            secondsToTimePosition(currentTime, bpm, timeline.timeSignature),
-            secondsToTimePosition(duration, bpm, timeline.timeSignature),
-            '#99c9ff',
-            audioBufferId,
-            waveformData
-          ),
-          audioAssetId,
-        }
-
-        recordUndoSnapshot()
-        markProjectDirty()
-        setHasActiveProject(true)
-        setTimeline((current) => {
-          const tracks = newTrack ? [...current.tracks, newTrack] : current.tracks
-
-          return {
-            ...current,
-            tracks: tracks.map((track) =>
-              track.id === targetTrack.id
-                ? { ...track, clips: [...track.clips, importedClip] }
-                : track
-            ),
+          if (!Number.isFinite(duration) || duration <= 0) {
+            throw new Error('Imported audio has no playable duration.')
           }
+
+          items.push({
+            id: crypto.randomUUID(),
+            file,
+            filename: file.name.trim() || `Imported Audio ${index + 1}`,
+            duration,
+            waveformData,
+          })
+        }
+
+        setPendingAudioImport({
+          items,
+          targetTrackId: drop?.trackId ?? null,
+          startBeat:
+            drop && Number.isFinite(drop.beat)
+              ? Math.max(0, drop.beat)
+              : timePositionToBeats(
+                  secondsToTimePosition(currentTime, bpm, timeline.timeSignature),
+                  timeline.timeSignature
+                ),
         })
-        setSelectedTrackId(targetTrack.id)
-        selectClip(clipId)
-        setPlaybackMessage(null)
+        setAudioImportProgress(null)
       } catch (error) {
         logError('[App] audio import failed', error)
+        setPendingAudioImport(null)
+        setAudioImportProgress(null)
         setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
       }
     },
-    [
-      bpm,
-      createManagedObjectUrl,
-      currentTime,
-      markProjectDirty,
-      recordUndoSnapshot,
-      selectClip,
-      selectedTrack,
-      timeline.timeSignature,
-      timeline.tracks,
-    ]
+    [bpm, currentTime, timeline.timeSignature]
   )
+
+  const cancelAudioImportPreview = useCallback(() => {
+    setPendingAudioImport(null)
+    setAudioImportProgress(null)
+  }, [])
+
+  const confirmAudioImportPreview = useCallback(() => {
+    if (!pendingAudioImport) return
+
+    const selectedAudioTrack =
+      selectedTrack && (selectedTrack.type ?? 'audio') === 'audio' ? selectedTrack : null
+    const dropTargetTrack = pendingAudioImport.targetTrackId
+      ? timeline.tracks.find(
+          (track) =>
+            track.id === pendingAudioImport.targetTrackId && (track.type ?? 'audio') === 'audio'
+        )
+      : null
+    const armedAudioTrack = timeline.tracks.find(
+      (track) => track.isArmed && (track.type ?? 'audio') === 'audio'
+    )
+    const firstAudioTrack = timeline.tracks.find((track) => (track.type ?? 'audio') === 'audio')
+    const existingTargetTrack =
+      dropTargetTrack ?? selectedAudioTrack ?? armedAudioTrack ?? firstAudioTrack
+    const newTrack = existingTargetTrack
+      ? null
+      : createTrack(crypto.randomUUID(), 'Imported Audio', 'audio')
+    const targetTrack = existingTargetTrack ?? newTrack
+
+    if (!targetTrack) {
+      setPlaybackMessage(AUDIO_IMPORT_ERROR_MESSAGE)
+      return
+    }
+
+    let nextStartBeat = pendingAudioImport.startBeat
+    const importedClips = pendingAudioImport.items.map((item) => {
+      const clipId = crypto.randomUUID()
+      const startTime = beatsToTimePosition(nextStartBeat, timeline.timeSignature)
+      nextStartBeat += item.duration * (bpm / 60)
+
+      return {
+        ...createClip(
+          clipId,
+          item.filename,
+          startTime,
+          secondsToTimePosition(item.duration, bpm, timeline.timeSignature),
+          '#99c9ff',
+          createManagedObjectUrl(item.file),
+          item.waveformData
+        ),
+        audioAssetId: crypto.randomUUID(),
+      }
+    })
+
+    setAudioImportProgress(
+      `Creating ${importedClips.length} audio clip${importedClips.length === 1 ? '' : 's'}`
+    )
+    recordUndoSnapshot()
+    markProjectDirty()
+    setHasActiveProject(true)
+    setTimeline((current) => {
+      const tracks = newTrack ? [...current.tracks, newTrack] : current.tracks
+
+      return {
+        ...current,
+        tracks: tracks.map((track) =>
+          track.id === targetTrack.id
+            ? { ...track, clips: [...track.clips, ...importedClips] }
+            : track
+        ),
+      }
+    })
+    setSelectedTrackId(targetTrack.id)
+    selectClip(importedClips[importedClips.length - 1]?.id ?? null)
+    setPendingAudioImport(null)
+    setAudioImportProgress(null)
+    setPlaybackMessage(null)
+  }, [
+    bpm,
+    createManagedObjectUrl,
+    markProjectDirty,
+    pendingAudioImport,
+    recordUndoSnapshot,
+    selectClip,
+    selectedTrack,
+    timeline.timeSignature,
+    timeline.tracks,
+  ])
 
   const handleImportAudio = useCallback(() => {
     const input = document.createElement('input')
     input.type = 'file'
     input.accept = AUDIO_IMPORT_ACCEPT
+    input.multiple = true
     input.onchange = () => {
-      const file = input.files?.[0]
-      if (!file) return
+      const files = Array.from(input.files ?? [])
+      if (files.length === 0) return
 
-      void importAudioFile(file)
+      void prepareAudioImport(files)
     }
     input.click()
-  }, [importAudioFile])
+  }, [prepareAudioImport])
+
+  const handleTimelineAudioFilesDrop = useCallback(
+    (files: File[], drop: { trackId: string | null; beat: number }) => {
+      void prepareAudioImport(files, drop)
+    },
+    [prepareAudioImport]
+  )
 
   const assignSampleFileToTrack = useCallback(
     async (trackId: string, file: File) => {
@@ -3718,10 +4792,15 @@ function App() {
 
       setPlaybackMessage(null)
       setTrackRenderMessage(`Freezing ${trackName}...`)
+      const renderJobId = createRenderJob('freeze', `Freeze ${trackName}`)
 
       try {
-        const renderedAudio = await renderTrackToAudio(targetTrackId)
+        const renderedAudio = await renderTrackToAudio(targetTrackId, {
+          jobId: renderJobId,
+          onCancelReady: (cancel) => renderCancelersRef.current.set(renderJobId, cancel),
+        })
         if (!renderedAudio) {
+          failRenderJob(renderJobId, 'Track was not found.')
           setTrackRenderMessage(`Could not freeze ${trackName}. Select a track and try again.`)
           return
         }
@@ -3732,9 +4811,18 @@ function App() {
           freezeTrackWithRenderedAudio(current, targetTrackId, renderedAudio)
         )
         selectClip(null)
+        completeRenderJob(renderJobId)
         setTrackRenderMessage(`${trackName} frozen.`)
       } catch (error) {
         logError('Failed to freeze track:', error)
+        const message = error instanceof Error ? error.message : 'Freeze failed'
+        if (message === 'Render cancelled') {
+          cancelRenderJob(renderJobId)
+          setTrackRenderMessage(`Freeze cancelled for ${trackName}.`)
+          return
+        }
+
+        failRenderJob(renderJobId, message)
         setTrackRenderMessage(
           error instanceof MissingAudioAssetError
             ? `Could not freeze ${trackName}. ${error.message}`
@@ -3744,6 +4832,10 @@ function App() {
     },
     [
       markProjectDirty,
+      cancelRenderJob,
+      completeRenderJob,
+      createRenderJob,
+      failRenderJob,
       recordUndoSnapshot,
       renderTrackToAudio,
       selectClip,
@@ -3775,10 +4867,15 @@ function App() {
 
       setPlaybackMessage(null)
       setTrackRenderMessage(`Bouncing ${trackName}...`)
+      const renderJobId = createRenderJob('bounce', `Bounce ${trackName}`)
 
       try {
-        const renderedAudio = await renderTrackToAudio(targetTrackId)
+        const renderedAudio = await renderTrackToAudio(targetTrackId, {
+          jobId: renderJobId,
+          onCancelReady: (cancel) => renderCancelersRef.current.set(renderJobId, cancel),
+        })
         if (!renderedAudio) {
+          failRenderJob(renderJobId, 'Track was not found.')
           setTrackRenderMessage(`Could not bounce ${trackName}. Select a track and try again.`)
           return
         }
@@ -3789,9 +4886,18 @@ function App() {
           bounceTrackInPlaceWithRenderedAudio(current, targetTrackId, renderedAudio)
         )
         selectClip(null)
+        completeRenderJob(renderJobId)
         setTrackRenderMessage(`${trackName} bounced in place.`)
       } catch (error) {
         logError('Failed to bounce track:', error)
+        const message = error instanceof Error ? error.message : 'Bounce failed'
+        if (message === 'Render cancelled') {
+          cancelRenderJob(renderJobId)
+          setTrackRenderMessage(`Bounce cancelled for ${trackName}.`)
+          return
+        }
+
+        failRenderJob(renderJobId, message)
         setTrackRenderMessage(
           error instanceof MissingAudioAssetError
             ? `Could not bounce ${trackName}. ${error.message}`
@@ -3801,6 +4907,10 @@ function App() {
     },
     [
       markProjectDirty,
+      cancelRenderJob,
+      completeRenderJob,
+      createRenderJob,
+      failRenderJob,
       recordUndoSnapshot,
       renderTrackToAudio,
       selectClip,
@@ -4679,6 +5789,7 @@ function App() {
       onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
       onAutomationTargetAdd={handleAutomationTargetAdd}
       onSampleDrop={assignSampleFileToTrack}
+      onAudioFilesDrop={handleTimelineAudioFilesDrop}
       snapEnabled={isTimelineSnapEnabled}
     />
   )
@@ -4720,6 +5831,11 @@ function App() {
         onImportAudio={handleImportAudio}
         onOpenSavedProjects={() => {
           void handleOpenSavedProjects()
+        }}
+        recentProjects={fileMenuRecentProjects}
+        onOpenRecentProject={handleOpenRecentProject}
+        onRefreshRecentProjects={() => {
+          void refreshRecentProjects()
         }}
         onExportProjectFile={handleExportProjectFile}
         onImportPortableProject={handleImportPortableProject}
@@ -4774,6 +5890,60 @@ function App() {
         }
       />
       <main className="app-main">
+        {pendingRecoveryPrompt && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-recovery-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-recovery-title"
+            >
+              <h2 id="project-recovery-title" className="app-confirm-modal__title">
+                Recover Project?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                A recovery snapshot for {pendingRecoveryPrompt.snapshot.project.name} is newer than
+                the last saved project.
+              </p>
+              <div className="app-recovery-modal__meta">
+                <span>
+                  Recovery:{' '}
+                  {new Date(pendingRecoveryPrompt.snapshot.updatedAt).toLocaleTimeString()}
+                </span>
+                <span>
+                  Saved:{' '}
+                  {pendingRecoveryPrompt.savedProject
+                    ? new Date(pendingRecoveryPrompt.savedProject.updatedAt).toLocaleTimeString()
+                    : 'No saved version'}
+                </span>
+              </div>
+              <div className="app-confirm-modal__actions app-recovery-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleRecoverProject}
+                >
+                  Recover Project
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={handleOpenSavedRecoveryVersion}
+                  disabled={!pendingRecoveryPrompt.savedProject}
+                >
+                  Open Saved Version
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--danger"
+                  onClick={handleDiscardRecovery}
+                >
+                  Discard Recovery
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {shouldShowStartupProjectModal && (
           <StartupProjectModal
             onCreateProject={handleStartupCreateProject}
@@ -4846,6 +6016,160 @@ function App() {
             </div>
           </div>
         )}
+        {pendingProjectExport && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-export-preview-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="project-export-preview-title"
+            >
+              <div className="app-export-preview-modal__header">
+                <span className="app-export-preview-modal__icon" aria-hidden="true">
+                  {pendingProjectExport === 'json' ? (
+                    <FileJson size={20} strokeWidth={2} />
+                  ) : (
+                    <Package size={20} strokeWidth={2} />
+                  )}
+                </span>
+                <div>
+                  <h2 id="project-export-preview-title" className="app-confirm-modal__title">
+                    {pendingProjectExport === 'json'
+                      ? 'Export Project JSON'
+                      : 'Export Portable Project Bundle'}
+                  </h2>
+                  <p className="app-confirm-modal__copy">
+                    {pendingProjectExport === 'json'
+                      ? 'A compact project file for structure-only backup and review.'
+                      : 'A complete bundle for moving this project between machines.'}
+                  </p>
+                </div>
+              </div>
+
+              <ul className="app-export-preview-modal__list" aria-label="Export includes">
+                {pendingProjectExport === 'json' ? (
+                  <>
+                    <li>Small</li>
+                    <li>Structure only</li>
+                    <li>Does not include recordings/samples</li>
+                  </>
+                ) : (
+                  <>
+                    <li>Includes recordings</li>
+                    <li>Includes samples</li>
+                    <li>Fully portable</li>
+                  </>
+                )}
+              </ul>
+
+              <dl className="app-export-preview-modal__metadata" aria-label="Project metadata">
+                <div>
+                  <dt>Author</dt>
+                  <dd>{projectMetadata.author || '-'}</dd>
+                </div>
+                <div>
+                  <dt>Genre</dt>
+                  <dd>{projectMetadata.genre || '-'}</dd>
+                </div>
+                <div>
+                  <dt>Notes</dt>
+                  <dd>{projectMetadata.notes || '-'}</dd>
+                </div>
+                <div>
+                  <dt>BPM</dt>
+                  <dd>{timeline.bpm}</dd>
+                </div>
+                <div>
+                  <dt>Time Signature</dt>
+                  <dd>
+                    {timeline.timeSignature[0]}/{timeline.timeSignature[1]}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Created</dt>
+                  <dd>{formatProjectMetadataDate(projectMetadata.createdDate)}</dd>
+                </div>
+                <div>
+                  <dt>Last Modified</dt>
+                  <dd>{formatProjectMetadataDate(projectMetadata.lastModified)}</dd>
+                </div>
+              </dl>
+
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelProjectExportPreview}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={confirmProjectExportPreview}
+                >
+                  {pendingProjectExport === 'json' ? 'Export JSON' : 'Export Bundle'}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {pendingAudioImport && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-audio-import-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="audio-import-preview-title"
+            >
+              <h2 id="audio-import-preview-title" className="app-confirm-modal__title">
+                Preview Audio Import
+              </h2>
+              <p className="app-confirm-modal__copy">
+                Review {pendingAudioImport.items.length}{' '}
+                {pendingAudioImport.items.length === 1 ? 'file' : 'files'} before creating timeline
+                clips.
+              </p>
+              <div className="app-audio-import-modal__list">
+                {pendingAudioImport.items.map((item) => (
+                  <div key={item.id} className="app-audio-import-modal__item">
+                    <div className="app-audio-import-modal__meta">
+                      <strong>{item.filename}</strong>
+                      <span>{formatProjectDuration(item.duration)}</span>
+                    </div>
+                    <div className="app-audio-import-modal__waveform" aria-label="Waveform thumbnail">
+                      {item.waveformData.slice(0, 48).map((sample, index) => (
+                        <span
+                          // Waveform samples do not have stable identity beyond this thumbnail.
+                          key={`${item.id}:${index}`}
+                          style={{
+                            height: `${Math.max(10, Math.min(100, Math.abs(sample) * 100))}%`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelAudioImportPreview}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={confirmAudioImportPreview}
+                >
+                  Create Clips
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {isProjectSettingsOpen && (
           <div className="app-confirm-modal__backdrop" role="presentation">
             <form
@@ -4887,6 +6211,60 @@ function App() {
                     Used for saves, exports, and the project header.
                   </span>
                 </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">Project Author</span>
+                  <input
+                    className="app-project-settings-modal__input"
+                    aria-label="Project Author"
+                    value={projectSettingsDraft.author}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('author', event.target.value)
+                    }
+                  />
+                  <span className="app-project-settings-modal__hint">
+                    Credit shown in browser and exports.
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">Genre</span>
+                  <input
+                    className="app-project-settings-modal__input"
+                    aria-label="Genre"
+                    value={projectSettingsDraft.genre}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('genre', event.target.value)
+                    }
+                  />
+                  <span className="app-project-settings-modal__hint">
+                    Optional style or catalog tag.
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                  <span className="app-project-settings-modal__label">Notes</span>
+                  <textarea
+                    className="app-project-settings-modal__input app-project-settings-modal__textarea"
+                    aria-label="Notes"
+                    value={projectSettingsDraft.notes}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange('notes', event.target.value)
+                    }
+                  />
+                  <span className="app-project-settings-modal__hint">
+                    Session notes, collaborators, mix reminders, or release context.
+                  </span>
+                </label>
+                <div className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">Created Date</span>
+                  <span className="app-project-settings-modal__readonly">
+                    {formatProjectMetadataDate(projectSettingsDraft.createdDate)}
+                  </span>
+                </div>
+                <div className="app-project-settings-modal__field">
+                  <span className="app-project-settings-modal__label">Last Modified</span>
+                  <span className="app-project-settings-modal__readonly">
+                    {formatProjectMetadataDate(projectSettingsDraft.lastModified)}
+                  </span>
+                </div>
                 <label className="app-project-settings-modal__field">
                   <span className="app-project-settings-modal__label">BPM</span>
                   <input
@@ -4970,6 +6348,30 @@ function App() {
                   <span>
                     <strong>Metronome default</strong>
                     <small>Enable the click from the transport by default for this session.</small>
+                  </span>
+                </label>
+                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                  <span className="app-project-settings-modal__label">Auto-save interval</span>
+                  <select
+                    className="app-project-settings-modal__input"
+                    aria-label="Auto-save interval"
+                    value={projectSettingsDraft.autoSaveIntervalSeconds}
+                    onChange={(event) =>
+                      handleProjectSettingsDraftChange(
+                        'autoSaveIntervalSeconds',
+                        Number(event.target.value) as AutoSaveIntervalSeconds
+                      )
+                    }
+                  >
+                    {AUTO_SAVE_INTERVAL_OPTIONS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.label}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="app-project-settings-modal__hint">
+                    Saves dirty projects to this browser when playback is not exporting or
+                    recording.
                   </span>
                 </label>
               </div>
@@ -5161,48 +6563,220 @@ function App() {
         {isSavedProjectPickerOpen && !pendingDeleteSavedProjectId && (
           <div className="app-confirm-modal__backdrop" role="presentation">
             <div
-              className="app-confirm-modal app-project-picker"
+              className="app-confirm-modal app-project-browser"
               role="dialog"
               aria-modal="true"
               aria-labelledby="saved-project-picker-title"
             >
               <h2 id="saved-project-picker-title" className="app-confirm-modal__title">
-                Open saved project
+                Projects
               </h2>
+              <div className="app-project-browser__toolbar">
+                <label className="app-project-browser__field">
+                  <span>Search</span>
+                  <input
+                    className="app-project-browser__input"
+                    value={projectBrowserSearch}
+                    onChange={(event) => setProjectBrowserSearch(event.target.value)}
+                    placeholder="Search projects"
+                  />
+                </label>
+                <label className="app-project-browser__field">
+                  <span>Sort</span>
+                  <select
+                    className="app-project-browser__input"
+                    value={projectBrowserSort}
+                    onChange={(event) =>
+                      setProjectBrowserSort(event.target.value as ProjectBrowserSort)
+                    }
+                  >
+                    <option value="date-desc">Date modified, newest</option>
+                    <option value="date-asc">Date modified, oldest</option>
+                    <option value="name-asc">Name, A-Z</option>
+                    <option value="name-desc">Name, Z-A</option>
+                  </select>
+                </label>
+              </div>
               {isSavedProjectListLoading ? (
                 <p className="app-confirm-modal__copy">Loading saved projects…</p>
               ) : savedProjectItems.length === 0 ? (
                 <p className="app-confirm-modal__copy">No saved projects yet</p>
               ) : (
-                <div className="app-project-picker__list">
-                  {savedProjectItems.map((item) => (
-                    <div key={item.id} className="app-project-picker__item">
-                      <button
-                        type="button"
-                        className="app-project-picker__open-btn"
-                        onClick={() => handleSavedProjectSelect(item.id)}
-                      >
-                        <span className="app-project-picker__name">{item.name}</span>
-                        <span className="app-project-picker__meta">
-                          Saved {formatProjectModifiedDate(item.updatedAt)}
-                        </span>
-                        <span className="app-project-picker__meta">
-                          {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
-                          {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        className="app-project-picker__delete-btn"
-                        onClick={() => handleSavedProjectDeleteRequest(item.id)}
-                        title={`Delete saved project: ${item.name}`}
-                        aria-label={`Delete saved project: ${item.name}`}
-                      >
-                        <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
+                <>
+                  {recentProjectItems.length > 0 && !projectBrowserSearch.trim() ? (
+                    <section className="app-project-browser__section" aria-label="Recent projects">
+                      <h3 className="app-project-browser__section-title">Recent</h3>
+                      <div className="app-project-browser__recent-list">
+                        {recentProjectItems.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="app-project-browser__recent-card"
+                            onClick={() => handleSavedProjectSelect(item.id)}
+                          >
+                            <span className="app-project-browser__thumb" aria-hidden="true">
+                              {item.thumbnailUrl ? (
+                                <img src={item.thumbnailUrl} alt="" />
+                              ) : (
+                                <span>{item.name.slice(0, 2).toUpperCase()}</span>
+                              )}
+                            </span>
+                            <span className="app-project-picker__name">{item.name}</span>
+                            <span className="app-project-picker__meta">
+                              {formatProjectModifiedDate(item.updatedAt)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ) : null}
+                  <section className="app-project-browser__section" aria-label="Project list">
+                    <h3 className="app-project-browser__section-title">All Projects</h3>
+                    {visibleProjectItems.length === 0 ? (
+                      <p className="app-confirm-modal__copy">No projects match your search.</p>
+                    ) : (
+                      <div className="app-project-picker__list">
+                        {visibleProjectItems.map((item) => {
+                          const isRenaming = renamingSavedProjectId === item.id
+
+                          return (
+                            <div key={item.id} className="app-project-picker__item">
+                              <div className="app-project-browser__thumb" aria-hidden="true">
+                                {item.thumbnailUrl ? (
+                                  <img src={item.thumbnailUrl} alt="" />
+                                ) : (
+                                  <span>{item.name.slice(0, 2).toUpperCase()}</span>
+                                )}
+                              </div>
+                              <div className="app-project-picker__open-btn">
+                                {isRenaming ? (
+                                  <form
+                                    className="app-project-browser__rename-form"
+                                    onSubmit={(event) => {
+                                      event.preventDefault()
+                                      void confirmRenameSavedProject()
+                                    }}
+                                  >
+                                    <input
+                                      className="app-project-browser__input"
+                                      value={renamingSavedProjectName}
+                                      onChange={(event) => {
+                                        setRenamingSavedProjectName(event.target.value)
+                                        setRenamingSavedProjectError(null)
+                                      }}
+                                      aria-label={`Rename project: ${item.name}`}
+                                      autoFocus
+                                    />
+                                    {renamingSavedProjectError ? (
+                                      <span className="app-project-browser__error" role="alert">
+                                        {renamingSavedProjectError}
+                                      </span>
+                                    ) : null}
+                                    <div className="app-project-browser__inline-actions">
+                                      <button type="submit" className="app-project-picker__action">
+                                        Save
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className="app-project-picker__action"
+                                        onClick={cancelRenameSavedProject}
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  </form>
+                                ) : (
+                                  <>
+                                    <span className="app-project-picker__name">{item.name}</span>
+                                    <span className="app-project-picker__meta">
+                                      Modified {formatProjectModifiedDate(item.updatedAt)}
+                                    </span>
+                                    <span className="app-project-picker__meta">
+                                      {item.trackCount}{' '}
+                                      {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
+                                      {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'} ·{' '}
+                                      {formatProjectDuration(item.durationSeconds)}
+                                    </span>
+                                    <dl className="app-project-browser__metadata">
+                                      <div>
+                                        <dt>Author</dt>
+                                        <dd>{item.author || '-'}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Genre</dt>
+                                        <dd>{item.genre || '-'}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Notes</dt>
+                                        <dd>{item.notes || '-'}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>BPM</dt>
+                                        <dd>{item.bpm ?? '-'}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Time Signature</dt>
+                                        <dd>
+                                          {item.timeSignature
+                                            ? `${item.timeSignature[0]}/${item.timeSignature[1]}`
+                                            : '-'}
+                                        </dd>
+                                      </div>
+                                      <div>
+                                        <dt>Created</dt>
+                                        <dd>{formatProjectMetadataDate(item.createdDate)}</dd>
+                                      </div>
+                                      <div>
+                                        <dt>Last Modified</dt>
+                                        <dd>{formatProjectMetadataDate(item.lastModified)}</dd>
+                                      </div>
+                                    </dl>
+                                  </>
+                                )}
+                              </div>
+                              {!isRenaming ? (
+                                <div className="app-project-picker__actions">
+                                  <button
+                                    type="button"
+                                    className="app-project-picker__action"
+                                    onClick={() => handleSavedProjectSelect(item.id)}
+                                  >
+                                    Open
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="app-project-picker__action"
+                                    onClick={() => handleSavedProjectRenameRequest(item)}
+                                  >
+                                    Rename
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="app-project-picker__action"
+                                    onClick={() => {
+                                      void handleSavedProjectDuplicate(item.id)
+                                    }}
+                                  >
+                                    Duplicate
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="app-project-picker__delete-btn"
+                                    onClick={() => handleSavedProjectDeleteRequest(item.id)}
+                                    title={`Delete saved project: ${item.name}`}
+                                    aria-label={`Delete saved project: ${item.name}`}
+                                  >
+                                    <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                                  </button>
+                                </div>
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )}
+                  </section>
+                </>
               )}
               <div className="app-confirm-modal__actions">
                 <button
@@ -5512,6 +7086,7 @@ function App() {
             onRemoveUnusedAssets={() => {
               void handleRemoveUnusedAssets()
             }}
+            onRelinkMissingAsset={handleRelinkMissingAsset}
           />
         )}
         <div className="daw-container">
@@ -5645,12 +7220,25 @@ function App() {
               </button>
             </div>
           )}
+          {audioImportProgress && (
+            <div className="status-bar status-bar--info" role="status">
+              {audioImportProgress}
+            </div>
+          )}
           {storageStatus === 'saving' && (
             <div className="status-bar status-bar--info" role="status">
               Saving project…
             </div>
           )}
-          {storageStatus === 'idle' && lastSavedAt !== null && (
+          {storageStatus === 'idle' &&
+            lastSavedAt !== null &&
+            lastSaveSource === 'auto' &&
+            !isDirty && (
+            <div className="status-bar status-bar--success status-bar--subtle" role="status">
+              Auto Saved
+            </div>
+          )}
+          {storageStatus === 'idle' && lastSavedAt !== null && lastSaveSource !== 'auto' && (
             <div className="status-bar status-bar--success" role="status">
               Saved at {new Date(lastSavedAt).toLocaleTimeString()}
             </div>
@@ -5689,6 +7277,11 @@ function App() {
               </button>
             </div>
           )}
+          <RenderManager
+            jobs={renderJobs}
+            onCancelJob={cancelRenderJob}
+            onClearCompleted={clearCompletedRenderJobs}
+          />
           <div className="workspace-tabs">
             <div className="workspace-tab-group" role="tablist" aria-label="Workspace tabs">
               <button

@@ -16,6 +16,10 @@ const storageMocks = vi.hoisted(() => ({
   downloadProjectJson: vi.fn(),
   downloadPortableProject: vi.fn(),
   loadPortableProjectFromFile: vi.fn(),
+  saveRecoverySnapshot: vi.fn(),
+  getRecoverableSnapshot: vi.fn(),
+  deleteRecoverySnapshot: vi.fn(),
+  cleanupRecoverySnapshots: vi.fn(),
   clearError: vi.fn(),
 }))
 
@@ -176,6 +180,13 @@ describe('App file menu keyboard shortcuts', () => {
     storageMocks.downloadProjectJson.mockReset()
     storageMocks.downloadPortableProject.mockReset()
     storageMocks.loadPortableProjectFromFile.mockReset()
+    storageMocks.saveRecoverySnapshot.mockReset()
+    storageMocks.getRecoverableSnapshot.mockReset()
+    storageMocks.getRecoverableSnapshot.mockResolvedValue(null)
+    storageMocks.deleteRecoverySnapshot.mockReset()
+    storageMocks.deleteRecoverySnapshot.mockResolvedValue(true)
+    storageMocks.cleanupRecoverySnapshots.mockReset()
+    storageMocks.cleanupRecoverySnapshots.mockResolvedValue(true)
     storageMocks.clearError.mockReset()
     storageMocks.saveProject.mockResolvedValue(createSavedProject())
     storageMocks.loadProjectFromFile.mockResolvedValue(createSavedProject('Opened Project'))
@@ -192,6 +203,13 @@ describe('App file menu keyboard shortcuts', () => {
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
+      loadAudioAssetBlob: vi.fn(),
+      listProjectAudioAssets: vi.fn().mockResolvedValue([]),
+      deleteAudioAssets: vi.fn().mockResolvedValue(true),
+      saveRecoverySnapshot: storageMocks.saveRecoverySnapshot,
+      getRecoverableSnapshot: storageMocks.getRecoverableSnapshot,
+      deleteRecoverySnapshot: storageMocks.deleteRecoverySnapshot,
+      cleanupRecoverySnapshots: storageMocks.cleanupRecoverySnapshots,
     })
   })
 
@@ -209,6 +227,14 @@ describe('App file menu keyboard shortcuts', () => {
     return storageMocks.saveProject.mock.calls[
       storageMocks.saveProject.mock.calls.length - 1
     ][2] as TimelineState
+  }
+
+  const saveAndGetMetadata = async () => {
+    dispatchFileShortcut('s')
+    await waitFor(() => expect(storageMocks.saveProject).toHaveBeenCalled())
+    return storageMocks.saveProject.mock.calls[
+      storageMocks.saveProject.mock.calls.length - 1
+    ][4] as Project['metadata']
   }
 
   const openProjectFromFile = async (project: Project) => {
@@ -286,11 +312,43 @@ describe('App file menu keyboard shortcuts', () => {
     const dialog = openProjectSettings()
 
     expect(within(dialog).getByLabelText('Project name')).toHaveValue('Untitled Project')
+    expect(within(dialog).getByLabelText('Project Author')).toHaveValue('')
+    expect(within(dialog).getByLabelText('Genre')).toHaveValue('')
+    expect(within(dialog).getByLabelText('Notes')).toHaveValue('')
+    expect(within(dialog).getByText('Created Date')).toBeInTheDocument()
+    expect(within(dialog).getByText('Last Modified')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('BPM')).toHaveValue('120')
     expect(within(dialog).getByLabelText('Time signature numerator')).toHaveValue('4')
     expect(within(dialog).getByLabelText('Time signature denominator')).toHaveValue('4')
     expect(within(dialog).getByLabelText('Count-in default')).toHaveValue('off')
     expect(within(dialog).getByRole('checkbox', { name: /Metronome default/ })).not.toBeChecked()
+  })
+
+  it('edits project metadata from Project Settings', async () => {
+    render(<App />)
+
+    const dialog = openProjectSettings()
+    fireEvent.change(within(dialog).getByLabelText('Project Author'), {
+      target: { value: 'Jessica Wilkins' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Genre'), {
+      target: { value: 'Ambient' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Notes'), {
+      target: { value: 'Opening sketch for the EP.' },
+    })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))
+
+    const metadata = await saveAndGetMetadata()
+    expect(metadata).toEqual(
+      expect.objectContaining({
+        author: 'Jessica Wilkins',
+        genre: 'Ambient',
+        notes: 'Opening sketch for the EP.',
+        bpm: 120,
+        timeSignature: [4, 4],
+      })
+    )
   })
 
   it('edits BPM from Project Settings', async () => {

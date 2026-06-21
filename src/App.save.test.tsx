@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StorageService } from './features/storage'
 
@@ -13,7 +13,7 @@ vi.mock('./features/timeline/playbackEligibility', async () => {
   }
 })
 
-import App from './App'
+import App, { canAutoSaveProject } from './App'
 
 describe('App file menu save with playable project content', () => {
   beforeEach(() => {
@@ -22,9 +22,14 @@ describe('App file menu save with playable project content', () => {
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'loadProjectAudioBuffers').mockResolvedValue([])
+    vi.spyOn(StorageService.prototype, 'saveRecoverySnapshot').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'listRecoverySnapshots').mockResolvedValue([])
+    vi.spyOn(StorageService.prototype, 'deleteRecoverySnapshot').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'cleanupRecoverySnapshots').mockResolvedValue(undefined)
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -44,12 +49,18 @@ describe('App file menu save with playable project content', () => {
 
   const clickExportProjectFile = () => {
     openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Export Project File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export Project JSON' }))
   }
 
   const clickExportPortableProject = () => {
     openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project Bundle' }))
+  }
+
+  const openProjectSettings = () => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    return screen.getByRole('dialog', { name: 'Project Settings' })
   }
 
   const setupDownloadMock = () => {
@@ -230,7 +241,31 @@ describe('App file menu save with playable project content', () => {
     const { anchorClick, createObjectURL } = setupDownloadMock()
     render(<App />)
 
+    const settingsDialog = openProjectSettings()
+    fireEvent.change(screen.getByLabelText('Project Author'), {
+      target: { value: 'Jessica Wilkins' },
+    })
+    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Techno' } })
+    fireEvent.change(screen.getByLabelText('Notes'), {
+      target: { value: 'Export-ready arrangement.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    expect(settingsDialog).not.toBeInTheDocument()
+
     clickExportProjectFile()
+
+    expect(screen.getByRole('dialog', { name: 'Export Project JSON' })).toBeInTheDocument()
+    expect(screen.getByText('Small')).toBeInTheDocument()
+    expect(screen.getByText('Structure only')).toBeInTheDocument()
+    expect(screen.getByText('Does not include recordings/samples')).toBeInTheDocument()
+    expect(screen.getByText('Jessica Wilkins')).toBeInTheDocument()
+    expect(screen.getByText('Techno')).toBeInTheDocument()
+    expect(screen.getByText('Export-ready arrangement.')).toBeInTheDocument()
+    expect(screen.getByText('120')).toBeInTheDocument()
+    expect(screen.getByText('4/4')).toBeInTheDocument()
+    expect(anchorClick).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
 
     expect(anchorClick).toHaveBeenCalledTimes(1)
     expect(createObjectURL).toHaveBeenCalledTimes(1)
@@ -242,6 +277,16 @@ describe('App file menu save with playable project content', () => {
     render(<App />)
 
     clickExportPortableProject()
+
+    expect(
+      screen.getByRole('dialog', { name: 'Export Portable Project Bundle' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('Includes recordings')).toBeInTheDocument()
+    expect(screen.getByText('Includes samples')).toBeInTheDocument()
+    expect(screen.getByText('Fully portable')).toBeInTheDocument()
+    expect(anchorClick).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Export Bundle' }))
 
     await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1))
     expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
@@ -255,6 +300,7 @@ describe('App file menu save with playable project content', () => {
 
     await saveAs('My Song / Final?')
     clickExportProjectFile()
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
 
     expect(createdAnchors[0].download).toBe('my-song-final.waveforge.json')
   })
@@ -266,9 +312,191 @@ describe('App file menu save with playable project content', () => {
     expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
 
     clickExportProjectFile()
+    fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
 
     expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
     expect(screen.queryByText(/^Saved at /)).not.toBeInTheDocument()
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+  })
+
+  it('cancels the export preview without downloading', () => {
+    const { anchorClick, createObjectURL } = setupDownloadMock()
+    render(<App />)
+
+    clickExportProjectFile()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+    expect(anchorClick).not.toHaveBeenCalled()
+    expect(createObjectURL).not.toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: 'Export Project JSON' })).not.toBeInTheDocument()
+  })
+
+  it('auto-saves dirty projects after the default interval', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+    makeProjectDirty()
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Auto Saved')).toBeInTheDocument()
+    expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
+  })
+
+  it('does not auto-save clean projects', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+    })
+
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
+  })
+
+  it('allows auto-save to be turned off from Project Settings', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    fireEvent.change(screen.getByLabelText('Auto-save interval'), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    makeProjectDirty()
+
+    await act(async () => {
+      vi.advanceTimersByTime(300_000)
+    })
+
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
+  })
+
+  it('uses the selected 30 second auto-save interval', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    fireEvent.change(screen.getByLabelText('Auto-save interval'), {
+      target: { value: '30' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+    makeProjectDirty()
+
+    await act(async () => {
+      vi.advanceTimersByTime(29_999)
+      await Promise.resolve()
+    })
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+
+    await act(async () => {
+      vi.advanceTimersByTime(1)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1)
+    expect(screen.getByText('Auto Saved')).toBeInTheDocument()
+  })
+
+  it('does not auto-save while MIDI recording is running', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add MIDI Track' }))
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: MIDI Track 1' })[0]
+    )
+    fireEvent.change(screen.getByLabelText('Count-in'), {
+      target: { value: '1-bar' },
+    })
+    fireEvent.click(screen.getByTitle('Record'))
+    expect(screen.getByRole('dialog', { name: 'Recording starts in' })).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(3_000)
+      await Promise.resolve()
+    })
+    expect(screen.getByTitle('Recording')).toBeInTheDocument()
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+    vi.mocked(StorageService.prototype.saveProject).mockClear()
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+    })
+
+    expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
+  })
+
+  it('requires dirty, non-exporting, non-recording state before auto-save can run', () => {
+    expect(
+      canAutoSaveProject({
+        isDirty: true,
+        isExporting: false,
+        isRecording: false,
+        intervalSeconds: 60,
+      })
+    ).toBe(true)
+    expect(
+      canAutoSaveProject({
+        isDirty: false,
+        isExporting: false,
+        isRecording: false,
+        intervalSeconds: 60,
+      })
+    ).toBe(false)
+    expect(
+      canAutoSaveProject({
+        isDirty: true,
+        isExporting: true,
+        isRecording: false,
+        intervalSeconds: 60,
+      })
+    ).toBe(false)
+    expect(
+      canAutoSaveProject({
+        isDirty: true,
+        isExporting: false,
+        isRecording: true,
+        intervalSeconds: 60,
+      })
+    ).toBe(false)
+    expect(
+      canAutoSaveProject({
+        isDirty: true,
+        isExporting: false,
+        isRecording: false,
+        intervalSeconds: 0,
+      })
+    ).toBe(false)
+  })
+
+  it('saves recovery snapshots periodically while the project is dirty', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+    makeProjectDirty()
+
+    await act(async () => {
+      vi.advanceTimersByTime(30_000)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(StorageService.prototype.saveRecoverySnapshot).toHaveBeenCalledTimes(1)
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
   })
 })

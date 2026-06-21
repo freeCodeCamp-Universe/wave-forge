@@ -78,10 +78,17 @@ describe('StorageService', () => {
 
       expect(project.id).toBe('id-1')
       expect(project.name).toBe('My Project')
-      expect(project.metadata).toEqual({
+      expect(project.metadata).toMatchObject({
         schemaVersion: PROJECT_SCHEMA_VERSION,
         revision: 0,
+        author: '',
+        notes: '',
+        genre: '',
+        bpm: 120,
+        timeSignature: [4, 4],
       })
+      expect(project.metadata.createdDate).toBeDefined()
+      expect(project.metadata.lastModified).toBeDefined()
       expect(project.mixerState).toBeDefined()
       expect(project.operationLog).toEqual({
         baseRevision: 0,
@@ -508,9 +515,10 @@ describe('StorageService', () => {
       expect(item.name).toBe('Test Project')
       expect(item.trackCount).toBe(0)
       expect(item.clipCount).toBe(0)
+      expect(item.durationSeconds).toBe(0)
     })
 
-    it('counts clips across tracks', () => {
+    it('counts clips across tracks and reports project duration', () => {
       const project = createProject('id', 'Test', {
         tracks: [
           {
@@ -567,6 +575,7 @@ describe('StorageService', () => {
       const item = createProjectListItem(project)
       expect(item.trackCount).toBe(2)
       expect(item.clipCount).toBe(2)
+      expect(item.durationSeconds).toBe(2)
     })
   })
 
@@ -574,7 +583,7 @@ describe('StorageService', () => {
     it('serializes project JSON for reusable file export flows', () => {
       const project = createMockProject()
 
-      expect(JSON.parse(serializeProjectToJson(project))).toEqual(project)
+      expect(JSON.parse(serializeProjectToJson(project))).toEqual(normalizeProject(project))
     })
 
     it('preserves fractional BPM values in project JSON exports', () => {
@@ -673,6 +682,7 @@ describe('StorageService', () => {
     it('exports store names', () => {
       expect(STORES.PROJECTS).toBe('projects')
       expect(STORES.AUDIO_BUFFERS).toBe('audioBuffers')
+      expect(STORES.RECOVERY_SNAPSHOTS).toBe('recoverySnapshots')
     })
   })
 
@@ -683,6 +693,137 @@ describe('StorageService', () => {
 
     it('throws when not initialized for load', async () => {
       await expect(service.loadProject('test-id')).rejects.toThrow(StorageError)
+    })
+
+    it('throws when not initialized for recovery snapshots', async () => {
+      await expect(
+        service.saveRecoverySnapshot({
+          id: 'recovery:test-id',
+          projectId: 'test-id',
+          project: createMockProject(),
+          createdAt: 1,
+          updatedAt: 2,
+        })
+      ).rejects.toThrow(StorageError)
+    })
+  })
+
+  describe('recovery snapshots', () => {
+    it('saves recovery snapshots separately from normal projects', async () => {
+      const request: Partial<IDBRequest> = {}
+      const put = vi.fn(() => request)
+      const transaction = {
+        objectStore: vi.fn(() => ({ put })),
+      }
+
+      ;(service as unknown as { db: IDBDatabase }).db = {
+        transaction: vi.fn(() => transaction),
+        close: vi.fn(),
+      } as unknown as IDBDatabase
+
+      const snapshot = {
+        id: 'recovery:test-id',
+        projectId: 'test-id',
+        project: createMockProject(),
+        createdAt: 1,
+        updatedAt: 2,
+      }
+      const saving = service.saveRecoverySnapshot(snapshot)
+      request.onsuccess?.call(request as IDBRequest, {} as Event)
+
+      await saving
+
+      expect((service as unknown as { db: IDBDatabase }).db.transaction).toHaveBeenCalledWith(
+        [STORES.RECOVERY_SNAPSHOTS],
+        'readwrite'
+      )
+      expect(put).toHaveBeenCalledWith(expect.objectContaining({ id: 'recovery:test-id' }))
+    })
+
+    it('lists recovery snapshots newest first', async () => {
+      const request: Partial<IDBRequest> = {
+        result: [
+          {
+            id: 'recovery:old',
+            projectId: 'old',
+            project: createProject('old', 'Old', createMockTimeline()),
+            createdAt: 1,
+            updatedAt: 10,
+          },
+          {
+            id: 'recovery:new',
+            projectId: 'new',
+            project: createProject('new', 'New', createMockTimeline()),
+            createdAt: 1,
+            updatedAt: 20,
+          },
+        ],
+      }
+      const getAll = vi.fn(() => request)
+      const transaction = {
+        objectStore: vi.fn(() => ({ getAll })),
+      }
+
+      ;(service as unknown as { db: IDBDatabase }).db = {
+        transaction: vi.fn(() => transaction),
+        close: vi.fn(),
+      } as unknown as IDBDatabase
+
+      const listing = service.listRecoverySnapshots()
+      request.onsuccess?.call(request as IDBRequest, {} as Event)
+
+      await expect(listing).resolves.toEqual([
+        expect.objectContaining({ id: 'recovery:new' }),
+        expect.objectContaining({ id: 'recovery:old' }),
+      ])
+    })
+
+    it('cleans up stale and excess recovery snapshots', async () => {
+      const deleteSnapshot = vi.fn()
+      const transaction = {
+        objectStore: vi.fn(() => ({ delete: deleteSnapshot })),
+        oncomplete: null as (() => void) | null,
+        onerror: null as (() => void) | null,
+        error: null,
+      }
+      vi.spyOn(service, 'listRecoverySnapshots').mockResolvedValue([
+        {
+          id: 'recovery:keep',
+          projectId: 'keep',
+          project: createProject('keep', 'Keep', createMockTimeline()),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+        {
+          id: 'recovery:old',
+          projectId: 'old',
+          project: createProject('old', 'Old', createMockTimeline()),
+          createdAt: 1,
+          updatedAt: 1,
+        },
+        {
+          id: 'recovery:extra',
+          projectId: 'extra',
+          project: createProject('extra', 'Extra', createMockTimeline()),
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        },
+      ])
+
+      ;(service as unknown as { db: IDBDatabase }).db = {
+        transaction: vi.fn(() => transaction),
+        close: vi.fn(),
+      } as unknown as IDBDatabase
+
+      const cleanup = service.cleanupRecoverySnapshots({ maxAgeMs: 100, maxSnapshots: 2 })
+      await Promise.resolve()
+      transaction.oncomplete?.()
+
+      await cleanup
+
+      expect(deleteSnapshot).toHaveBeenCalledWith('recovery:old')
+      expect(deleteSnapshot).toHaveBeenCalledWith('recovery:extra')
+      expect(deleteSnapshot).not.toHaveBeenCalledWith('recovery:keep')
     })
   })
 

@@ -1,4 +1,11 @@
-import { useState, useRef, useEffect, useCallback } from 'react'
+import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
+import { FileJson, Package } from 'lucide-react'
+
+export interface AppHeaderRecentProject {
+  id: string
+  name: string
+  detail: string
+}
 
 export interface AppHeaderProps {
   isExporting?: boolean
@@ -24,6 +31,9 @@ export interface AppHeaderProps {
   onImportAudio?: () => void
   onImportPortableProject?: () => void
   onOpenSavedProjects?: () => void
+  recentProjects?: AppHeaderRecentProject[]
+  onOpenRecentProject?: (recentProjectId: string) => void
+  onRefreshRecentProjects?: () => void
   onExportProjectFile?: () => void
   onExportPortableProject?: () => void
   onExportWAV?: () => void
@@ -63,19 +73,27 @@ export interface AppHeaderProps {
 
 interface DropdownItemProps {
   label: string
+  icon?: ReactNode
   shortcut?: string
   onClick?: () => void
   disabled?: boolean
 }
 
-function DropdownItem({ label, shortcut, onClick, disabled }: DropdownItemProps) {
+function DropdownItem({ label, icon, shortcut, onClick, disabled }: DropdownItemProps) {
   return (
     <button
       className={`app-header__dropdown-item${disabled ? ' app-header__dropdown-item--disabled' : ''}`}
       onClick={onClick}
       disabled={disabled}
     >
-      <span>{label}</span>
+      <span className="app-header__dropdown-label">
+        {icon && (
+          <span className="app-header__dropdown-icon" aria-hidden="true">
+            {icon}
+          </span>
+        )}
+        <span>{label}</span>
+      </span>
       {shortcut && <span className="app-header__dropdown-shortcut">{shortcut}</span>}
     </button>
   )
@@ -109,6 +127,9 @@ export function AppHeader({
   onImportAudio,
   onImportPortableProject,
   onOpenSavedProjects,
+  recentProjects = [],
+  onOpenRecentProject,
+  onRefreshRecentProjects,
   onExportProjectFile,
   onExportPortableProject,
   onExportWAV,
@@ -146,12 +167,16 @@ export function AppHeader({
   canSelectAll = false,
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
+  const [isOpenRecentExpanded, setIsOpenRecentExpanded] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
   const [draftProjectName, setDraftProjectName] = useState(projectName)
   const navRef = useRef<HTMLElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
 
-  const closeMenu = useCallback(() => setOpenMenu(null), [])
+  const closeMenu = useCallback(() => {
+    setOpenMenu(null)
+    setIsOpenRecentExpanded(false)
+  }, [])
 
   const beginRename = useCallback(() => {
     setDraftProjectName(projectName)
@@ -170,9 +195,18 @@ export function AppHeader({
     setIsRenaming(false)
   }, [projectName])
 
-  const toggleMenu = useCallback((menu: string) => {
-    setOpenMenu((prev) => (prev === menu ? null : menu))
-  }, [])
+  const toggleMenu = useCallback(
+    (menu: string) => {
+      setOpenMenu((prev) => {
+        const next = prev === menu ? null : menu
+        if (next !== 'file') {
+          setIsOpenRecentExpanded(false)
+        }
+        return next
+      })
+    },
+    []
+  )
 
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
@@ -241,19 +275,40 @@ export function AppHeader({
                   shortcut="⌘O"
                   onClick={() => handleItem(onLoadProject)}
                 />
+                <DropdownItem
+                  label="Open Recent"
+                  onClick={() => {
+                    onRefreshRecentProjects?.()
+                    setIsOpenRecentExpanded((current) => !current)
+                  }}
+                  disabled={recentProjects.length === 0}
+                />
+                {isOpenRecentExpanded &&
+                  recentProjects.map((project) => (
+                    <DropdownItem
+                      key={project.id}
+                      label={project.name}
+                      shortcut={project.detail}
+                      onClick={() => handleItem(() => onOpenRecentProject?.(project.id))}
+                    />
+                  ))}
                 <DropdownItem label="Import Audio…" onClick={() => handleItem(onImportAudio)} />
                 <DropdownItem
                   label="Import Portable Project…"
                   onClick={() => handleItem(onImportPortableProject)}
                 />
                 <DropdownItem
-                  label="Open Saved Project"
+                  label="Projects"
                   onClick={() => handleItem(onOpenSavedProjects)}
                 />
                 <DropdownItem label="Rename Project…" onClick={() => handleItem(beginRename)} />
                 <DropdownItem
                   label="Project Settings…"
                   onClick={() => handleItem(onShowProjectSettings)}
+                />
+                <DropdownItem
+                  label="Project Assets"
+                  onClick={() => handleItem(onShowAssetManager)}
                 />
                 <DropdownSeparator />
                 <DropdownItem
@@ -267,11 +322,13 @@ export function AppHeader({
                   onClick={() => handleItem(onSaveAsProject)}
                 />
                 <DropdownItem
-                  label="Export Project File"
+                  label="Export Project JSON"
+                  icon={<FileJson size={14} strokeWidth={2} />}
                   onClick={() => handleItem(onExportProjectFile)}
                 />
                 <DropdownItem
-                  label="Export Portable Project"
+                  label="Export Portable Project Bundle"
+                  icon={<Package size={14} strokeWidth={2} />}
                   onClick={() => handleItem(onExportPortableProject)}
                 />
                 <DropdownSeparator />

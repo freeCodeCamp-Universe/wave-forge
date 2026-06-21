@@ -14,6 +14,7 @@ export interface ProjectAssetReference {
   kind: ProjectAssetKind
   name: string
   trackName: string
+  usageCount: number
   runtimeUrl?: string
   duration?: number
   sampleRate?: number
@@ -27,6 +28,7 @@ export interface ProjectAssetManagerItem {
   size: number
   duration: number
   sampleRate: number
+  usageCount: number
   status: ProjectAssetStatus
   runtimeUrl?: string
 }
@@ -38,6 +40,22 @@ export const collectProjectAssetReferences = (
   timeline: TimelineState
 ): Map<string, ProjectAssetReference> => {
   const references = new Map<string, ProjectAssetReference>()
+  const addReference = (reference: Omit<ProjectAssetReference, 'usageCount'>) => {
+    const existing = references.get(reference.id)
+
+    if (existing) {
+      references.set(reference.id, {
+        ...existing,
+        usageCount: existing.usageCount + 1,
+        runtimeUrl: existing.runtimeUrl ?? reference.runtimeUrl,
+        duration: existing.duration ?? reference.duration,
+        sampleRate: existing.sampleRate ?? reference.sampleRate,
+      })
+      return
+    }
+
+    references.set(reference.id, { ...reference, usageCount: 1 })
+  }
 
   for (const track of timeline.tracks) {
     if (track.instrument?.kind === 'sampler') {
@@ -45,7 +63,7 @@ export const collectProjectAssetReferences = (
       const runtimeUrl = track.instrument.sampleBufferId
 
       if (assetId) {
-        references.set(assetId, {
+        addReference({
           id: assetId,
           kind: 'sample',
           name: track.instrument.sampleName ?? 'Sampler sample',
@@ -62,7 +80,7 @@ export const collectProjectAssetReferences = (
       const assetId = getClipAudioAssetId(clip)
       if (!assetId) continue
 
-      references.set(assetId, {
+      addReference({
         id: assetId,
         kind: getClipKind(clip.name),
         name: clip.name,
@@ -111,6 +129,7 @@ export const createProjectAssetManagerItems = (
       size: record?.blob.size ?? 0,
       duration: record?.duration || reference.duration || 0,
       sampleRate: record?.sampleRate || reference.sampleRate || 0,
+      usageCount: reference.usageCount,
       status: record || isObjectUrl(reference.runtimeUrl) ? 'used' : 'missing',
       runtimeUrl: reference.runtimeUrl,
     })
@@ -126,6 +145,7 @@ export const createProjectAssetManagerItems = (
       size: record.blob.size,
       duration: record.duration,
       sampleRate: record.sampleRate,
+      usageCount: 0,
       status: 'unused',
     })
   }

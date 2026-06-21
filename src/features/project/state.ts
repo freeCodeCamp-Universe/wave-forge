@@ -7,6 +7,13 @@ export const PROJECT_SCHEMA_VERSION = 2
 export interface ProjectMetadata {
   schemaVersion: number
   revision: number
+  author?: string
+  notes?: string
+  genre?: string
+  createdDate?: string
+  lastModified?: string
+  bpm?: number
+  timeSignature?: [number, number]
   lastOperationId?: string
   migratedFromVersion?: number
 }

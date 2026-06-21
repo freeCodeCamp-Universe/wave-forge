@@ -22,13 +22,15 @@ interface UseExportReturn {
     audioBlobs: Map<string, Blob>,
     filename?: string,
     mixerState?: MixerState,
-    renderRange?: { startTime: number; duration: number }
+    renderRange?: { startTime: number; duration: number },
+    onRenderProgress?: (progress: RenderProgress) => void
   ) => Promise<boolean>
   exportStems: (
     timeline: TimelineState,
     audioBlobs: Map<string, Blob>,
     projectName: string,
-    mixerState?: MixerState
+    mixerState?: MixerState,
+    onRenderProgress?: (progress: RenderProgress) => void
   ) => Promise<boolean>
 }
 
@@ -60,7 +62,8 @@ export const useExport = (): UseExportReturn => {
       audioBlobs: Map<string, Blob>,
       filename = 'export.wav',
       mixerState?: MixerState,
-      renderRange?: { startTime: number; duration: number }
+      renderRange?: { startTime: number; duration: number },
+      onRenderProgress?: (progress: RenderProgress) => void
     ): Promise<boolean> => {
       if (status === 'exporting') return false
 
@@ -94,6 +97,7 @@ export const useExport = (): UseExportReturn => {
           (p: RenderProgress) => {
             setPhase(p.phase)
             setProgress(p.progress)
+            onRenderProgress?.(p)
           }
         )
 
@@ -130,7 +134,8 @@ export const useExport = (): UseExportReturn => {
       timeline: TimelineState,
       audioBlobs: Map<string, Blob>,
       projectName: string,
-      mixerState?: MixerState
+      mixerState?: MixerState,
+      onRenderProgress?: (progress: RenderProgress) => void
     ): Promise<boolean> => {
       if (status === 'exporting') return false
 
@@ -172,8 +177,12 @@ export const useExport = (): UseExportReturn => {
               mixerState,
             },
             (p: RenderProgress) => {
-              setPhase(p.phase)
-              setProgress((index + p.progress) / jobs.length)
+              const reportedPhase =
+                p.phase === 'complete' && index < jobs.length - 1 ? 'rendering' : p.phase
+              const totalProgress = (index + p.progress) / jobs.length
+              setPhase(reportedPhase)
+              setProgress(totalProgress)
+              onRenderProgress?.({ phase: reportedPhase, progress: totalProgress })
             }
           )
 
