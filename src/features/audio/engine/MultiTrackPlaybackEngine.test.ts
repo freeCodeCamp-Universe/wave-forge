@@ -23,7 +23,7 @@ import {
   toggleChannelSolo,
 } from '../../mixer/operations'
 import { setAutomationPoint } from '../../timeline/automation'
-import { SimpleSynth, SamplerInstrument } from '../synth'
+import { DrumKitInstrument, SimpleSynth, SamplerInstrument } from '../synth'
 
 const getToneGainMock = () =>
   Tone.Gain as unknown as {
@@ -257,6 +257,35 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
       engine.dispose()
       auditionSpy.mockRestore()
       noteOnSpy.mockRestore()
+    }
+  })
+
+  it('auditions MIDI notes through DrumKitInstrument for Drum Kit tracks', async () => {
+    const drumAuditionSpy = vi.spyOn(DrumKitInstrument.prototype, 'auditionNote')
+    const synthAuditionSpy = vi.spyOn(SimpleSynth.prototype, 'auditionNote')
+    const track = {
+      ...createTrack('track-1', 'Drums', 'midi'),
+      instrument: {
+        kind: 'drumKit' as const,
+        waveform: 'triangle' as const,
+        volume: 0.8,
+      },
+    }
+    const timeline: TimelineState = { ...createTimelineState(), tracks: [track] }
+    const mixerState = createMixerStateFromTracks(timeline.tracks)
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, mixerState)
+
+      await expect(engine.auditionNote('track-1', 36, 100)).resolves.toBe(true)
+
+      expect(drumAuditionSpy).toHaveBeenCalledWith(36, 100, 0.75)
+      expect(synthAuditionSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      drumAuditionSpy.mockRestore()
+      synthAuditionSpy.mockRestore()
     }
   })
 
@@ -541,6 +570,55 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(rawContext.createGain.mock.results[0].value.gain.value).toBe(0.5)
 
     engine.dispose()
+  })
+
+  it('schedules MIDI clips through DrumKitInstrument for Drum Kit tracks', async () => {
+    const triggerSpy = vi.spyOn(DrumKitInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'drum-clip',
+      'Drum Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'kick',
+          pitch: 36,
+          startBeat: 0,
+          durationBeats: 0.25,
+          velocity: 110,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Drums', 'midi'),
+          instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(36, 42, 0.125, 110)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
   })
 
   it('schedules MIDI clips starting later at their absolute transport time', async () => {

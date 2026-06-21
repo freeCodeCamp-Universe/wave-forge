@@ -77,6 +77,12 @@ const WAVEFORM_OPTIONS: TrackInstrumentWaveform[] = ['sine', 'triangle', 'square
 const getDeviceLabel = (effectType: EffectType) =>
   DEVICE_OPTIONS.find((option) => option.value === effectType)?.label ?? effectType
 
+const getInstrumentLabel = (kind: TrackInstrumentSettings['kind']): string => {
+  if (kind === 'sampler') return 'Sampler'
+  if (kind === 'drumKit') return 'Drum Kit'
+  return 'MIDI'
+}
+
 const getNumberParam = (
   params: MixerInsertParams,
   key: keyof MixerInsertParams,
@@ -450,9 +456,7 @@ const TrackInspector = ({
     <div className="track-inspector">
       <div className="track-inspector__header">
         <h2 className="track-inspector__title">{track.name}</h2>
-        <span className="track-inspector__type">
-          {instrument.kind === 'sampler' ? 'Sampler' : 'MIDI'}
-        </span>
+        <span className="track-inspector__type">{getInstrumentLabel(instrument.kind)}</span>
       </div>
 
       <div className="track-inspector__body" data-testid="track-inspector-body">
@@ -493,7 +497,7 @@ const TrackInspector = ({
         >
           <div className="instrument-panel" aria-label="MIDI instrument settings">
             <label className="instrument-control">
-              <span className="instrument-control__label">Type</span>
+              <span className="instrument-control__label">Instrument Type</span>
               <select
                 className="instrument-control__select"
                 value={instrument.kind}
@@ -503,8 +507,9 @@ const TrackInspector = ({
                   })
                 }
               >
-                <option value="simple-synth">SimpleSynth</option>
-                <option value="sampler">SamplerInstrument</option>
+                <option value="simple-synth">Simple Synth</option>
+                <option value="sampler">Sampler</option>
+                <option value="drumKit">Drum Kit</option>
               </select>
             </label>
             <label className="instrument-control">
@@ -512,7 +517,7 @@ const TrackInspector = ({
               <select
                 className="instrument-control__select"
                 value={instrument.waveform}
-                disabled={instrument.kind === 'sampler'}
+                disabled={instrument.kind === 'sampler' || instrument.kind === 'drumKit'}
                 onChange={(event) =>
                   onInstrumentChange?.({
                     waveform: event.target.value as TrackInstrumentWaveform,

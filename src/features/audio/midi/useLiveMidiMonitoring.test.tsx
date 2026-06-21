@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createTimelineState, createTrack, type TimelineState } from '../../timeline/types'
 import type { MidiDevice } from './MidiManager'
 import { useLiveMidiMonitoring, type LiveMidiSynth } from './useLiveMidiMonitoring'
+import { DrumKitInstrument, SimpleSynth } from '../synth'
 
 interface MockMidiInput {
   onmidimessage: ((event: { data: Uint8Array }) => void) | null
@@ -109,6 +110,100 @@ describe('useLiveMidiMonitoring', () => {
     })
 
     expect(synth.noteOn).toHaveBeenCalledWith(67, undefined, 32)
+  })
+
+  it('triggers DrumKitInstrument for armed Drum Kit tracks from MIDI input', async () => {
+    const drumNoteOnSpy = vi.spyOn(DrumKitInstrument.prototype, 'noteOn')
+    const synthNoteOnSpy = vi.spyOn(SimpleSynth.prototype, 'noteOn')
+    const input: MockMidiInput = { onmidimessage: null }
+    const createAudioParam = () => ({
+      value: 0,
+      cancelScheduledValues: vi.fn(),
+      setValueAtTime: vi.fn(),
+      linearRampToValueAtTime: vi.fn(),
+      exponentialRampToValueAtTime: vi.fn(),
+    })
+    class FakeAudioContext {
+      currentTime = 0
+      sampleRate = 44100
+      state = 'running'
+      destination = { connect: vi.fn(), disconnect: vi.fn() }
+      resume = vi.fn()
+      close = vi.fn()
+      createGain = vi.fn(() => ({
+        gain: createAudioParam(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }))
+      createOscillator = vi.fn(() => ({
+        type: 'sine',
+        frequency: createAudioParam(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        onended: null,
+      }))
+      createBufferSource = vi.fn(() => ({
+        buffer: null,
+        playbackRate: createAudioParam(),
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        start: vi.fn(),
+        stop: vi.fn(),
+        onended: null,
+      }))
+      createBiquadFilter = vi.fn(() => ({
+        type: 'lowpass',
+        frequency: createAudioParam(),
+        Q: { value: 1 },
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+      }))
+      createBuffer = vi.fn((channels: number, length: number, sampleRate: number) => ({
+        numberOfChannels: channels,
+        length,
+        sampleRate,
+        duration: length / sampleRate,
+        getChannelData: vi.fn(() => new Float32Array(length)),
+      }))
+    }
+    const originalAudioContext = window.AudioContext
+
+    Object.defineProperty(window, 'AudioContext', {
+      configurable: true,
+      value: FakeAudioContext,
+    })
+
+    try {
+      renderHook(() =>
+        useLiveMidiMonitoring({
+          availableMidiInputs: [createMidiInputDevice(input)],
+          selectedMidiInputId: 'input-1',
+          timeline: createArmedMidiTimeline({
+            instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+          }),
+        })
+      )
+
+      await waitFor(() => {
+        expect(input.onmidimessage).toBeTypeOf('function')
+      })
+
+      act(() => {
+        input.onmidimessage?.({ data: new Uint8Array([0x90, 36, 110]) })
+      })
+
+      expect(drumNoteOnSpy).toHaveBeenCalledWith(36, undefined, 110)
+      expect(synthNoteOnSpy).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'AudioContext', {
+        configurable: true,
+        value: originalAudioContext,
+      })
+      drumNoteOnSpy.mockRestore()
+      synthNoteOnSpy.mockRestore()
+    }
   })
 
   it('ignores MIDI when no MIDI track is armed', async () => {

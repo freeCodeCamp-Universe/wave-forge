@@ -1,5 +1,19 @@
 import { vi } from 'vitest'
 
+if (!URL.createObjectURL) {
+  Object.defineProperty(URL, 'createObjectURL', {
+    configurable: true,
+    value: vi.fn(() => 'blob:mock-url'),
+  })
+}
+
+if (!URL.revokeObjectURL) {
+  Object.defineProperty(URL, 'revokeObjectURL', {
+    configurable: true,
+    value: vi.fn(),
+  })
+}
+
 const mockTransport = {
   bpm: { value: 120 },
   state: 'stopped',
@@ -31,13 +45,18 @@ const mockContext = {
         cancelScheduledValues: vi.fn(),
         setValueAtTime: vi.fn(),
         linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
       },
       connect: vi.fn(),
       disconnect: vi.fn(),
     })),
     createOscillator: vi.fn(() => ({
       type: 'sine',
-      frequency: { setValueAtTime: vi.fn() },
+      frequency: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
       connect: vi.fn(),
       disconnect: vi.fn(),
       start: vi.fn(),
@@ -52,6 +71,26 @@ const mockContext = {
       start: vi.fn(),
       stop: vi.fn(),
       onended: null,
+    })),
+    createBiquadFilter: vi.fn(() => ({
+      type: 'lowpass',
+      frequency: {
+        value: 350,
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
+      Q: { value: 1 },
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    })),
+    sampleRate: 44100,
+    createBuffer: vi.fn((channels: number, length: number, sampleRate: number) => ({
+      numberOfChannels: channels,
+      length,
+      sampleRate,
+      duration: length / sampleRate,
+      getChannelData: vi.fn(() => new Float32Array(length)),
     })),
     decodeAudioData: vi.fn().mockResolvedValue({ duration: 1 }),
   },

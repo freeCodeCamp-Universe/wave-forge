@@ -8,6 +8,11 @@ import PianoRoll, {
   createSeededRandom,
   createPianoRollChordNotes,
   getPianoRollChordPitches,
+  getPianoRollCreatedNoteDuration,
+  getPianoRollDrumName,
+  getPianoRollDrumNoteClassName,
+  getPianoRollDrumRowClassName,
+  getPianoRollDrumRows,
   getPianoRollLayout,
   getPianoRollFollowScrollLeft,
   getPianoRollGridLines,
@@ -21,6 +26,7 @@ import PianoRoll, {
   humanizeMidiNoteVelocities,
   interpolateVelocityAtX,
   isMidiNoteInPianoRollViewport,
+  isPrimaryPianoRollDrumRow,
   isPitchInScale,
   getMidiVelocityValue,
   millisecondsToBeats,
@@ -82,16 +88,19 @@ const VelocityPaintHarness = ({
   clip,
   onUpdateMidiNotes,
   onBeginMidiEdit,
+  editorMode = 'piano',
 }: {
   clip: Clip
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
+  editorMode?: 'piano' | 'drum'
 }) => {
   const [notes, setNotes] = useState(clip.notes ?? [])
 
   return (
     <PianoRoll
       selectedClip={{ ...clip, notes }}
+      editorMode={editorMode}
       onBeginMidiEdit={onBeginMidiEdit}
       onUpdateMidiNotes={(nextNotes) => {
         setNotes(nextNotes)
@@ -611,6 +620,13 @@ describe('PianoRoll', () => {
     expect(screen.getByTitle('Double-click to delete')).toBeInTheDocument()
   })
 
+  it('does not render an in-editor Piano/Drum mode toggle', () => {
+    render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.queryByRole('button', { name: 'Piano Editor' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Drum Editor' })).not.toBeInTheDocument()
+  })
+
   it('renders same-track ghost notes only when enabled', () => {
     render(
       <PianoRoll
@@ -749,10 +765,8 @@ describe('PianoRoll', () => {
     render(<PianoRoll selectedClip={midiClip} onUpdateMidiNotes={vi.fn()} />)
 
     const header = document.querySelector('.piano-roll__header')!
-    const title = header.querySelector<HTMLElement>('.piano-roll__title')
     const controls = header.querySelector<HTMLElement>('.piano-roll__header-controls')
 
-    expect(title).toBeInTheDocument()
     expect(controls).toBeInTheDocument()
     expect(header).toContainElement(controls)
     expect(screen.getByRole('group', { name: 'Grid and snap controls' })).toBeInTheDocument()
@@ -1533,6 +1547,292 @@ describe('PianoRoll', () => {
     expect(pitchLabels[pitchLabels.length - 1]).toBe('A0')
     expect(pitchLabels).not.toContain('C#8')
     expect(pitchLabels).not.toContain('G#0')
+  })
+
+  it('builds playable Drum Kit rows with named drum labels', () => {
+    expect(getPianoRollDrumRows()).toEqual([50, 49, 47, 46, 45, 42, 39, 38, 36])
+    expect(getPianoRollDrumRows([36, 38, 42], true)).toEqual([42, 38, 36])
+    expect(getPianoRollDrumName(36)).toBe('Kick')
+    expect(getPianoRollDrumName(38)).toBe('Snare')
+    expect(getPianoRollDrumName(42)).toBe('Closed Hat')
+    expect(getPianoRollDrumNoteClassName(36)).toBe('kick')
+    expect(getPianoRollDrumNoteClassName(38)).toBe('snare')
+    expect(getPianoRollDrumNoteClassName(42)).toBe('hat')
+    expect(isPrimaryPianoRollDrumRow(36)).toBe(true)
+    expect(isPrimaryPianoRollDrumRow(38)).toBe(true)
+    expect(isPrimaryPianoRollDrumRow(42)).toBe(true)
+    expect(isPrimaryPianoRollDrumRow(46)).toBe(true)
+    expect(isPrimaryPianoRollDrumRow(49)).toBe(false)
+    expect(getPianoRollDrumRowClassName(36)).toContain('piano-roll__pitch-row--drum-primary')
+    expect(getPianoRollDrumRowClassName(45)).toContain('piano-roll__pitch-row--drum-secondary')
+    expect(
+      getPianoRollCreatedNoteDuration({
+        isDrumMode: true,
+        isFixedDrumLengthEnabled: true,
+        snapIncrement: 0.25,
+        inheritedDurationBeats: 2,
+      })
+    ).toBe(0.25)
+    expect(
+      getPianoRollCreatedNoteDuration({
+        isDrumMode: true,
+        isFixedDrumLengthEnabled: false,
+        snapIncrement: 0.25,
+        inheritedDurationBeats: 2,
+      })
+    ).toBe(2)
+  })
+
+  it('renders piano rows in Piano Roll and drum rows in Drum Editor mode', () => {
+    const { rerender } = render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ id: 'kick', pitch: 36, startBeat: 0, durationBeats: 1, velocity: 90 }],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('C2')).toBeInTheDocument()
+    expect(screen.queryByText('Kick')).not.toBeInTheDocument()
+
+    rerender(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ id: 'kick', pitch: 36, startBeat: 0, durationBeats: 1, velocity: 90 }],
+        }}
+        editorMode="drum"
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Kick')).toBeInTheDocument()
+    expect(screen.queryByText('C2')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.piano-roll__pitch-label')).toHaveLength(0)
+    expect(document.querySelectorAll('.piano-roll__drum-label')).toHaveLength(
+      getPianoRollDrumRows().length
+    )
+  })
+
+  it('emphasizes primary drum rows in Drum Editor', () => {
+    render(
+      <PianoRoll selectedClip={editableMidiClip} editorMode="drum" onUpdateMidiNotes={vi.fn()} />
+    )
+
+    const rows = Array.from(document.querySelectorAll<HTMLElement>('.piano-roll__pitch-row'))
+    const kickRow = rows.find((row) => row.textContent?.includes('Kick'))
+    const snareRow = rows.find((row) => row.textContent?.includes('Snare'))
+    const closedHatRow = rows.find((row) => row.textContent?.includes('Closed Hat'))
+    const lowTomRow = rows.find((row) => row.textContent?.includes('Low Tom'))
+
+    expect(kickRow).toHaveClass(
+      'piano-roll__pitch-row--drum-primary',
+      'piano-roll__pitch-row--drum-kick'
+    )
+    expect(snareRow).toHaveClass(
+      'piano-roll__pitch-row--drum-primary',
+      'piano-roll__pitch-row--drum-snare'
+    )
+    expect(closedHatRow).toHaveClass(
+      'piano-roll__pitch-row--drum-primary',
+      'piano-roll__pitch-row--drum-hat'
+    )
+    expect(lowTomRow).toHaveClass(
+      'piano-roll__pitch-row--drum-secondary',
+      'piano-roll__pitch-row--drum-tom'
+    )
+  })
+
+  it('shows Fixed Drum Length in Drum Editor', () => {
+    render(
+      <PianoRoll selectedClip={editableMidiClip} editorMode="drum" onUpdateMidiNotes={vi.fn()} />
+    )
+
+    expect(screen.getByLabelText('Fixed Drum Length')).toBeChecked()
+  })
+
+  it('creates fixed-length drum hits at one grid cell by default', () => {
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(
+        <PianoRoll
+          selectedClip={{ ...editableMidiClip, notes: [] }}
+          editorMode="drum"
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.change(screen.getByTitle('Snap resolution'), { target: { value: '1/16' } })
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
+        clientY: getPianoRollDrumRows().indexOf(36) * 20 + 2,
+      })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({ pitch: 36, durationBeats: 0.25 }),
+      ])
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
+  })
+
+  it('renders drum lanes when opened as the Drum Editor', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [{ id: 'kick', pitch: 36, startBeat: 0, durationBeats: 1, velocity: 90 }],
+        }}
+        editorMode="drum"
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Kick')).toBeInTheDocument()
+  })
+
+  it('keeps notes and velocity bars aligned in Drum Editor', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'kick', pitch: 36, startBeat: 1, durationBeats: 1, velocity: 90 },
+            { id: 'snare', pitch: 38, startBeat: 2, durationBeats: 1, velocity: 70 },
+          ],
+        }}
+        editorMode="drum"
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByTitle('Velocity 90')).toBeInTheDocument()
+    expect(screen.getByTitle('Velocity 70')).toBeInTheDocument()
+
+    const drumRows = getPianoRollDrumRows()
+    const notes = Array.from(document.querySelectorAll<HTMLElement>('.piano-roll__note'))
+    expect(
+      notes.find(
+        (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + PIANO_ROLL_BEAT_WIDTH}px`
+      )
+    ).toHaveStyle({
+      top: `${drumRows.indexOf(36) * 20}px`,
+    })
+    expect(
+      notes.find(
+        (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + 2 * PIANO_ROLL_BEAT_WIDTH}px`
+      )
+    ).toHaveStyle({
+      top: `${drumRows.indexOf(38) * 20}px`,
+    })
+  })
+
+  it('renders Drum Editor notes as compact drum hits while preserving timing width', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'kick', pitch: 36, startBeat: 1, durationBeats: 2, velocity: 90 },
+            { id: 'hat', pitch: 42, startBeat: 4, durationBeats: 1, velocity: 70 },
+          ],
+        }}
+        editorMode="drum"
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const notes = Array.from(document.querySelectorAll<HTMLElement>('.piano-roll__note'))
+    const kick = notes.find(
+      (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + PIANO_ROLL_BEAT_WIDTH}px`
+    )
+    const hat = notes.find(
+      (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + 4 * PIANO_ROLL_BEAT_WIDTH}px`
+    )
+
+    expect(kick).toHaveClass('piano-roll__note--drum-hit', 'piano-roll__note--drum-kick')
+    expect(kick).toHaveStyle({
+      width: `${2 * PIANO_ROLL_BEAT_WIDTH}px`,
+    })
+    expect(kick?.style.getPropertyValue('--drum-hit-width')).toBe('16px')
+    expect(hat).toHaveClass('piano-roll__note--drum-hit', 'piano-roll__note--drum-hat')
+  })
+
+  it('creates Kick and Snare MIDI notes from Drum Editor rows', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect
+    HTMLElement.prototype.getBoundingClientRect = vi.fn(
+      () =>
+        ({
+          left: 0,
+          top: 0,
+          right: 1200,
+          bottom: 480,
+          width: 1200,
+          height: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect
+    )
+
+    try {
+      render(
+        <VelocityPaintHarness
+          clip={{
+            ...editableMidiClip,
+            notes: [],
+          }}
+          editorMode="drum"
+          onBeginMidiEdit={onBeginMidiEdit}
+          onUpdateMidiNotes={onUpdateMidiNotes}
+        />
+      )
+
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 70,
+        clientY: getPianoRollDrumRows().indexOf(36) * 20 + 2,
+      })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+      expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({ pitch: 36, startBeat: 1 }),
+      ])
+
+      fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+        clientX: PIANO_ROLL_GUTTER_WIDTH + 130,
+        clientY: getPianoRollDrumRows().indexOf(38) * 20 + 2,
+      })
+      fireEvent.mouseUp(document.querySelector('.piano-roll__grid')!)
+
+      expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+        expect.objectContaining({ pitch: 36, startBeat: 1 }),
+        expect.objectContaining({ pitch: 38, startBeat: 2 }),
+      ])
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect
+    }
   })
 
   it('folds the pitch grid to rows in the active scale', () => {

@@ -15,6 +15,7 @@ import type {
   MixerTrackChannel,
 } from '../../mixer/types'
 import { midiClipToScheduledNotes } from '../scheduler'
+import { DrumKitInstrument } from '../synth/DrumKitInstrument'
 import { SamplerInstrument } from '../synth/SamplerInstrument'
 import { SimpleSynth } from '../synth/SimpleSynth'
 import { applyClipGainEnvelope, getClipEnvelopeSeconds } from '../clipEnvelope'
@@ -92,9 +93,7 @@ const getDelayTailSeconds = (insert: MixerInsertSlot): number => {
   if (wet <= 0 || delayTime <= 0) return 0
   if (feedback <= 0) return delayTime
 
-  const repeatsToFloor = Math.ceil(
-    Math.log(OFFLINE_EFFECT_TAIL_FLOOR_GAIN) / Math.log(feedback)
-  )
+  const repeatsToFloor = Math.ceil(Math.log(OFFLINE_EFFECT_TAIL_FLOOR_GAIN) / Math.log(feedback))
   return clamp(delayTime * Math.max(1, repeatsToFloor), 0, MAX_OFFLINE_EFFECT_TAIL_SECONDS)
 }
 
@@ -363,15 +362,10 @@ export class OfflineRenderer {
       )
       panner.connect(outputDestination)
 
-      const sendGains = this.createOfflineTrackSends(
-        context,
-        mixerChannel?.sends ?? [],
-        auxBuses,
-        {
-          pre: input,
-          post: panner,
-        }
-      )
+      const sendGains = this.createOfflineTrackSends(context, mixerChannel?.sends ?? [], auxBuses, {
+        pre: input,
+        post: panner,
+      })
       this.applySendAutomation(context, timeline, track, config, mixerChannel, sendGains)
 
       tracks.set(track.id, { input, gain, panner, output: panner, sendGains })
@@ -561,9 +555,7 @@ export class OfflineRenderer {
     input.connect(dryGain)
     dryGain.connect(output)
     input.connect(
-      preDelaySeconds > 0
-        ? this.createPreDelayNode(context, preDelaySeconds, convolver)
-        : convolver
+      preDelaySeconds > 0 ? this.createPreDelayNode(context, preDelaySeconds, convolver) : convolver
     )
     convolver.connect(wetGain)
     wetGain.connect(output)
@@ -751,24 +743,29 @@ export class OfflineRenderer {
     instrumentGain.gain.value = instrument?.volume ?? 0.8
     instrumentGain.connect(trackInput)
     const synth =
-      instrument?.kind === 'sampler' && sampleRenderId
-        ? new SamplerInstrument({
+      instrument?.kind === 'drumKit'
+        ? new DrumKitInstrument({
             context,
             output: instrumentGain,
-            sampleBuffer: trackBuffers.get(sampleRenderId),
-            rootPitch: instrument.rootPitch,
-            attackSeconds: instrument.attackSeconds,
-            decaySeconds: instrument.decaySeconds,
-            sustainLevel: instrument.sustainLevel,
-            releaseSeconds: instrument.releaseSeconds,
-            trimStartSeconds: instrument.trimStartSeconds,
-            trimEndSeconds: instrument.trimEndSeconds,
           })
-        : new SimpleSynth({
-            context,
-            output: instrumentGain,
-            waveform: instrument?.waveform ?? 'triangle',
-          })
+        : instrument?.kind === 'sampler' && sampleRenderId
+          ? new SamplerInstrument({
+              context,
+              output: instrumentGain,
+              sampleBuffer: trackBuffers.get(sampleRenderId),
+              rootPitch: instrument.rootPitch,
+              attackSeconds: instrument.attackSeconds,
+              decaySeconds: instrument.decaySeconds,
+              sustainLevel: instrument.sustainLevel,
+              releaseSeconds: instrument.releaseSeconds,
+              trimStartSeconds: instrument.trimStartSeconds,
+              trimEndSeconds: instrument.trimEndSeconds,
+            })
+          : new SimpleSynth({
+              context,
+              output: instrumentGain,
+              waveform: instrument?.waveform ?? 'triangle',
+            })
 
     for (const scheduledNote of scheduledNotes) {
       const startSeconds = scheduledNote.transportTimeSeconds - config.startTime
@@ -853,7 +850,12 @@ export class OfflineRenderer {
 
     const hasSolo = mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
     const folderVolume = track.volume > 0 ? effective.volume / track.volume : effective.volume
-    if (effective.muted || mixerChannel.muted || (hasSolo && !effective.solo && !mixerChannel.soloed)) return 0
+    if (
+      effective.muted ||
+      mixerChannel.muted ||
+      (hasSolo && !effective.solo && !mixerChannel.soloed)
+    )
+      return 0
 
     return this.dbToGain(mixerChannel.volumeDb) * folderVolume
   }

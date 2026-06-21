@@ -493,6 +493,12 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getAllByRole('button', { name: 'Drum Editor' })[0])
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
+      'workspace-tab--active'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getAllByRole('button', { name: 'Timeline' })[0])
     expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
 
@@ -516,6 +522,7 @@ describe('App undo and redo history', () => {
 
     expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Piano Roll' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mixer' })).toBeInTheDocument()
     expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
     expect(screen.queryByText(/Focus:/)).not.toBeInTheDocument()
@@ -539,8 +546,16 @@ describe('App undo and redo history', () => {
     expect(document.querySelector('.piano-roll')).not.toBeInTheDocument()
     expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
 
+    fireEvent.click(screen.getByRole('button', { name: 'Drum Editor' }))
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
+      'workspace-tab--active'
+    )
+    expect(screen.getByText('Select a Drum Kit track to use Drum Editor.')).toBeInTheDocument()
+
     fireEvent.keyDown(window, { key: '1', altKey: true })
-    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
+      'workspace-tab--active'
+    )
   })
 
   it('edits selected clip metadata from the clip inspector', async () => {
@@ -1282,6 +1297,29 @@ describe('App track menu actions', () => {
       'MIDI Track 2',
     ])
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
+  })
+
+  it('adds Drum Track as a Drum Kit MIDI track and opens Drum Editor', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Drum Track' }))
+
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
+      'workspace-tab--active'
+    )
+    await waitFor(() =>
+      expect(screen.getByText('Select a MIDI clip to edit notes')).toBeInTheDocument()
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    expect(screen.getByText('This track uses Drum Kit. Open Drum Editor?')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open Drum Editor' }))
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
+      'workspace-tab--active'
+    )
+
+    expect(screen.getAllByText('Drum Track 1').length).toBeGreaterThan(0)
   })
 
   it('adds a bus track before master and exposes send routing to it', async () => {

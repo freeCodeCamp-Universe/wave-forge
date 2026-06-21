@@ -76,7 +76,7 @@ export interface AutomationLane {
 }
 
 export type TrackInstrumentWaveform = 'sine' | 'triangle' | 'square' | 'sawtooth'
-export type TrackInstrumentKind = 'simple-synth' | 'sampler'
+export type TrackInstrumentKind = 'simple-synth' | 'sampler' | 'drumKit'
 
 export interface TrackInstrumentSettings {
   kind?: TrackInstrumentKind
@@ -234,6 +234,14 @@ export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'
   eqMid: 0,
   eqHigh: 0,
   instrument: createDefaultInstrumentSettings(),
+})
+
+export const createDrumTrack = (id: TrackId, name: string): Track => ({
+  ...createTrack(id, name, 'midi'),
+  instrument: {
+    ...createDefaultInstrumentSettings(),
+    kind: 'drumKit',
+  },
 })
 
 export const createFolderTrack = (id: TrackId, name = 'Folder'): Track => ({

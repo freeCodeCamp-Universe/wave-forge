@@ -10,7 +10,7 @@ import {
 } from '../scheduler'
 import { findAutomationLane, interpolateAutomationValue } from '../../timeline/automation'
 import { EffectsChain } from '../effects/EffectsChain'
-import { SamplerInstrument, SimpleSynth } from '../synth'
+import { DrumKitInstrument, SamplerInstrument, SimpleSynth } from '../synth'
 import { error as logError } from '../../logging/logger'
 import type {
   MixerAuxBusChannel,
@@ -78,9 +78,10 @@ export class MultiTrackPlaybackEngine {
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
   private clipGainNodes: Map<string, Tone.Gain> = new Map()
-  private midiSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
+  private midiSynths: Map<string, SimpleSynth | SamplerInstrument | DrumKitInstrument> = new Map()
   private midiSynthSignatures: Map<string, string> = new Map()
-  private midiAuditionSynths: Map<string, SimpleSynth | SamplerInstrument> = new Map()
+  private midiAuditionSynths: Map<string, SimpleSynth | SamplerInstrument | DrumKitInstrument> =
+    new Map()
   private midiAuditionSynthSignatures: Map<string, string> = new Map()
   private midiEventIds: number[] = []
   private automationEventIds: number[] = []
@@ -409,7 +410,7 @@ export class MultiTrackPlaybackEngine {
     const time = this.getAudioContextTime()
     const synths = trackId
       ? [this.midiAuditionSynths.get(trackId)].filter(
-          (synth): synth is SimpleSynth | SamplerInstrument => Boolean(synth)
+          (synth): synth is SimpleSynth | SamplerInstrument | DrumKitInstrument => Boolean(synth)
         )
       : Array.from(this.midiAuditionSynths.values())
 
@@ -683,7 +684,11 @@ export class MultiTrackPlaybackEngine {
 
     const hasSolo = this.mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
     const folderVolume = track.volume > 0 ? effective.volume / track.volume : effective.volume
-    if (effective.muted || mixerChannel.muted || (hasSolo && !effective.solo && !mixerChannel.soloed)) {
+    if (
+      effective.muted ||
+      mixerChannel.muted ||
+      (hasSolo && !effective.solo && !mixerChannel.soloed)
+    ) {
       return 0
     }
 
@@ -900,7 +905,7 @@ export class MultiTrackPlaybackEngine {
     chain: TrackSignalChain,
     synthCache = this.midiSynths,
     signatureCache = this.midiSynthSignatures
-  ): Promise<SimpleSynth | SamplerInstrument | null> {
+  ): Promise<SimpleSynth | SamplerInstrument | DrumKitInstrument | null> {
     const signature = this.getInstrumentSignature(chain.track)
     const existing = synthCache.get(trackId)
     if (existing && signatureCache.get(trackId) === signature) return existing
@@ -948,6 +953,16 @@ export class MultiTrackPlaybackEngine {
       synthCache.set(trackId, sampler)
       signatureCache.set(trackId, signature)
       return sampler
+    }
+
+    if (chain.track.instrument?.kind === 'drumKit') {
+      const drumKit = new DrumKitInstrument({
+        context: audioContext,
+        output,
+      })
+      synthCache.set(trackId, drumKit)
+      signatureCache.set(trackId, signature)
+      return drumKit
     }
 
     const simpleSynth = new SimpleSynth({

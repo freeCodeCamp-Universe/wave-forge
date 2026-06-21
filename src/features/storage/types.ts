@@ -149,26 +149,33 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
     normalizeTimelineMarker(marker, timeline.timeSignature, index)
   ),
   tracks: sanitizeTrackFolderAssignments(
-    timeline.tracks.map((track) => ({
-      ...track,
-      type:
+    timeline.tracks.map((track) => {
+      const { pianoRollEditorMode: _legacyEditorMode, ...trackWithoutEditorMode } = track as typeof track & {
+        pianoRollEditorMode?: unknown
+      }
+      const trackType =
         track.type ??
         (track.clips.length > 0 &&
         track.clips.every((clip) => clip.type === 'midi') &&
         !track.clips.some((clip) => clip.type !== 'midi')
           ? 'midi'
-          : 'audio'),
-      parentFolderId: track.parentFolderId ?? null,
-      folderCollapsed: Boolean(track.folderCollapsed),
-      instrument:
-        track.type === 'folder'
-          ? undefined
-          : {
-              ...createDefaultInstrumentSettings(),
-              ...(track.instrument ?? {}),
-            },
-      clips: track.type === 'folder' ? [] : track.clips.map(normalizeClip),
-    }))
+          : 'audio')
+
+      return {
+        ...trackWithoutEditorMode,
+        type: trackType,
+        parentFolderId: track.parentFolderId ?? null,
+        folderCollapsed: Boolean(track.folderCollapsed),
+        instrument:
+          trackType === 'folder'
+            ? undefined
+            : {
+                ...createDefaultInstrumentSettings(),
+                ...(track.instrument ?? {}),
+              },
+        clips: trackType === 'folder' ? [] : track.clips.map(normalizeClip),
+      }
+    })
   ),
 })
 

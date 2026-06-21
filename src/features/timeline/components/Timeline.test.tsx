@@ -126,6 +126,19 @@ describe('Timeline track controls', () => {
     expect(screen.getByRole('button', { name: 'Solo Track 2' })).toBeInTheDocument()
   })
 
+  it('shows a DRUM badge in the track header for drum kit tracks', () => {
+    const timeline = createTimeline()
+    timeline.tracks[1] = {
+      ...timeline.tracks[1],
+      type: 'midi',
+      instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+    }
+
+    render(<Timeline timeline={timeline} selectedClipId={null} onSelectedClipChange={vi.fn()} />)
+
+    expect(screen.getAllByText('DRUM').length).toBeGreaterThan(0)
+  })
+
   it('assigns a dropped audio sample to a MIDI track', () => {
     const onSampleDrop = vi.fn()
     const timeline = createTimeline()
@@ -457,9 +470,9 @@ describe('Timeline track controls', () => {
     const input = screen.getByLabelText('Marker name for Marker 1')
     expect(input).toHaveAttribute('list', 'timeline-marker-section-names')
     expect(
-      Array.from(document.querySelectorAll<HTMLOptionElement>('#timeline-marker-section-names option')).map(
-        (option) => option.value
-      )
+      Array.from(
+        document.querySelectorAll<HTMLOptionElement>('#timeline-marker-section-names option')
+      ).map((option) => option.value)
     ).toEqual(['Intro', 'Verse', 'Chorus', 'Bridge', 'Outro'])
     fireEvent.change(input, { target: { value: 'Verse' } })
     fireEvent.keyDown(input, { key: 'Enter' })

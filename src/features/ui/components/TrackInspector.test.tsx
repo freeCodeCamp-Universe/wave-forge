@@ -21,18 +21,32 @@ describe('TrackInspector', () => {
       <TrackInspector track={createInspectorTrack()} onInstrumentChange={onInstrumentChange} />
     )
 
-    expect(screen.getByDisplayValue('SimpleSynth')).toBeInTheDocument()
+    const instrumentTypeSelect = screen.getByLabelText('Instrument Type')
+
+    expect(instrumentTypeSelect).toHaveDisplayValue('Simple Synth')
     expect(screen.getByLabelText('MIDI instrument settings')).toBeInTheDocument()
     expect(screen.getByDisplayValue('square')).toBeInTheDocument()
     expect(screen.getByText('50%')).toBeInTheDocument()
 
-    fireEvent.change(screen.getByDisplayValue('SimpleSynth'), { target: { value: 'sampler' } })
+    fireEvent.change(instrumentTypeSelect, { target: { value: 'sampler' } })
     fireEvent.change(screen.getByDisplayValue('square'), { target: { value: 'sawtooth' } })
     fireEvent.change(screen.getByRole('slider'), { target: { value: '0.25' } })
 
     expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'sampler' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ waveform: 'sawtooth' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ volume: 0.25 })
+  })
+
+  it('allows selecting Drum Kit as a MIDI track instrument', () => {
+    const onInstrumentChange = vi.fn()
+
+    render(
+      <TrackInspector track={createInspectorTrack()} onInstrumentChange={onInstrumentChange} />
+    )
+
+    fireEvent.change(screen.getByLabelText('Instrument Type'), { target: { value: 'drumKit' } })
+
+    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'drumKit' })
   })
 
   it('imports samples for sampler instruments', () => {
@@ -270,7 +284,7 @@ describe('TrackInspector', () => {
 
     const instrumentSection = screen.getByRole('button', { name: 'Instrument / Sampler' })
     expect(instrumentSection).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByDisplayValue('SimpleSynth')).toBeInTheDocument()
+    expect(screen.getByDisplayValue('Simple Synth')).toBeInTheDocument()
 
     fireEvent.click(instrumentSection)
 

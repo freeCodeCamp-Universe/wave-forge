@@ -2291,6 +2291,17 @@ button.mixer-slot {
   font-size: 0.62rem;
 }
 
+.timeline-track-controls__drum-badge {
+  flex: 0 0 auto;
+  margin-left: auto;
+  padding: 0.08rem 0.28rem;
+  border: 1px solid rgba(241, 190, 50, 0.58);
+  color: var(--accent-yellow, #f1be32);
+  background: rgba(10, 10, 35, 0.76);
+  font-size: 0.54rem;
+  line-height: 1.1;
+}
+
 .timeline-track-controls__name:hover,
 .timeline-track-controls__name:focus-visible,
 .timeline-track-controls__name-input:focus {
@@ -2330,6 +2341,10 @@ button.mixer-slot {
 
 .track-type-badge--midi {
   color: var(--accent-purple, #dbb8ff);
+}
+
+.track-type-badge--drum {
+  color: var(--accent-yellow, #f1be32);
 }
 
 .timeline-track-controls__row .track-btn {
@@ -4063,17 +4078,6 @@ button.mixer-slot {
   scrollbar-width: thin;
 }
 
-.piano-roll__title {
-  flex: 0 0 auto;
-  padding-top: 0.52rem;
-  font-family: var(--font-mono);
-  font-size: 0.7rem;
-  font-weight: 600;
-  color: var(--primary-color);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
 .piano-roll__info {
   align-self: center;
   font-family: var(--font-mono);
@@ -4447,6 +4451,72 @@ button.mixer-slot {
   background: rgba(153, 201, 255, 0.12);
 }
 
+.piano-roll__pitch-row--drum:nth-child(even) {
+  background: rgba(27, 27, 50, 0.28);
+}
+
+.piano-roll__pitch-row--drum {
+  border-bottom-color: rgba(59, 59, 79, 0.56);
+}
+
+.piano-roll__pitch-row--drum::after {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 64px;
+  height: 1px;
+  background: rgba(245, 246, 247, 0.06);
+  content: '';
+  pointer-events: none;
+}
+
+.piano-roll__pitch-row--drum-primary {
+  background:
+    linear-gradient(90deg, rgba(241, 190, 50, 0.14), transparent 42%), rgba(42, 42, 64, 0.82);
+  border-bottom-color: rgba(241, 190, 50, 0.32);
+}
+
+.piano-roll__pitch-row--drum-primary:nth-child(even) {
+  background:
+    linear-gradient(90deg, rgba(241, 190, 50, 0.16), transparent 42%), rgba(42, 42, 64, 0.92);
+}
+
+.piano-roll__pitch-row--drum-secondary {
+  background: rgba(27, 27, 50, 0.2);
+}
+
+.piano-roll__pitch-row--drum-secondary:nth-child(even) {
+  background: rgba(27, 27, 50, 0.32);
+}
+
+.piano-roll__pitch-row--drum-kick {
+  --drum-row-accent: var(--accent-yellow, #f1be32);
+}
+
+.piano-roll__pitch-row--drum-snare {
+  --drum-row-accent: var(--accent-red, #ffadad);
+}
+
+.piano-roll__pitch-row--drum-hat,
+.piano-roll__pitch-row--drum-cymbal {
+  --drum-row-accent: var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__pitch-row--drum-tom,
+.piano-roll__pitch-row--drum-percussion {
+  --drum-row-accent: var(--accent-purple, #dbb8ff);
+}
+
+.piano-roll__pitch-row--drum-primary::before {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  width: 3px;
+  background: var(--drum-row-accent, var(--accent-yellow, #f1be32));
+  content: '';
+}
+
 .piano-roll__pitch-row--out-of-scale {
   opacity: 0.58;
 }
@@ -4471,7 +4541,8 @@ button.mixer-slot {
   font-weight: 600;
 }
 
-.piano-roll__pitch-label {
+.piano-roll__pitch-label,
+.piano-roll__drum-label {
   border: 0;
   font-family: var(--font-mono);
   font-size: 0.55rem;
@@ -4489,9 +4560,27 @@ button.mixer-slot {
 }
 
 .piano-roll__pitch-label:hover,
-.piano-roll__pitch-label:focus-visible {
+.piano-roll__pitch-label:focus-visible,
+.piano-roll__drum-label:hover,
+.piano-roll__drum-label:focus-visible {
   color: var(--accent-blue, #99c9ff);
   outline: none;
+}
+
+.piano-roll__drum-label {
+  color: var(--muted-color, #858591);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.piano-roll__pitch-row--drum-primary .piano-roll__drum-label {
+  color: var(--drum-row-accent, var(--primary-color, #f5f6f7));
+  font-weight: 700;
+}
+
+.piano-roll__pitch-row--drum-secondary .piano-roll__drum-label {
+  color: var(--secondary-color, #d0d0d5);
 }
 
 .piano-roll__beat-line {
@@ -4634,6 +4723,101 @@ button.mixer-slot {
   background: var(--accent-green, #acd157);
   border-color: var(--primary-color, #f5f6f7);
   opacity: 0.86;
+}
+
+.piano-roll__note--drum-hit {
+  --drum-hit-color: var(--accent-yellow, #f1be32);
+  --drum-hit-border: rgba(245, 246, 247, 0.28);
+
+  background: transparent;
+  border-color: transparent;
+  border-radius: 0;
+  min-width: 14px;
+}
+
+.piano-roll__note--drum-hit::before {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 2px;
+  width: var(--drum-hit-width, 16px);
+  box-sizing: border-box;
+  border: 1px solid var(--drum-hit-border);
+  border-radius: 1px;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 42%), var(--drum-hit-color);
+  box-shadow:
+    inset 0 -1px 0 rgba(10, 10, 35, 0.42),
+    0 0 0 1px rgba(10, 10, 35, 0.72);
+  content: '';
+}
+
+.piano-roll__note--drum-kick {
+  --drum-hit-color: var(--accent-yellow, #f1be32);
+}
+
+.piano-roll__note--drum-snare {
+  --drum-hit-color: var(--accent-red, #ffadad);
+}
+
+.piano-roll__note--drum-hat,
+.piano-roll__note--drum-cymbal {
+  --drum-hit-color: var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__note--drum-tom,
+.piano-roll__note--drum-percussion {
+  --drum-hit-color: var(--accent-purple, #dbb8ff);
+}
+
+.piano-roll__note--drum-hit:hover,
+.piano-roll__note--drum-hit.piano-roll__note--velocity-hovered,
+.piano-roll__note--drum-hit.piano-roll__note--groove-applied,
+.piano-roll__note--drum-hit.piano-roll__note--transform-preview {
+  background: transparent;
+}
+
+.piano-roll__note--drum-hit:hover::before,
+.piano-roll__note--drum-hit.piano-roll__note--velocity-hovered::before {
+  filter: brightness(1.12);
+}
+
+.piano-roll__note--drum-hit.piano-roll__note--selected,
+.piano-roll__note--drum-hit.piano-roll__note--group-selected {
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.piano-roll__note--drum-hit.piano-roll__note--selected::before {
+  border-color: var(--primary-color, #f5f6f7);
+  box-shadow:
+    inset 0 0 0 1px var(--primary-background, #0a0a23),
+    0 0 0 1px var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__note--drum-hit.piano-roll__note--group-selected::before {
+  border-color: var(--accent-yellow, #f1be32);
+  box-shadow:
+    inset 0 0 0 1px var(--primary-background, #0a0a23),
+    0 0 0 1px var(--accent-yellow, #f1be32);
+}
+
+.piano-roll__note--drum-hit.piano-roll__note--groove-applied::before {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(172, 209, 87, 0.42) 0,
+      rgba(172, 209, 87, 0.42) 3px,
+      transparent 3px,
+      transparent 7px
+    ),
+    var(--drum-hit-color);
+}
+
+.piano-roll__note--drum-hit.piano-roll__note--transform-preview::before {
+  --drum-hit-color: var(--accent-green, #acd157);
+  border-color: var(--primary-color, #f5f6f7);
+  opacity: 0.92;
 }
 
 .piano-roll__marquee {
@@ -4909,6 +5093,7 @@ button.mixer-slot {
 .piano-roll__inspector-empty,
 .piano-roll__inspector-field,
 .piano-roll__pitch-label,
+.piano-roll__drum-label,
 .piano-roll__bar-label,
 .piano-roll__velocity-gutter,
 .piano-roll__modal-copy,
@@ -5044,10 +5229,6 @@ button.mixer-slot {
   .piano-roll__header {
     flex-direction: column;
     gap: 0.4rem;
-  }
-
-  .piano-roll__title {
-    padding-top: 0;
   }
 
   .piano-roll__header-controls {

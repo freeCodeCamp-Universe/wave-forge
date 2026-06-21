@@ -12,6 +12,7 @@ import {
 } from './index'
 import { PROJECT_SCHEMA_VERSION } from '../project'
 import { createMixerStateFromTracks, setChannelVolume, setSendLevel } from '../mixer/operations'
+import { createDrumTrack } from '../timeline/types'
 import type { TimelineState } from '../timeline/types'
 
 const createMockTimeline = (trackIds: string[] = []): TimelineState => ({
@@ -88,6 +89,27 @@ describe('StorageService', () => {
       })
       expect(project.createdAt).toBeDefined()
       expect(project.updatedAt).toBeDefined()
+    })
+
+    it('preserves drum track instrument through project normalization', () => {
+      const drumTrack = createDrumTrack('track-drums', 'Drums')
+      const project = createProject('id-drums', 'Drum Project', {
+        tracks: [drumTrack],
+        bpm: 120,
+        timeSignature: [4, 4],
+        currentTime: { bars: 1, beats: 0, sixteenths: 0 },
+        loopEnabled: false,
+        loopStart: { bars: 1, beats: 0, sixteenths: 0 },
+        loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
+      })
+
+      expect(project.timeline.tracks[0]).toEqual(
+        expect.objectContaining({
+          type: 'midi',
+          instrument: expect.objectContaining({ kind: 'drumKit' }),
+        })
+      )
+      expect(project.timeline.tracks[0]).not.toHaveProperty('pianoRollEditorMode')
     })
   })
 

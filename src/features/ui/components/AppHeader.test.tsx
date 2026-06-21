@@ -81,6 +81,7 @@ describe('AppHeader', () => {
     const onShowTimeline = vi.fn()
     const onShowMixer = vi.fn()
     const onShowPianoRoll = vi.fn()
+    const onShowDrumEditor = vi.fn()
     const onShowMarkerManager = vi.fn()
     const onShowAssetManager = vi.fn()
     const onTimelineZoomIn = vi.fn()
@@ -92,6 +93,7 @@ describe('AppHeader', () => {
         onShowTimeline={onShowTimeline}
         onShowMixer={onShowMixer}
         onShowPianoRoll={onShowPianoRoll}
+        onShowDrumEditor={onShowDrumEditor}
         onShowMarkerManager={onShowMarkerManager}
         onShowAssetManager={onShowAssetManager}
         onTimelineZoomIn={onTimelineZoomIn}
@@ -111,6 +113,10 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
     expect(onShowPianoRoll).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Drum Editor' }))
+    expect(onShowDrumEditor).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: /Markers/ }))
@@ -164,5 +170,16 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Bounce Selection' }))
     expect(onBounceSelection).toHaveBeenCalledTimes(1)
+  })
+
+  it('wires Track > Add Drum Track to its handler', () => {
+    const onAddDrumTrack = vi.fn()
+
+    render(<AppHeader onAddDrumTrack={onAddDrumTrack} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Drum Track' }))
+
+    expect(onAddDrumTrack).toHaveBeenCalledTimes(1)
   })
 })

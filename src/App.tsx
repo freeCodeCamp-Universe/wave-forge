@@ -12,11 +12,13 @@ import type {
 import {
   createClip,
   createDefaultInstrumentSettings,
+  createDrumTrack,
   createFolderTrack,
   createMidiClip,
   createTrack,
 } from './features/timeline/types'
 import { getFolderDescendantTrackIds, isFolderTrack } from './features/timeline/trackFolders'
+import { shouldConfirmSwitchingAwayFromDrumKit } from './features/timeline/drumNotes'
 import {
   beatsToTimePosition,
   addMarkerToTimeline,
@@ -131,6 +133,7 @@ import {
 import { debug, error as logError } from './features/logging/logger'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
+const DrumEditor = lazy(() => import('./features/ui/components/DrumEditor'))
 const MixerWorkspace = lazy(() => import('./features/ui/components/MixerWorkspace'))
 
 const MARKER_COLOR_CHOICES = [
@@ -361,6 +364,11 @@ interface PendingTimeSignatureChange {
   nextTimeSignature: TimelineState['timeSignature']
 }
 
+interface PendingInstrumentChange {
+  trackId: string
+  patch: Partial<TrackInstrumentSettings>
+}
+
 const timelineNeedsTimeSignatureConfirmation = (timeline: TimelineState): boolean => {
   const hasClips = timeline.tracks.some((track) => track.clips.length > 0)
   const hasMarkers = (timeline.markers ?? []).length > 0
@@ -583,6 +591,8 @@ function App() {
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [pendingTimeSignatureChange, setPendingTimeSignatureChange] =
     useState<PendingTimeSignatureChange | null>(null)
+  const [pendingInstrumentChange, setPendingInstrumentChange] =
+    useState<PendingInstrumentChange | null>(null)
   const [timeSignatureControlResetKey, setTimeSignatureControlResetKey] = useState(0)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
   const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
@@ -624,7 +634,9 @@ function App() {
     })
   )
   const [projectSettingsError, setProjectSettingsError] = useState<string | null>(null)
-  const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'mixer'>('arrangement')
+  const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'drum' | 'mixer'>(
+    'arrangement'
+  )
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
@@ -718,6 +730,9 @@ function App() {
   }, [])
   const showPianoRollTab = useCallback(() => {
     setActiveTab('piano')
+  }, [])
+  const showDrumEditorTab = useCallback(() => {
+    setActiveTab('drum')
   }, [])
   const showMixerTab = useCallback(() => {
     setActiveTab('mixer')
@@ -1104,6 +1119,8 @@ function App() {
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
   )
+  const selectedEditorTrack = selectedClipTrack ?? selectedTrack
+  const isSelectedEditorTrackDrumKit = selectedEditorTrack?.instrument?.kind === 'drumKit'
   const pendingRenameClip = useMemo(
     () =>
       pendingRenameClipId
@@ -2714,7 +2731,7 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
 
-  const handleInstrumentChange = useCallback(
+  const applyInstrumentChange = useCallback(
     (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
       recordUndoSnapshot()
       markProjectDirty()
@@ -2736,6 +2753,31 @@ function App() {
     },
     [markProjectDirty, recordUndoSnapshot]
   )
+
+  const handleInstrumentChange = useCallback(
+    (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
+      const track = timeline.tracks.find((candidate) => candidate.id === trackId)
+
+      if (shouldConfirmSwitchingAwayFromDrumKit(track, patch.kind)) {
+        setPendingInstrumentChange({ trackId, patch })
+        return
+      }
+
+      applyInstrumentChange(trackId, patch)
+    },
+    [applyInstrumentChange, timeline.tracks]
+  )
+
+  const cancelPendingInstrumentChange = useCallback(() => {
+    setPendingInstrumentChange(null)
+  }, [])
+
+  const confirmPendingInstrumentChange = useCallback(() => {
+    if (!pendingInstrumentChange) return
+
+    applyInstrumentChange(pendingInstrumentChange.trackId, pendingInstrumentChange.patch)
+    setPendingInstrumentChange(null)
+  }, [applyInstrumentChange, pendingInstrumentChange])
 
   const handleUpdateMidiNotes = useCallback(
     (notes: MidiNote[]) => {
@@ -2823,8 +2865,8 @@ function App() {
 
   const handleOpenSelectedClipInPianoRoll = useCallback(() => {
     if (!selectedClip || selectedClip.type !== 'midi') return
-    setActiveTab('piano')
-  }, [selectedClip])
+    setActiveTab(selectedClipTrack?.instrument?.kind === 'drumKit' ? 'drum' : 'piano')
+  }, [selectedClip, selectedClipTrack])
 
   const handleCreateMidiClip = useCallback(() => {
     const targetTrack =
@@ -3416,15 +3458,24 @@ function App() {
   ])
 
   const handleAddTrack = useCallback(
-    (kind: 'audio' | 'midi') => {
+    (kind: 'audio' | 'midi', workflow: 'standard' | 'drum' = 'standard') => {
       const trackNumber =
-        timeline.tracks.filter((track) => (track.type ?? 'audio') === kind).length + 1
-      const trackName = kind === 'midi' ? `MIDI Track ${trackNumber}` : `Track ${trackNumber}`
+        workflow === 'drum'
+          ? timeline.tracks.filter((track) => track.instrument?.kind === 'drumKit').length + 1
+          : timeline.tracks.filter((track) => (track.type ?? 'audio') === kind).length + 1
+      const trackName =
+        workflow === 'drum'
+          ? `Drum Track ${trackNumber}`
+          : kind === 'midi'
+            ? `MIDI Track ${trackNumber}`
+            : `Track ${trackNumber}`
       const selectedFolder = timeline.tracks.find(
         (item) => item.id === selectedTrackId && isFolderTrack(item)
       )
       const track = {
-        ...createTrack(crypto.randomUUID(), trackName, kind),
+        ...(workflow === 'drum'
+          ? createDrumTrack(crypto.randomUUID(), trackName)
+          : createTrack(crypto.randomUUID(), trackName, kind)),
         parentFolderId: selectedFolder?.id ?? null,
       }
 
@@ -3456,6 +3507,11 @@ function App() {
         }
       })
       setSelectedTrackId(track.id)
+      setSelectedClipId(null)
+      setSelectedClipIds([])
+      if (workflow === 'drum') {
+        setActiveTab('drum')
+      }
       setPlaybackMessage(null)
     },
     [markProjectDirty, recordUndoSnapshot, selectedTrackId, timeline.tracks]
@@ -4616,6 +4672,7 @@ function App() {
         onShowProjectSettings={handleShowProjectSettings}
         onShowTimeline={showTimelineTab}
         onShowPianoRoll={showPianoRollTab}
+        onShowDrumEditor={showDrumEditorTab}
         onShowMixer={showMixerTab}
         onShowMarkerManager={handleShowMarkerManager}
         onShowAssetManager={handleShowAssetManager}
@@ -4625,6 +4682,7 @@ function App() {
         onShowShortcuts={handleShowShortcuts}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
+        onAddDrumTrack={() => handleAddTrack('midi', 'drum')}
         onAddFolderTrack={handleAddFolderTrack}
         onAddBusTrack={handleAddBusTrack}
         selectedTrackType={selectedTrack?.type ?? null}
@@ -4921,6 +4979,40 @@ function App() {
                   autoFocus
                 >
                   Preserve Musical Positions
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {pendingInstrumentChange && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="instrument-change-confirm-title"
+            >
+              <h2 id="instrument-change-confirm-title" className="app-confirm-modal__title">
+                Change instrument?
+              </h2>
+              <p className="app-confirm-modal__copy">
+                This track contains drum notes. Continue?
+              </p>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelPendingInstrumentChange}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={confirmPendingInstrumentChange}
+                  autoFocus
+                >
+                  Continue
                 </button>
               </div>
             </div>
@@ -5550,6 +5642,13 @@ function App() {
                 Piano Roll
               </button>
               <button
+                className={`workspace-tab${activeTab === 'drum' ? ' workspace-tab--active' : ''}`}
+                onClick={showDrumEditorTab}
+                type="button"
+              >
+                Drum Editor
+              </button>
+              <button
                 className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
                 onClick={showMixerTab}
                 type="button"
@@ -5562,20 +5661,57 @@ function App() {
             {activeTab === 'arrangement' ? (
               timelineWorkspace
             ) : activeTab === 'piano' ? (
-              <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>
-                <PianoRoll
-                  selectedClip={selectedClip}
-                  timeSignature={timeline.timeSignature}
-                  activeMidiNotes={activeMidiNotes}
-                  ghostNotes={pianoRollGhostNotes}
-                  playheadSeconds={currentTime}
-                  bpm={bpm}
-                  isPlaying={isPlaying}
-                  onUpdateMidiNotes={handleUpdateMidiNotes}
-                  onBeginMidiEdit={handleBeginMidiEdit}
-                  onAuditionNote={handleAuditionMidiNote}
-                />
-              </Suspense>
+              isSelectedEditorTrackDrumKit ? (
+                <div className="piano-roll">
+                  <div className="piano-roll__empty">
+                    <p>This track uses Drum Kit. Open Drum Editor?</p>
+                    <button
+                      type="button"
+                      className="piano-roll__tool-btn"
+                      onClick={showDrumEditorTab}
+                    >
+                      Open Drum Editor
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>
+                  <PianoRoll
+                    selectedClip={selectedClip}
+                    timeSignature={timeline.timeSignature}
+                    activeMidiNotes={activeMidiNotes}
+                    ghostNotes={pianoRollGhostNotes}
+                    playheadSeconds={currentTime}
+                    bpm={bpm}
+                    isPlaying={isPlaying}
+                    editorMode="piano"
+                    onUpdateMidiNotes={handleUpdateMidiNotes}
+                    onBeginMidiEdit={handleBeginMidiEdit}
+                    onAuditionNote={handleAuditionMidiNote}
+                  />
+                </Suspense>
+              )
+            ) : activeTab === 'drum' ? (
+              !isSelectedEditorTrackDrumKit ? (
+                <div className="piano-roll">
+                  <div className="piano-roll__empty">Select a Drum Kit track to use Drum Editor.</div>
+                </div>
+              ) : (
+                <Suspense fallback={<div className="workspace-loading">Loading Drum Editor…</div>}>
+                  <DrumEditor
+                    selectedClip={selectedClip}
+                    timeSignature={timeline.timeSignature}
+                    activeMidiNotes={activeMidiNotes}
+                    ghostNotes={pianoRollGhostNotes}
+                    playheadSeconds={currentTime}
+                    bpm={bpm}
+                    isPlaying={isPlaying}
+                    onUpdateMidiNotes={handleUpdateMidiNotes}
+                    onBeginMidiEdit={handleBeginMidiEdit}
+                    onAuditionNote={handleAuditionMidiNote}
+                  />
+                </Suspense>
+              )
             ) : (
               <Suspense fallback={<div className="workspace-loading">Loading Mixer…</div>}>
                 <MixerWorkspace

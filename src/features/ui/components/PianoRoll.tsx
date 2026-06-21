@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { ArrowDown, ArrowUp, CircleDot, Minus, Plus, Trash2 } from 'lucide-react'
 import type { Clip, MidiNote } from '../../timeline/types'
 import {
@@ -8,9 +8,10 @@ import {
   timePositionToBeats,
   type TimeSignature,
 } from '../../timeline/operations'
+import { DRUM_KIT_ROWS, getDrumKitNameForPitch } from '../../audio/synth'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 
-interface PianoRollProps {
+export interface PianoRollProps {
   selectedClip: Clip | null
   timeSignature?: TimeSignature
   activeMidiNotes?: number[]
@@ -18,6 +19,7 @@ interface PianoRollProps {
   playheadSeconds?: number
   bpm?: number
   isPlaying?: boolean
+  editorMode?: PianoRollEditorMode
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
   onAuditionNote?: (pitch: number, velocity: number) => void
@@ -99,6 +101,7 @@ export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
 export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
 export type PianoRollGroovePreset = (typeof GROOVE_PRESET_OPTIONS)[number]
+export type PianoRollEditorMode = 'piano' | 'drum'
 export type PianoRollMidiTransform = (typeof MIDI_TRANSFORM_OPTIONS)[number]
 export type PianoRollStrumAmount = (typeof STRUM_AMOUNT_OPTIONS)[number]
 export type PianoRollStrumDirection = (typeof STRUM_DIRECTIONS)[number]
@@ -154,6 +157,40 @@ const MIDI_TRANSFORM_DEFAULT_AMOUNTS: Record<PianoRollMidiTransform, number> = {
   scaleVelocity: 110,
   lengthen: 25,
   shorten: 25,
+}
+
+export const getPianoRollDrumNoteClassName = (pitch: number): string => {
+  if (pitch === 36) return 'kick'
+  if (pitch === 38 || pitch === 39) return 'snare'
+  if (pitch === 42 || pitch === 46) return 'hat'
+  if (pitch === 45 || pitch === 47 || pitch === 50) return 'tom'
+  if (pitch === 49) return 'cymbal'
+  return 'percussion'
+}
+
+export const isPrimaryPianoRollDrumRow = (pitch: number): boolean =>
+  pitch === 36 || pitch === 38 || pitch === 42 || pitch === 46
+
+export const getPianoRollDrumRowClassName = (pitch: number): string =>
+  isPrimaryPianoRollDrumRow(pitch)
+    ? ` piano-roll__pitch-row--drum-primary piano-roll__pitch-row--drum-${getPianoRollDrumNoteClassName(pitch)}`
+    : ` piano-roll__pitch-row--drum-secondary piano-roll__pitch-row--drum-${getPianoRollDrumNoteClassName(pitch)}`
+
+export const getPianoRollCreatedNoteDuration = ({
+  isDrumMode,
+  isFixedDrumLengthEnabled,
+  snapIncrement,
+  inheritedDurationBeats,
+}: {
+  isDrumMode: boolean
+  isFixedDrumLengthEnabled: boolean
+  snapIncrement: number
+  inheritedDurationBeats?: number
+}): number => {
+  if (!isDrumMode || isFixedDrumLengthEnabled) return snapIncrement
+  if (!Number.isFinite(inheritedDurationBeats)) return snapIncrement
+
+  return Math.max(MIN_NOTE_DURATION_BEATS, inheritedDurationBeats ?? snapIncrement)
 }
 
 const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
@@ -1023,6 +1060,16 @@ export const getPianoRollPitchRows = ({
   })
 }
 
+export const getPianoRollDrumRows = (usedPitches?: number[], foldToUsedNotes = false): number[] => {
+  const usedPitchSet = new Set(usedPitches ?? [])
+
+  return DRUM_KIT_ROWS.map((row) => row.pitch).filter(
+    (pitch) => !foldToUsedNotes || usedPitchSet.has(pitch)
+  )
+}
+
+export const getPianoRollDrumName = (pitch: number): string => getDrumKitNameForPitch(pitch)
+
 const getPitchIndex = (pitch: number, visiblePitches: number[]): number =>
   visiblePitches.indexOf(pitch)
 
@@ -1059,6 +1106,7 @@ const PianoRoll = ({
   playheadSeconds,
   bpm = 120,
   isPlaying = false,
+  editorMode = 'piano',
   onUpdateMidiNotes,
   onBeginMidiEdit,
   onAuditionNote,
@@ -1076,6 +1124,7 @@ const PianoRoll = ({
   const [groovePreset, setGroovePreset] = useState<PianoRollGroovePreset>('swing8')
   const [grooveAmount, setGrooveAmount] = useState(50)
   const [groovedNoteIds, setGroovedNoteIds] = useState<string[]>([])
+  const [isFixedDrumLengthEnabled, setIsFixedDrumLengthEnabled] = useState(true)
   const [isTransformPanelOpen, setIsTransformPanelOpen] = useState(false)
   const [midiTransform, setMidiTransform] = useState<PianoRollMidiTransform>('randomVelocity')
   const [midiTransformAmount, setMidiTransformAmount] = useState(
@@ -1146,16 +1195,19 @@ const PianoRoll = ({
   const strumAmountMs = strumAmount === 'custom' ? customStrumMs : STRUM_AMOUNT_MS[strumAmount]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const usedPitches = useMemo(() => Array.from(new Set(notes.map((note) => note.pitch))), [notes])
+  const isDrumMode = editorMode === 'drum'
   const visiblePitches = useMemo(
     () =>
-      getPianoRollPitchRows({
-        root: scaleRoot,
-        scale: scaleType,
-        foldToScale: isFoldToScaleEnabled,
-        usedPitches,
-        foldToUsedNotes: isFoldToUsedNotesEnabled,
-      }),
-    [isFoldToScaleEnabled, isFoldToUsedNotesEnabled, scaleRoot, scaleType, usedPitches]
+      isDrumMode
+        ? getPianoRollDrumRows(usedPitches, isFoldToUsedNotesEnabled)
+        : getPianoRollPitchRows({
+            root: scaleRoot,
+            scale: scaleType,
+            foldToScale: isFoldToScaleEnabled,
+            usedPitches,
+            foldToUsedNotes: isFoldToUsedNotesEnabled,
+          }),
+    [isDrumMode, isFoldToScaleEnabled, isFoldToUsedNotesEnabled, scaleRoot, scaleType, usedPitches]
   )
   const pitchIndexByPitch = useMemo(
     () => new Map(visiblePitches.map((pitch, index) => [pitch, index])),
@@ -1867,11 +1919,21 @@ const PianoRoll = ({
       let createdNoteIds: string[] = []
       if (!(e.shiftKey || e.metaKey || e.ctrlKey)) {
         onBeginMidiEdit?.()
+        const createdNoteDuration = getPianoRollCreatedNoteDuration({
+          isDrumMode,
+          isFixedDrumLengthEnabled,
+          snapIncrement,
+          inheritedDurationBeats: selectedNote?.durationBeats,
+        })
         const rootNote: MidiNote = {
           id: crypto.randomUUID(),
           pitch,
           startBeat,
-          durationBeats: snapIncrement,
+          durationBeats: clamp(
+            createdNoteDuration,
+            MIN_NOTE_DURATION_BEATS,
+            Math.max(MIN_NOTE_DURATION_BEATS, clipDurationBeats - startBeat)
+          ),
           velocity: DEFAULT_MIDI_VELOCITY,
         }
         const newNotes = isChordCreateModeEnabled
@@ -1907,11 +1969,14 @@ const PianoRoll = ({
       getGridPosition,
       getGridPoint,
       isChordCreateModeEnabled,
+      isDrumMode,
+      isFixedDrumLengthEnabled,
       isScaleSnapEnabled,
       onBeginMidiEdit,
       scaleRoot,
       scaleType,
       selectNoteIds,
+      selectedNote?.durationBeats,
       snapIncrement,
       auditionNote,
       targetSelectedNoteIds,
@@ -2214,11 +2279,21 @@ const PianoRoll = ({
         )
       } else if (pendingGridNote && pendingGridNote.createdNoteIds.length === 0) {
         onBeginMidiEdit?.()
+        const createdNoteDuration = getPianoRollCreatedNoteDuration({
+          isDrumMode,
+          isFixedDrumLengthEnabled,
+          snapIncrement,
+          inheritedDurationBeats: selectedNote?.durationBeats,
+        })
         const rootNote: MidiNote = {
           id: crypto.randomUUID(),
           pitch: pendingGridNote.pitch,
           startBeat: pendingGridNote.startBeat,
-          durationBeats: snapIncrement,
+          durationBeats: clamp(
+            createdNoteDuration,
+            MIN_NOTE_DURATION_BEATS,
+            Math.max(MIN_NOTE_DURATION_BEATS, clipDurationBeats - pendingGridNote.startBeat)
+          ),
           velocity: DEFAULT_MIDI_VELOCITY,
         }
         const newNotes = isChordCreateModeEnabled
@@ -2262,9 +2337,13 @@ const PianoRoll = ({
     getNoteIdsInMarquee,
     hideVelocityTooltip,
     chordType,
+    clipDurationBeats,
     isChordCreateModeEnabled,
+    isDrumMode,
+    isFixedDrumLengthEnabled,
     onBeginMidiEdit,
     selectNoteIds,
+    selectedNote?.durationBeats,
     snapIncrement,
     updateNotes,
   ])
@@ -2765,9 +2844,6 @@ const PianoRoll = ({
   if (!selectedClip) {
     return (
       <div className="piano-roll">
-        <div className="piano-roll__header">
-          <span className="piano-roll__title">Piano Roll</span>
-        </div>
         <div className="piano-roll__empty">Select a MIDI clip to edit notes</div>
       </div>
     )
@@ -2776,9 +2852,6 @@ const PianoRoll = ({
   if (selectedClip.type !== 'midi') {
     return (
       <div className="piano-roll">
-        <div className="piano-roll__header">
-          <span className="piano-roll__title">Piano Roll</span>
-        </div>
         <div className="piano-roll__empty">Selected clip is an audio clip</div>
       </div>
     )
@@ -2787,7 +2860,6 @@ const PianoRoll = ({
   return (
     <div className="piano-roll" ref={rootRef} tabIndex={-1} onKeyDown={handleKeyDown}>
       <div className="piano-roll__header">
-        <span className="piano-roll__title">Piano Roll</span>
         <div className="piano-roll__header-controls">
           <div className="piano-roll__toolbar-row">
             <fieldset className="piano-roll__control-group" aria-label="Grid and snap controls">
@@ -2810,112 +2882,134 @@ const PianoRoll = ({
                   </option>
                 ))}
               </select>
+              {isDrumMode ? (
+                <label
+                  className="piano-roll__toggle"
+                  title="Create new drum hits at one grid-cell length"
+                >
+                  <input
+                    type="checkbox"
+                    checked={isFixedDrumLengthEnabled}
+                    onChange={(event) => setIsFixedDrumLengthEnabled(event.currentTarget.checked)}
+                  />
+                  Fixed Drum Length
+                </label>
+              ) : null}
             </fieldset>
 
-            <fieldset className="piano-roll__control-group" aria-label="Scale and fold controls">
-              <legend>Scale</legend>
-              <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
-                Root
-              </label>
-              <select
-                id="piano-roll-scale-root"
-                className="piano-roll__snap-select piano-roll__snap-select--short"
-                value={scaleRoot}
-                title="Scale root"
-                onChange={(event) => setScaleRoot(event.currentTarget.value)}
-              >
-                {PITCH_NAMES.map((pitchName) => (
-                  <option key={pitchName} value={pitchName}>
-                    {pitchName}
-                  </option>
-                ))}
-              </select>
-              <label className="piano-roll__snap-label" htmlFor="piano-roll-scale">
-                Mode
-              </label>
-              <select
-                id="piano-roll-scale"
-                aria-label="Scale"
-                className="piano-roll__snap-select"
-                value={scaleType}
-                title="Scale mode"
-                onChange={(event) => setScaleType(event.currentTarget.value as PianoRollScale)}
-              >
-                {SCALE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {option}
-                  </option>
-                ))}
-              </select>
-              <label className="piano-roll__toggle" title="Snap moved and created notes to scale">
-                <input
-                  type="checkbox"
-                  checked={isScaleSnapEnabled}
-                  onChange={(event) => setIsScaleSnapEnabled(event.currentTarget.checked)}
-                />
-                Scale Snap
-              </label>
-              <label className="piano-roll__toggle" title="Show only pitches in the selected scale">
-                <input
-                  type="checkbox"
-                  checked={isFoldToScaleEnabled}
-                  onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
-                />
-                Fold To Scale
-              </label>
-              <label
-                className="piano-roll__toggle"
-                title="Show only pitches used by this MIDI clip"
-              >
-                <input
-                  type="checkbox"
-                  checked={isFoldToUsedNotesEnabled}
-                  onChange={(event) => setIsFoldToUsedNotesEnabled(event.currentTarget.checked)}
-                />
-                Fold To Used Notes
-              </label>
-            </fieldset>
+            {!isDrumMode ? (
+              <>
+                <fieldset className="piano-roll__control-group" aria-label="Scale and fold controls">
+                  <legend>Scale</legend>
+                  <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
+                    Root
+                  </label>
+                  <select
+                    id="piano-roll-scale-root"
+                    className="piano-roll__snap-select piano-roll__snap-select--short"
+                    value={scaleRoot}
+                    title="Scale root"
+                    onChange={(event) => setScaleRoot(event.currentTarget.value)}
+                  >
+                    {PITCH_NAMES.map((pitchName) => (
+                      <option key={pitchName} value={pitchName}>
+                        {pitchName}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="piano-roll__snap-label" htmlFor="piano-roll-scale">
+                    Mode
+                  </label>
+                  <select
+                    id="piano-roll-scale"
+                    aria-label="Scale"
+                    className="piano-roll__snap-select"
+                    value={scaleType}
+                    title="Scale mode"
+                    onChange={(event) => setScaleType(event.currentTarget.value as PianoRollScale)}
+                  >
+                    {SCALE_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="piano-roll__toggle" title="Snap moved and created notes to scale">
+                    <input
+                      type="checkbox"
+                      checked={isScaleSnapEnabled}
+                      onChange={(event) => setIsScaleSnapEnabled(event.currentTarget.checked)}
+                    />
+                    Scale Snap
+                  </label>
+                  <label
+                    className="piano-roll__toggle"
+                    title="Show only pitches in the selected scale"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isFoldToScaleEnabled}
+                      onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
+                    />
+                    Fold To Scale
+                  </label>
+                  <label
+                    className="piano-roll__toggle"
+                    title="Show only pitches used by this MIDI clip"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isFoldToUsedNotesEnabled}
+                      onChange={(event) => setIsFoldToUsedNotesEnabled(event.currentTarget.checked)}
+                    />
+                    Fold To Used Notes
+                  </label>
+                </fieldset>
 
-            <fieldset
-              className="piano-roll__control-group piano-roll__control-group--timing"
-              aria-label="Chord palette controls"
-            >
-              <legend>Chord</legend>
-              <label className="piano-roll__snap-label" htmlFor="piano-roll-chord-type">
-                Type
-              </label>
-              <select
-                id="piano-roll-chord-type"
-                aria-label="Chord type"
-                className="piano-roll__snap-select"
-                value={chordType}
-                title="Chord type"
-                onChange={(event) => setChordType(event.currentTarget.value as PianoRollChordType)}
-              >
-                {CHORD_TYPE_OPTIONS.map((option) => (
-                  <option key={option} value={option}>
-                    {CHORD_LABELS[option]}
-                  </option>
-                ))}
-              </select>
-              <label className="piano-roll__toggle" title="Create chords when clicking the grid">
-                <input
-                  type="checkbox"
-                  checked={isChordCreateModeEnabled}
-                  onChange={(event) => setIsChordCreateModeEnabled(event.currentTarget.checked)}
-                />
-                Chord Mode
-              </label>
-              <button
-                type="button"
-                className="piano-roll__tool-btn"
-                onClick={handleCreateChordFromSelection}
-                disabled={notes.length === 0}
-                title="Create a chord from the selected note"
-              >
-                Create Chord
-              </button>
-            </fieldset>
+                <fieldset
+                  className="piano-roll__control-group piano-roll__control-group--timing"
+                  aria-label="Chord palette controls"
+                >
+                  <legend>Chord</legend>
+                  <label className="piano-roll__snap-label" htmlFor="piano-roll-chord-type">
+                    Type
+                  </label>
+                  <select
+                    id="piano-roll-chord-type"
+                    aria-label="Chord type"
+                    className="piano-roll__snap-select"
+                    value={chordType}
+                    title="Chord type"
+                    onChange={(event) =>
+                      setChordType(event.currentTarget.value as PianoRollChordType)
+                    }
+                  >
+                    {CHORD_TYPE_OPTIONS.map((option) => (
+                      <option key={option} value={option}>
+                        {CHORD_LABELS[option]}
+                      </option>
+                    ))}
+                  </select>
+                  <label className="piano-roll__toggle" title="Create chords when clicking the grid">
+                    <input
+                      type="checkbox"
+                      checked={isChordCreateModeEnabled}
+                      onChange={(event) => setIsChordCreateModeEnabled(event.currentTarget.checked)}
+                    />
+                    Chord Mode
+                  </label>
+                  <button
+                    type="button"
+                    className="piano-roll__tool-btn"
+                    onClick={handleCreateChordFromSelection}
+                    disabled={notes.length === 0}
+                    title="Create a chord from the selected note"
+                  >
+                    Create Chord
+                  </button>
+                </fieldset>
+              </>
+            ) : null}
 
             <fieldset
               className="piano-roll__control-group piano-roll__control-group--timing"
@@ -3401,18 +3495,21 @@ const PianoRoll = ({
               const isRoot = normalizeRootNote(pitch) === normalizeRootNote(scaleRoot)
               const isOctaveBoundary = normalizeRootNote(pitch) === 0
               const isActiveMidiNote = activeMidiNotes.includes(pitch)
+              const rowLabel = isDrumMode ? getPianoRollDrumName(pitch) : getPitchName(pitch)
+              const drumRowClassName = isDrumMode ? getPianoRollDrumRowClassName(pitch) : ''
               return (
                 <div
                   key={pitch}
-                  className={`piano-roll__pitch-row${isBlack ? ' piano-roll__pitch-row--black' : ''}${isInScale ? ' piano-roll__pitch-row--in-scale' : ' piano-roll__pitch-row--out-of-scale'}${isRoot ? ' piano-roll__pitch-row--root' : ''}${isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
+                  className={`piano-roll__pitch-row${isDrumMode ? ' piano-roll__pitch-row--drum' : ''}${drumRowClassName}${!isDrumMode && isBlack ? ' piano-roll__pitch-row--black' : ''}${!isDrumMode && isInScale ? ' piano-roll__pitch-row--in-scale' : ''}${!isDrumMode && !isInScale ? ' piano-roll__pitch-row--out-of-scale' : ''}${!isDrumMode && isRoot ? ' piano-roll__pitch-row--root' : ''}${!isDrumMode && isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
                   style={{ top: i * pitchHeight, height: pitchHeight }}
                 >
                   <button
                     type="button"
-                    className="piano-roll__pitch-label"
+                    className={isDrumMode ? 'piano-roll__drum-label' : 'piano-roll__pitch-label'}
                     onMouseDown={handlePianoKeyMouseDown(pitch)}
+                    title={isDrumMode ? `MIDI ${pitch}` : undefined}
                   >
-                    {getPitchName(pitch)}
+                    {rowLabel}
                   </button>
                 </div>
               )
@@ -3487,16 +3584,24 @@ const PianoRoll = ({
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               const isGrooved = groovedNoteIds.includes(note.id)
               const isPreviewed = previewNoteById.has(note.id)
+              const noteWidth = note.durationBeats * BEAT_WIDTH
+              const drumHitWidth = Math.min(noteWidth, Math.max(14, pitchHeight - 4))
+              const drumNoteClassName = isDrumMode
+                ? ` piano-roll__note--drum-hit piano-roll__note--drum-${getPianoRollDrumNoteClassName(note.pitch)}`
+                : ''
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
-                  style={{
-                    left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
-                    top: pitchIndex * pitchHeight,
-                    width: note.durationBeats * BEAT_WIDTH,
-                    height: pitchHeight,
-                  }}
+                  className={`piano-roll__note${drumNoteClassName}${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  style={
+                    {
+                      left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
+                      top: pitchIndex * pitchHeight,
+                      width: noteWidth,
+                      height: pitchHeight,
+                      '--drum-hit-width': `${drumHitWidth}px`,
+                    } as CSSProperties
+                  }
                   onMouseDown={handleNoteMouseDown(note, 'move')}
                   onContextMenu={(event) => handleNoteContextMenu(event, note.id)}
                   onDoubleClick={() => handleDeleteNote(note.id)}

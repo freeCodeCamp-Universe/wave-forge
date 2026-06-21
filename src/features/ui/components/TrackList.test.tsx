@@ -71,6 +71,19 @@ describe('TrackControlButtons', () => {
     expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
   })
 
+  it('shows a DRUM badge for drum kit MIDI tracks', () => {
+    render(
+      <TrackControlButtons
+        track={createTrack({
+          type: 'midi',
+          instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+        })}
+      />
+    )
+
+    expect(screen.getByLabelText('DRUM track')).toHaveTextContent('DRUM')
+  })
+
   it('uses collapse controls instead of recording arm controls for folder tracks', () => {
     const onToggleFolderCollapse = vi.fn()
 
@@ -112,6 +125,21 @@ describe('TrackList', () => {
       'aria-pressed',
       'true'
     )
+  })
+
+  it('labels drum kit tracks as DRUM in the track list', () => {
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            type: 'midi',
+            instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.getAllByText('DRUM').length).toBeGreaterThan(0)
   })
 
   it('shows when a track is frozen', () => {

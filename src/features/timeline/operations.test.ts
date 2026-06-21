@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   createTimePosition,
   createClip,
+  createDrumTrack,
   createMidiClip,
   createTrack,
   createTimelineState,
@@ -147,9 +148,7 @@ describe('TimePosition', () => {
     })
 
     it('converts time positions at fractional bpm', () => {
-      expect(timePositionToSeconds(createTimePosition(2, 0, 0), 120.5)).toBeCloseTo(
-        240 / 120.5
-      )
+      expect(timePositionToSeconds(createTimePosition(2, 0, 0), 120.5)).toBeCloseTo(240 / 120.5)
     })
   })
 
@@ -270,9 +269,7 @@ describe('TimePosition', () => {
         [14, '5', [5, 4]],
       ])
       expect(
-        ticks
-          .filter((tick) => tick.bar === 3 && tick.type === 'beat')
-          .map((tick) => tick.beat)
+        ticks.filter((tick) => tick.bar === 3 && tick.type === 'beat').map((tick) => tick.beat)
       ).toEqual([9, 10])
     })
   })
@@ -498,6 +495,14 @@ describe('Track', () => {
       expect(track.muted).toBe(false)
       expect(track.solo).toBe(false)
       expect(track.clips).toHaveLength(0)
+    })
+
+    it('creates drum tracks as MIDI tracks with Drum Kit defaults', () => {
+      const track = createDrumTrack('track-drums', 'Drum Track 1')
+
+      expect(track.type).toBe('midi')
+      expect(track.instrument?.kind).toBe('drumKit')
+      expect(track).not.toHaveProperty('pianoRollEditorMode')
     })
   })
 
@@ -1018,7 +1023,9 @@ describe('TimelineState', () => {
 
       expect(result.tracks[0].clips).toHaveLength(2)
       expect(timePositionToBeats(result.tracks[0].clips[1].startTime, result.timeSignature)).toBe(9)
-      expect(durationTimePositionToBeats(result.tracks[0].clips[1].duration, result.timeSignature)).toBe(3)
+      expect(
+        durationTimePositionToBeats(result.tracks[0].clips[1].duration, result.timeSignature)
+      ).toBe(3)
       expect(result.tracks[0].clips[1].notes?.[0]).toMatchObject({
         pitch: 60,
         startBeat: 1,
@@ -1032,7 +1039,12 @@ describe('TimelineState', () => {
         {
           ...createTrack('track-1', 'Track 1'),
           clips: [
-            createClip('before', 'Before', createTimePosition(1, 0, 0), createTimePosition(2, 2, 0)),
+            createClip(
+              'before',
+              'Before',
+              createTimePosition(1, 0, 0),
+              createTimePosition(2, 2, 0)
+            ),
             createClip('after', 'After', createTimePosition(3, 0, 0), createTimePosition(1, 0, 0)),
           ],
         },
@@ -1054,7 +1066,9 @@ describe('TimelineState', () => {
 
       expect(result.timeSelection).toBeNull()
       expect(timePositionToBeats(result.tracks[0].clips[0].startTime, result.timeSignature)).toBe(0)
-      expect(durationTimePositionToBeats(result.tracks[0].clips[0].duration, result.timeSignature)).toBe(4)
+      expect(
+        durationTimePositionToBeats(result.tracks[0].clips[0].duration, result.timeSignature)
+      ).toBe(4)
       expect(timePositionToBeats(result.tracks[0].clips[1].startTime, result.timeSignature)).toBe(4)
       expect(markerPositionToBeats(result.markers![0], result.timeSignature)).toBe(5)
     })

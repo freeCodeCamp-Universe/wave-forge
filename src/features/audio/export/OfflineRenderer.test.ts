@@ -26,6 +26,7 @@ import {
   OfflineRenderer,
   getOfflineRenderTailSeconds,
 } from './OfflineRenderer'
+import { DrumKitInstrument } from '../synth/DrumKitInstrument'
 
 const createTimeline = (): TimelineState => ({
   tracks: [],
@@ -61,6 +62,7 @@ describe('OfflineRenderer', () => {
       cancelScheduledValues: ReturnType<typeof vi.fn>
       setValueAtTime: ReturnType<typeof vi.fn>
       linearRampToValueAtTime: ReturnType<typeof vi.fn>
+      exponentialRampToValueAtTime: ReturnType<typeof vi.fn>
       setValueCurveAtTime: ReturnType<typeof vi.fn>
     }
     connect: ReturnType<typeof vi.fn>
@@ -69,11 +71,18 @@ describe('OfflineRenderer', () => {
   const createdSourceNodes: Array<{
     buffer: AudioBuffer | null
     connect: ReturnType<typeof vi.fn>
+    disconnect: ReturnType<typeof vi.fn>
     start: ReturnType<typeof vi.fn>
+    stop: ReturnType<typeof vi.fn>
+    onended: (() => void) | null
   }> = []
   const createdOscillators: Array<{
     type: OscillatorType
-    frequency: { setValueAtTime: ReturnType<typeof vi.fn> }
+    frequency: {
+      setValueAtTime: ReturnType<typeof vi.fn>
+      linearRampToValueAtTime: ReturnType<typeof vi.fn>
+      exponentialRampToValueAtTime: ReturnType<typeof vi.fn>
+    }
     connect: ReturnType<typeof vi.fn>
     disconnect: ReturnType<typeof vi.fn>
     start: ReturnType<typeof vi.fn>
@@ -143,6 +152,7 @@ describe('OfflineRenderer', () => {
         cancelScheduledValues: vi.fn(),
         setValueAtTime: vi.fn(),
         linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
         setValueCurveAtTime: vi.fn(),
       },
       connect: vi.fn(),
@@ -154,8 +164,12 @@ describe('OfflineRenderer', () => {
   const createBufferSourceMock = vi.fn(() => {
     const sourceNode = {
       buffer: null as AudioBuffer | null,
+      playbackRate: { setValueAtTime: vi.fn() },
       connect: vi.fn(),
+      disconnect: vi.fn(),
       start: vi.fn(),
+      stop: vi.fn(),
+      onended: null as (() => void) | null,
     }
     createdSourceNodes.push(sourceNode)
     return sourceNode
@@ -163,7 +177,11 @@ describe('OfflineRenderer', () => {
   const createOscillatorMock = vi.fn(() => {
     const oscillator = {
       type: 'sine' as OscillatorType,
-      frequency: { setValueAtTime: vi.fn() },
+      frequency: {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn(),
+      },
       connect: vi.fn(),
       disconnect: vi.fn(),
       start: vi.fn(),
@@ -1250,6 +1268,59 @@ describe('OfflineRenderer', () => {
     expect(
       Array.from(result.audioBuffer.getChannelData(0)).some((sample) => Math.abs(sample) > 0)
     ).toBe(true)
+  })
+
+  it('renders MIDI-only Drum Kit export through DrumKitInstrument', async () => {
+    const triggerSpy = vi.spyOn(DrumKitInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'drum-track',
+        name: 'Drums',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
+        clips: [
+          {
+            id: 'drum-clip',
+            name: 'Drum Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'snare',
+                pitch: 38,
+                startBeat: 0,
+                durationBeats: 0.25,
+                velocity: 110,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(38, 0, 0.125, 110)
+      expect(createBufferMock).toHaveBeenCalled()
+      expect(createBufferSourceMock).toHaveBeenCalled()
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
   })
 
   it('schedules both audio clips and MIDI notes in mixed exports', async () => {
