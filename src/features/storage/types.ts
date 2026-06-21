@@ -81,6 +81,14 @@ export const createProject = (
 const CLIP_FADE_CURVE_TYPES = new Set(['linear', 'slow', 'fast', 'equal-power'])
 const DEFAULT_MARKER_COLOR = '#f1be32'
 
+const normalizeMidiNote = (note: NonNullable<Clip['notes']>[number]) => ({
+  ...note,
+  probability:
+    Number.isFinite(note.probability) && note.probability !== undefined
+      ? Math.max(0, Math.min(100, Math.round(note.probability)))
+      : 100,
+})
+
 export const normalizeClip = (clip: Clip): Clip => {
   const normalizedClip = {
     ...clip,
@@ -97,7 +105,7 @@ export const normalizeClip = (clip: Clip): Clip => {
     return {
       ...normalizedClip,
       type: 'midi',
-      notes: clip.notes ?? [],
+      notes: (clip.notes ?? []).map(normalizeMidiNote),
     }
   }
 

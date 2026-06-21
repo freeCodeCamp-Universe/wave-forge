@@ -401,10 +401,56 @@ describe('StorageService', () => {
               startBeat: 0,
               durationBeats: 1,
               velocity: 0.8,
+              probability: 100,
             },
           ],
         })
       )
+    })
+
+    it('normalizes MIDI note probability values', () => {
+      const timeline = createMockTimeline(['track-1'])
+      timeline.tracks[0].clips = [
+        {
+          id: 'midi-clip',
+          name: 'MIDI Clip',
+          startTime: { bars: 1, beats: 0, sixteenths: 0 },
+          duration: { bars: 2, beats: 0, sixteenths: 0 },
+          color: '#dbb8ff',
+          type: 'midi',
+          notes: [
+            {
+              id: 'note-1',
+              pitch: 60,
+              startBeat: 0,
+              durationBeats: 1,
+              velocity: 100,
+              probability: 125,
+            },
+            {
+              id: 'note-2',
+              pitch: 64,
+              startBeat: 1,
+              durationBeats: 1,
+              velocity: 100,
+              probability: -5,
+            },
+          ],
+        },
+      ]
+
+      const project = normalizeProject({
+        id: 'midi-id',
+        name: 'MIDI Project',
+        timeline,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(project.timeline.tracks[0].clips[0].notes?.map((note) => note.probability)).toEqual([
+        100,
+        0,
+      ])
     })
 
     it('preserves MIDI clips through a JSON save/load round trip', () => {
@@ -424,6 +470,7 @@ describe('StorageService', () => {
               startBeat: 2,
               durationBeats: 1.5,
               velocity: 0.65,
+              probability: 100,
             },
           ],
         },
@@ -444,6 +491,7 @@ describe('StorageService', () => {
               startBeat: 2,
               durationBeats: 1.5,
               velocity: 0.65,
+              probability: 100,
             },
           ],
         })

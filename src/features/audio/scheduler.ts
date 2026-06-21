@@ -39,6 +39,36 @@ export interface LoopRegion {
 export interface MidiScheduleOptions {
   loopStartBeat?: number
   loopEndBeat?: number
+  probabilityRandom?: (note: MidiNote, clip: Clip) => number
+}
+
+export const getMidiNoteProbabilityValue = (probability: MidiNote['probability']): number => {
+  if (!Number.isFinite(probability)) return 100
+  return Math.max(0, Math.min(100, Math.round(probability ?? 100)))
+}
+
+const createDeterministicProbabilityValue = (note: MidiNote, clip: Clip): number => {
+  const source = `${clip.id}:${note.id}:${note.pitch}:${note.startBeat}:${note.durationBeats}`
+  let hash = 2166136261
+
+  for (let index = 0; index < source.length; index += 1) {
+    hash ^= source.charCodeAt(index)
+    hash = Math.imul(hash, 16777619)
+  }
+
+  return (hash >>> 0) / 0xffffffff
+}
+
+export const shouldScheduleMidiNote = (
+  note: MidiNote,
+  clip: Clip,
+  probabilityRandom: MidiScheduleOptions['probabilityRandom'] = createDeterministicProbabilityValue
+): boolean => {
+  const probability = getMidiNoteProbabilityValue(note.probability)
+  if (probability >= 100) return true
+  if (probability <= 0) return false
+
+  return probabilityRandom(note, clip) < probability / 100
 }
 
 export const timelineToScheduledClips = (timeline: TimelineState): ScheduledClip[] => {
@@ -133,6 +163,7 @@ export const midiClipToScheduledNotes = (
   const effectiveEndBeat = options.loopEndBeat ?? Number.POSITIVE_INFINITY
 
   return (clip.notes ?? [])
+    .filter((note) => shouldScheduleMidiNote(note, clip, options.probabilityRandom))
     .map((note) => {
       const absoluteBeat = clipStartBeat + note.startBeat
       return {

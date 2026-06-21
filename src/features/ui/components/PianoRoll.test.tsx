@@ -29,6 +29,8 @@ import PianoRoll, {
   isPrimaryPianoRollDrumRow,
   isPitchInScale,
   getMidiVelocityValue,
+  getMidiProbabilityValue,
+  legatoMidiNotes,
   millisecondsToBeats,
   normalizeRootNote,
   PIANO_ROLL_BEAT_WIDTH,
@@ -255,6 +257,13 @@ describe('PianoRoll', () => {
     expect(getMidiVelocityValue(undefined)).toBe(100)
   })
 
+  it('normalizes MIDI note probability values', () => {
+    expect(getMidiProbabilityValue(undefined)).toBe(100)
+    expect(getMidiProbabilityValue(50.4)).toBe(50)
+    expect(getMidiProbabilityValue(-10)).toBe(0)
+    expect(getMidiProbabilityValue(130)).toBe(100)
+  })
+
   it('normalizes root notes for scale helpers', () => {
     expect(normalizeRootNote('C#')).toBe(1)
     expect(normalizeRootNote(14)).toBe(2)
@@ -412,6 +421,34 @@ describe('PianoRoll', () => {
       expect.objectContaining({ id: 'low', velocity: 77 }),
       expect.objectContaining({ id: 'mid', velocity: 80 }),
       expect.objectContaining({ id: 'high', velocity: 83 }),
+    ])
+  })
+
+  it('extends selected notes to the next note start for legato editing', () => {
+    const notes: MidiNote[] = [
+      { id: 'first', pitch: 60, startBeat: 0, durationBeats: 0.25, velocity: 80 },
+      { id: 'second', pitch: 64, startBeat: 1, durationBeats: 0.25, velocity: 88 },
+      { id: 'third', pitch: 67, startBeat: 2.5, durationBeats: 0.25, velocity: 96 },
+    ]
+
+    expect(legatoMidiNotes(notes, ['first', 'second'])).toEqual([
+      expect.objectContaining({ id: 'first', startBeat: 0, durationBeats: 1, velocity: 80 }),
+      expect.objectContaining({ id: 'second', startBeat: 1, durationBeats: 1.5, velocity: 88 }),
+      expect.objectContaining({ id: 'third', startBeat: 2.5, durationBeats: 0.25, velocity: 96 }),
+    ])
+  })
+
+  it('extends same-start chord notes together and leaves final notes unchanged', () => {
+    const notes: MidiNote[] = [
+      { id: 'root', pitch: 60, startBeat: 0, durationBeats: 0.25, velocity: 80 },
+      { id: 'third', pitch: 64, startBeat: 0, durationBeats: 0.5, velocity: 72, probability: 65 },
+      { id: 'next', pitch: 67, startBeat: 2, durationBeats: 1, velocity: 96 },
+    ]
+
+    expect(legatoMidiNotes(notes, ['root', 'third', 'next'])).toEqual([
+      expect.objectContaining({ id: 'root', durationBeats: 2 }),
+      expect.objectContaining({ id: 'third', durationBeats: 2, probability: 65 }),
+      expect.objectContaining({ id: 'next', durationBeats: 1 }),
     ])
   })
 
@@ -810,15 +847,42 @@ describe('PianoRoll', () => {
     expect(note).toHaveClass('piano-roll__note--selected')
   })
 
+  it('shows a visual indicator for notes below 100% probability', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            {
+              id: 'probable-note',
+              pitch: 60,
+              startBeat: 0,
+              durationBeats: 1,
+              velocity: 100,
+              probability: 35,
+            },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const note = screen.getByTitle('Double-click to delete')
+    expect(note).toHaveClass('piano-roll__note--probability')
+    expect(screen.getByText('35%')).toBeInTheDocument()
+  })
+
   it('opens MIDI note actions from a right-click menu', () => {
     const onUpdateMidiNotes = vi.fn()
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
 
     fireEvent.contextMenu(screen.getByTitle('Double-click to delete'))
 
-    expect(screen.getByRole('menu', { name: 'MIDI note context menu' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Quantize Q' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Humanize' })).toBeInTheDocument()
+    const menu = screen.getByRole('menu', { name: 'MIDI note context menu' })
+    expect(menu).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Quantize Q' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Humanize' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Legato' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Hard 112' }))
 
@@ -901,9 +965,27 @@ describe('PianoRoll', () => {
 
       expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
       expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
-        expect.objectContaining({ pitch: 74, startBeat: 1, durationBeats: 1, velocity: 100 }),
-        expect.objectContaining({ pitch: 78, startBeat: 1, durationBeats: 1, velocity: 100 }),
-        expect.objectContaining({ pitch: 82, startBeat: 1, durationBeats: 1, velocity: 100 }),
+        expect.objectContaining({
+          pitch: 74,
+          startBeat: 1,
+          durationBeats: 1,
+          velocity: 100,
+          probability: 100,
+        }),
+        expect.objectContaining({
+          pitch: 78,
+          startBeat: 1,
+          durationBeats: 1,
+          velocity: 100,
+          probability: 100,
+        }),
+        expect.objectContaining({
+          pitch: 82,
+          startBeat: 1,
+          durationBeats: 1,
+          velocity: 100,
+          probability: 100,
+        }),
       ])
       expect(document.querySelectorAll('.piano-roll__velocity-bar--group-selected')).toHaveLength(3)
     } finally {
@@ -1127,6 +1209,7 @@ describe('PianoRoll', () => {
     expect(screen.getByLabelText('Start')).toHaveValue(0)
     expect(screen.getByLabelText('Duration')).toHaveValue(1)
     expect(screen.getByLabelText('Velocity')).toHaveValue(102)
+    expect(screen.getByLabelText('Probability')).toHaveValue(100)
   })
 
   it('updates the selected note from inspector field edits', () => {
@@ -1138,6 +1221,7 @@ describe('PianoRoll', () => {
     fireEvent.change(screen.getByLabelText('Start'), { target: { value: '1.5' } })
     fireEvent.change(screen.getByLabelText('Duration'), { target: { value: '2.25' } })
     fireEvent.change(screen.getByLabelText('Velocity'), { target: { value: '77' } })
+    fireEvent.change(screen.getByLabelText('Probability'), { target: { value: '45' } })
 
     expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
       expect.objectContaining({
@@ -1146,6 +1230,7 @@ describe('PianoRoll', () => {
         startBeat: 1.5,
         durationBeats: 2.25,
         velocity: 77,
+        probability: 45,
       }),
     ])
   })
@@ -1265,6 +1350,41 @@ describe('PianoRoll', () => {
         startBeat: 1,
         durationBeats: 2,
         velocity: 60,
+      }),
+    ])
+  })
+
+  it('applies legato to the selected note and starts an undoable MIDI edit', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 0.25, velocity: 50 },
+            { id: 'note-2', pitch: 64, startBeat: 1.5, durationBeats: 0.5, velocity: 60 },
+          ],
+        }}
+        onBeginMidiEdit={onBeginMidiEdit}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Velocity 50'))
+    fireEvent.click(screen.getByRole('button', { name: 'Legato' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({
+        id: 'note-1',
+        startBeat: 0,
+        durationBeats: 1.5,
+      }),
+      expect.objectContaining({
+        id: 'note-2',
+        startBeat: 1.5,
+        durationBeats: 0.5,
       }),
     ])
   })

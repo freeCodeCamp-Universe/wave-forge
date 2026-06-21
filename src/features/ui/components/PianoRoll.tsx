@@ -58,6 +58,9 @@ const VELOCITY_TOOLTIP_OFFSET = 10
 const MIN_MIDI_VELOCITY = 1
 const MAX_MIDI_VELOCITY = 127
 const DEFAULT_MIDI_VELOCITY = 100
+const MIN_NOTE_PROBABILITY = 0
+const MAX_NOTE_PROBABILITY = 100
+const DEFAULT_NOTE_PROBABILITY = 100
 const MIN_MIDI_PITCH = MIN_PITCH
 const MAX_MIDI_PITCH = MAX_PITCH
 const MIN_NOTE_DURATION_BEATS = 0.01
@@ -625,6 +628,18 @@ export const getMidiVelocityValue = (velocity?: number): number => {
   return clamp(Math.round(velocity ?? DEFAULT_MIDI_VELOCITY), MIN_MIDI_VELOCITY, MAX_MIDI_VELOCITY)
 }
 
+export const getMidiProbabilityValue = (probability?: number): number => {
+  if (!Number.isFinite(probability)) {
+    return DEFAULT_NOTE_PROBABILITY
+  }
+
+  return clamp(
+    Math.round(probability ?? DEFAULT_NOTE_PROBABILITY),
+    MIN_NOTE_PROBABILITY,
+    MAX_NOTE_PROBABILITY
+  )
+}
+
 export const getPianoRollChordPitches = (
   rootPitch: number,
   chordType: PianoRollChordType
@@ -817,6 +832,32 @@ export const strumMidiNotes = ({
       ...note,
       startBeat,
       velocity,
+    }
+  })
+}
+
+export const legatoMidiNotes = (notes: MidiNote[], targetNoteIds: string[]): MidiNote[] => {
+  if (targetNoteIds.length === 0 || notes.length < 2) return notes
+
+  const targetIdSet = new Set(targetNoteIds)
+  const sortedStartBeats = Array.from(
+    new Set(notes.map((note) => roundBeatValue(getFiniteBeatValue(note.startBeat))))
+  ).sort((a, b) => a - b)
+
+  return notes.map((note) => {
+    if (!targetIdSet.has(note.id)) return note
+
+    const startBeat = roundBeatValue(getFiniteBeatValue(note.startBeat))
+    const nextStartBeat = sortedStartBeats.find((candidate) => candidate > startBeat)
+    if (nextStartBeat === undefined) return note
+
+    const durationBeats = roundBeatValue(
+      Math.max(MIN_NOTE_DURATION_BEATS, nextStartBeat - startBeat)
+    )
+
+    return {
+      ...note,
+      durationBeats,
     }
   })
 }
@@ -1748,6 +1789,19 @@ const PianoRoll = ({
     [updateSelectedNote]
   )
 
+  const handleInspectorProbabilityChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      updateSelectedNote({
+        probability: clamp(
+          Math.round(getNumericInputValue(event.currentTarget.value, DEFAULT_NOTE_PROBABILITY)),
+          MIN_NOTE_PROBABILITY,
+          MAX_NOTE_PROBABILITY
+        ),
+      })
+    },
+    [updateSelectedNote]
+  )
+
   const handleHumanizeVelocity = useCallback(() => {
     if (notesRef.current.length === 0) return
 
@@ -1858,6 +1912,18 @@ const PianoRoll = ({
     updateNotes,
   ])
 
+  const handleApplyLegato = useCallback(() => {
+    if (targetSelectedNoteIds.length === 0) return
+
+    const currentNotes = notesRef.current
+    const nextNotes = legatoMidiNotes(currentNotes, targetSelectedNoteIds)
+
+    if (!haveMidiNotesChanged(currentNotes, nextNotes)) return
+
+    onBeginMidiEdit?.()
+    updateNotes(nextNotes)
+  }, [onBeginMidiEdit, targetSelectedNoteIds, updateNotes])
+
   const getMidiTransformPreview = useCallback((): MidiNote[] | null => {
     if (targetSelectedNoteIds.length === 0) return null
 
@@ -1935,6 +2001,7 @@ const PianoRoll = ({
             Math.max(MIN_NOTE_DURATION_BEATS, clipDurationBeats - startBeat)
           ),
           velocity: DEFAULT_MIDI_VELOCITY,
+          probability: DEFAULT_NOTE_PROBABILITY,
         }
         const newNotes = isChordCreateModeEnabled
           ? createPianoRollChordNotes(rootNote, chordType)
@@ -2437,6 +2504,7 @@ const PianoRoll = ({
     return [
       { id: 'quantize', label: 'Quantize', shortcut: 'Q', onSelect: handleQuantize },
       { id: 'humanize', label: 'Humanize', onSelect: handleHumanizeVelocity },
+      { id: 'legato', label: 'Legato', onSelect: handleApplyLegato },
       {
         id: 'convert-to-chord',
         label: 'Convert To Chord',
@@ -2484,6 +2552,7 @@ const PianoRoll = ({
   }, [
     applyVelocityPreset,
     convertNoteToChord,
+    handleApplyLegato,
     handleDeleteNote,
     handleHumanizeVelocity,
     handleQuantize,
@@ -3047,6 +3116,15 @@ const PianoRoll = ({
               <button
                 type="button"
                 className="piano-roll__tool-btn"
+                onClick={handleApplyLegato}
+                disabled={targetSelectedNoteIds.length === 0}
+                title="Extend selected notes to the next note start"
+              >
+                Legato
+              </button>
+              <button
+                type="button"
+                className="piano-roll__tool-btn"
                 onClick={handleApplyGroove}
                 disabled={targetSelectedNoteIds.length === 0}
                 title="Apply groove timing to selected notes"
@@ -3386,6 +3464,17 @@ const PianoRoll = ({
                 onChange={handleInspectorVelocityChange}
               />
             </label>
+            <label className="piano-roll__inspector-field">
+              <span>Probability</span>
+              <input
+                type="number"
+                min={MIN_NOTE_PROBABILITY}
+                max={MAX_NOTE_PROBABILITY}
+                step={1}
+                value={getMidiProbabilityValue(selectedNote.probability)}
+                onChange={handleInspectorProbabilityChange}
+              />
+            </label>
           </>
         ) : notes.length > 0 ? (
           <div className="piano-roll__inspector-empty">Select a note to inspect MIDI values</div>
@@ -3584,6 +3673,8 @@ const PianoRoll = ({
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
               const isGrooved = groovedNoteIds.includes(note.id)
               const isPreviewed = previewNoteById.has(note.id)
+              const probability = getMidiProbabilityValue(note.probability)
+              const hasProbability = probability < MAX_NOTE_PROBABILITY
               const noteWidth = note.durationBeats * BEAT_WIDTH
               const drumHitWidth = Math.min(noteWidth, Math.max(14, pitchHeight - 4))
               const drumNoteClassName = isDrumMode
@@ -3592,7 +3683,7 @@ const PianoRoll = ({
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${drumNoteClassName}${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  className={`piano-roll__note${drumNoteClassName}${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hasProbability ? ' piano-roll__note--probability' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
                   style={
                     {
                       left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
@@ -3600,6 +3691,7 @@ const PianoRoll = ({
                       width: noteWidth,
                       height: pitchHeight,
                       '--drum-hit-width': `${drumHitWidth}px`,
+                      '--note-probability': probability / 100,
                     } as CSSProperties
                   }
                   onMouseDown={handleNoteMouseDown(note, 'move')}
@@ -3607,6 +3699,9 @@ const PianoRoll = ({
                   onDoubleClick={() => handleDeleteNote(note.id)}
                   title="Double-click to delete"
                 >
+                  {hasProbability ? (
+                    <span className="piano-roll__note-probability">{probability}%</span>
+                  ) : null}
                   <div
                     className="piano-roll__note-resize"
                     style={{ width: RESIZE_HANDLE_WIDTH }}

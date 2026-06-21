@@ -100,6 +100,32 @@ describe('TransportBar MIDI selector', () => {
     expect(onMidiInputSelect).toHaveBeenCalledWith('launchkey-mini')
   })
 
+  it('runs MIDI capture from the transport MIDI row', () => {
+    const onMidiCapture = vi.fn()
+    renderTransportBar({ onMidiCapture })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Capture Last Performance' }))
+
+    expect(onMidiCapture).toHaveBeenCalledTimes(1)
+  })
+
+  it('changes MIDI capture buffer length between 1 and 5 minutes', () => {
+    const onMidiCaptureBufferMinutesChange = vi.fn()
+    renderTransportBar({
+      midiCaptureBufferMinutes: 3,
+      onMidiCaptureBufferMinutesChange,
+    })
+
+    const bufferSelect = screen.getByLabelText('MIDI capture buffer length')
+    expect(bufferSelect).toHaveDisplayValue('3 min')
+    expect(screen.getByRole('option', { name: '1 min' })).toBeVisible()
+    expect(screen.getByRole('option', { name: '5 min' })).toBeVisible()
+
+    fireEvent.change(bufferSelect, { target: { value: '5' } })
+
+    expect(onMidiCaptureBufferMinutesChange).toHaveBeenCalledWith(5)
+  })
+
   it('shows disconnected status for a selected disconnected input', () => {
     renderTransportBar({
       selectedMidiInputId: 'launchkey-mini',

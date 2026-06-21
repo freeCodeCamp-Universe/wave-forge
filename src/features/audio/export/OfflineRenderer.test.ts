@@ -1270,6 +1270,51 @@ describe('OfflineRenderer', () => {
     ).toBe(true)
   })
 
+  it('applies MIDI note probability deterministically during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'midi-track',
+        name: 'MIDI Track',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        clips: [
+          {
+            id: 'midi-clip',
+            name: 'MIDI Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'muted-by-probability',
+                pitch: 60,
+                startBeat: 1,
+                durationBeats: 1,
+                velocity: 100,
+                probability: 0,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(timeline, new Map(), createConfig())
+
+    expect(createOscillatorMock).not.toHaveBeenCalled()
+  })
+
   it('renders MIDI-only Drum Kit export through DrumKitInstrument', async () => {
     const triggerSpy = vi.spyOn(DrumKitInstrument.prototype, 'triggerNote')
     const renderer = new OfflineRenderer()

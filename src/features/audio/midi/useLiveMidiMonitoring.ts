@@ -157,12 +157,11 @@ export const useLiveMidiMonitoring = ({
     synthRef.current = null
     setActiveMidiNotes((current) => (current.length === 0 ? current : []))
 
-    if (!isInitialized || !selectedInput || !armedMidiTrack) {
+    if (!isInitialized || !selectedInput) {
       return
     }
 
-    const synth = synthFactory(armedMidiTrack)
-    if (!synth) return
+    const synth = armedMidiTrack ? synthFactory(armedMidiTrack) : null
 
     synthRef.current = synth
 
@@ -173,7 +172,7 @@ export const useLiveMidiMonitoring = ({
       if (!message || synthRef.current !== synth) return
 
       if (message.type === 'note-on') {
-        synth.noteOn(message.pitch, undefined, message.velocity)
+        synth?.noteOn(message.pitch, undefined, message.velocity)
         onMidiNoteMessageRef.current?.(message)
         setActiveMidiNotes((current) =>
           current.includes(message.pitch) ? current : [...current, message.pitch]
@@ -181,7 +180,7 @@ export const useLiveMidiMonitoring = ({
         return
       }
 
-      synth.noteOff(message.pitch)
+      synth?.noteOff(message.pitch)
       onMidiNoteMessageRef.current?.(message)
       setActiveMidiNotes((current) => current.filter((pitch) => pitch !== message.pitch))
     }
@@ -190,8 +189,8 @@ export const useLiveMidiMonitoring = ({
       if (selectedInput.onmidimessage) {
         selectedInput.onmidimessage = null
       }
-      synth.releaseAll?.()
-      synth.dispose?.()
+      synth?.releaseAll?.()
+      synth?.dispose?.()
       if (synthRef.current === synth) {
         synthRef.current = null
       }

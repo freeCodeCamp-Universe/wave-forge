@@ -436,6 +436,57 @@ describe('Audio Scheduler', () => {
       expect(result.map((scheduledNote) => scheduledNote.note.id)).toEqual(['in-loop'])
       expect(result[0].transportTimeSeconds).toBe(2)
     })
+
+    it('filters MIDI notes by probability with deterministic fallback', () => {
+      const clip = createMidiClip(
+        'midi-clip',
+        'MIDI',
+        createTimePosition(1, 0, 0),
+        createTimePosition(1, 0, 0),
+        '#dbb8ff',
+        [
+          {
+            id: 'never',
+            pitch: 60,
+            startBeat: 0,
+            durationBeats: 1,
+            velocity: 100,
+            probability: 0,
+          },
+          {
+            id: 'always',
+            pitch: 64,
+            startBeat: 1,
+            durationBeats: 1,
+            velocity: 100,
+            probability: 100,
+          },
+          {
+            id: 'coin',
+            pitch: 67,
+            startBeat: 2,
+            durationBeats: 1,
+            velocity: 100,
+            probability: 50,
+          },
+        ]
+      )
+
+      expect(
+        midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4], {
+          probabilityRandom: () => 0.75,
+        }).map((scheduledNote) => scheduledNote.note.id)
+      ).toEqual(['always'])
+      expect(
+        midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4], {
+          probabilityRandom: () => 0.25,
+        }).map((scheduledNote) => scheduledNote.note.id)
+      ).toEqual(['always', 'coin'])
+
+      expect(
+        midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
+      ).toEqual(midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4]))
+    })
   })
 
   describe('loop helpers', () => {

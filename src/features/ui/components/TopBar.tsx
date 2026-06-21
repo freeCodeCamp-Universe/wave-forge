@@ -20,6 +20,7 @@ export interface TopBarProps {
   selectedMidiInputId?: string | null
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
+  midiCaptureBufferMinutes?: number
   timeSignature: [number, number]
   metronomeEnabled: boolean
   loopEnabled: boolean
@@ -35,6 +36,8 @@ export interface TopBarProps {
   onLoopToggle: () => void
   onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
+  onMidiCapture?: () => void
+  onMidiCaptureBufferMinutesChange?: (minutes: number) => void
 }
 
 export const TopBar = (props: TopBarProps & { bpm: number }) => {
@@ -49,6 +52,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     selectedMidiInputId,
     midiConnectionStatus,
     midiMessage,
+    midiCaptureBufferMinutes,
     timeSignature,
     metronomeEnabled,
     loopEnabled,
@@ -64,6 +68,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     onLoopToggle,
     onCountInModeChange,
     onMidiInputSelect,
+    onMidiCapture,
+    onMidiCaptureBufferMinutesChange,
     bpm,
   } = props
   return (
@@ -80,6 +86,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         selectedMidiInputId={selectedMidiInputId}
         midiConnectionStatus={midiConnectionStatus}
         midiMessage={midiMessage}
+        midiCaptureBufferMinutes={midiCaptureBufferMinutes}
         timeSignature={timeSignature}
         metronomeEnabled={metronomeEnabled}
         loopEnabled={loopEnabled}
@@ -95,6 +102,8 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
         onLoopToggle={onLoopToggle}
         onCountInModeChange={onCountInModeChange}
         onMidiInputSelect={onMidiInputSelect}
+        onMidiCapture={onMidiCapture}
+        onMidiCaptureBufferMinutesChange={onMidiCaptureBufferMinutesChange}
       />
     </div>
   )

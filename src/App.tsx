@@ -97,7 +97,9 @@ import {
 } from './features/audio/metronome'
 import {
   beginMidiRecordingSession,
+  DEFAULT_MIDI_CAPTURE_BUFFER_MINUTES,
   finalizeMidiRecordingSession,
+  MidiCaptureBuffer,
   recordMidiNoteOff,
   recordMidiNoteOn,
   useLiveMidiMonitoring,
@@ -644,6 +646,10 @@ function App() {
     null
   )
   const [playheadFollowResetKey, setPlayheadFollowResetKey] = useState(0)
+  const [midiCaptureBufferMinutes, setMidiCaptureBufferMinutes] = useState(
+    DEFAULT_MIDI_CAPTURE_BUFFER_MINUTES
+  )
+  const midiCaptureBufferRef = useRef(new MidiCaptureBuffer(DEFAULT_MIDI_CAPTURE_BUFFER_MINUTES))
   const {
     availableMidiInputs,
     selectedMidiInputId,
@@ -1332,12 +1338,20 @@ function App() {
 
   const handleLiveMidiNoteMessage = useCallback(
     (message: LiveMidiNoteMessage) => {
+      const timestampMs = performance.now()
+      midiCaptureBufferRef.current.addEvent({
+        type: message.type,
+        pitch: message.pitch,
+        velocity: message.velocity,
+        timestampMs,
+      })
+
       const session = midiRecordingSessionRef.current
       if (!session || !isMidiRecording) return
 
       const elapsedSeconds = Math.max(
         0,
-        (performance.now() - midiRecordStartTimestampRef.current) / 1000
+        (timestampMs - midiRecordStartTimestampRef.current) / 1000
       )
       setTimeline((prev) => {
         const result =
@@ -1358,6 +1372,53 @@ function App() {
     },
     [isMidiRecording]
   )
+
+  const handleMidiCaptureBufferMinutesChange = useCallback((minutes: number) => {
+    midiCaptureBufferRef.current.setBufferLengthMinutes(minutes)
+    setMidiCaptureBufferMinutes(midiCaptureBufferRef.current.getBufferLengthMinutes())
+  }, [])
+
+  const handleCaptureLastMidiPerformance = useCallback(() => {
+    const captured = midiCaptureBufferRef.current.capture(bpmRef.current)
+    if (captured.notes.length === 0) {
+      setPlaybackMessage('No recent MIDI performance to capture.')
+      return
+    }
+
+    const clipId = crypto.randomUUID()
+    const targetTrackId =
+      timeline.tracks.find((track) => track.id === selectedTrackId && track.type === 'midi')?.id ??
+      timeline.tracks.find((track) => track.type === 'midi' && track.isArmed)?.id ??
+      timeline.tracks.find((track) => track.type === 'midi')?.id ??
+      null
+
+    if (!targetTrackId) {
+      setPlaybackMessage('Add or select a MIDI track before capturing MIDI.')
+      return
+    }
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setTimeline((current) => {
+      const clip = createMidiClip(
+        clipId,
+        'MIDI Capture',
+        secondsToTimePosition(currentTimeRef.current, bpmRef.current, current.timeSignature),
+        beatsToTimePosition(captured.durationBeats, current.timeSignature),
+        '#dbb8ff',
+        captured.notes
+      )
+
+      return {
+        ...current,
+        tracks: current.tracks.map((track) =>
+          track.id === targetTrackId ? resolveMidiClipOverlap(track, clip, current.timeSignature) : track
+        ),
+      }
+    })
+    selectClip(clipId)
+    setPlaybackMessage(`Captured ${captured.notes.length} MIDI note${captured.notes.length === 1 ? '' : 's'}.`)
+  }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
   const { activeMidiNotes } = useLiveMidiMonitoring({
     availableMidiInputs,
@@ -5471,6 +5532,7 @@ function App() {
             selectedMidiInputId={selectedMidiInputId}
             midiConnectionStatus={midiConnectionStatus}
             midiMessage={midiMessage}
+            midiCaptureBufferMinutes={midiCaptureBufferMinutes}
             onPlay={() => {
               void handlePlay()
             }}
@@ -5486,6 +5548,8 @@ function App() {
             onLoopToggle={handleLoopToggle}
             onCountInModeChange={setCountInMode}
             onMidiInputSelect={selectMidiInput}
+            onMidiCapture={handleCaptureLastMidiPerformance}
+            onMidiCaptureBufferMinutesChange={handleMidiCaptureBufferMinutesChange}
           />
           {effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null && (
             <div className="recording-countdown" role="presentation">

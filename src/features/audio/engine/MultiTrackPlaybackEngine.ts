@@ -500,12 +500,13 @@ export class MultiTrackPlaybackEngine {
             playheadPosition,
             timeline.bpm,
             timeline.timeSignature,
-            loopRegion
-              ? {
-                  loopStartBeat: loopRegion.startBeat,
-                  loopEndBeat: loopRegion.endBeat,
-                }
-              : undefined
+                loopRegion
+                  ? {
+                      loopStartBeat: loopRegion.startBeat,
+                      loopEndBeat: loopRegion.endBeat,
+                      probabilityRandom: () => Math.random(),
+                    }
+                  : { probabilityRandom: () => Math.random() }
           )
 
           for (const note of scheduledNotes) {

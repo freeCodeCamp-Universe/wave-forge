@@ -509,6 +509,40 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
+  it('randomly skips MIDI notes below their probability during live playback', async () => {
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0.75)
+    const midiClip = createMidiClip(
+      'midi-clip',
+      'MIDI Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'note-1',
+          pitch: 69,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 100,
+          probability: 50,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [{ ...createTrack('track-1', 'Track 1', 'midi'), clips: [midiClip] }],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+    await engine.scheduleClips(timeline)
+
+    expect(Tone.getTransport().scheduleOnce).not.toHaveBeenCalled()
+
+    randomSpy.mockRestore()
+    engine.dispose()
+  })
+
   it('schedules MIDI clips through SamplerInstrument when a sample is assigned', async () => {
     const midiClip = createMidiClip(
       'midi-clip',

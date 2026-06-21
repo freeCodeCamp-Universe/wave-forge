@@ -206,21 +206,40 @@ describe('useLiveMidiMonitoring', () => {
     }
   })
 
-  it('ignores MIDI when no MIDI track is armed', async () => {
+  it('buffers MIDI messages without synth playback when no MIDI track is armed', async () => {
     const input: MockMidiInput = { onmidimessage: null }
     const synth: LiveMidiSynth = {
       noteOn: vi.fn(),
       noteOff: vi.fn(),
     }
+    const onMidiNoteMessage = vi.fn()
     const timeline = {
       ...createTimelineState(),
       tracks: [createTrack('track-1', 'Keys', 'midi')],
     }
-    const { synthFactory } = renderLiveMidiMonitoring(timeline, input, synth)
+    const synthFactory = vi.fn(() => synth)
+
+    renderHook(() =>
+      useLiveMidiMonitoring({
+        availableMidiInputs: [createMidiInputDevice(input)],
+        selectedMidiInputId: 'input-1',
+        timeline,
+        synthFactory,
+        onMidiNoteMessage,
+      })
+    )
+
+    await waitFor(() => {
+      expect(input.onmidimessage).toBeTypeOf('function')
+    })
+
+    act(() => {
+      input.onmidimessage?.({ data: new Uint8Array([0x90, 60, 96]) })
+    })
 
     expect(synthFactory).not.toHaveBeenCalled()
-    expect(input.onmidimessage).toBeNull()
     expect(synth.noteOn).not.toHaveBeenCalled()
+    expect(onMidiNoteMessage).toHaveBeenCalledWith({ type: 'note-on', pitch: 60, velocity: 96 })
   })
 
   it('ignores MIDI before the app is initialized', () => {

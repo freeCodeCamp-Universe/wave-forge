@@ -2,7 +2,12 @@ import { Circle, Metronome, Pause, Play, Repeat, Rewind, Square } from 'lucide-r
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent } from 'react'
 import type { CountInMode } from '../../audio/metronome'
-import type { MidiAccessStatus, MidiDevice } from '../../audio/midi'
+import {
+  MAX_MIDI_CAPTURE_BUFFER_MINUTES,
+  MIN_MIDI_CAPTURE_BUFFER_MINUTES,
+  type MidiAccessStatus,
+  type MidiDevice,
+} from '../../audio/midi'
 
 const MIN_BPM = 20
 const MAX_BPM = 300
@@ -42,6 +47,7 @@ export interface TransportBarProps {
   selectedMidiInputId?: string | null
   midiConnectionStatus?: MidiAccessStatus
   midiMessage?: string | null
+  midiCaptureBufferMinutes?: number
   timeSignature: [number, number]
   metronomeEnabled: boolean
   loopEnabled: boolean
@@ -57,6 +63,8 @@ export interface TransportBarProps {
   onLoopToggle: () => void
   onCountInModeChange: (mode: CountInMode) => void
   onMidiInputSelect?: (inputId: string | null) => void
+  onMidiCapture?: () => void
+  onMidiCaptureBufferMinutesChange?: (minutes: number) => void
 }
 
 export const TransportBar = ({
@@ -71,6 +79,7 @@ export const TransportBar = ({
   selectedMidiInputId = null,
   midiConnectionStatus = 'idle',
   midiMessage = null,
+  midiCaptureBufferMinutes = MIN_MIDI_CAPTURE_BUFFER_MINUTES,
   timeSignature,
   metronomeEnabled,
   loopEnabled,
@@ -86,6 +95,8 @@ export const TransportBar = ({
   onLoopToggle,
   onCountInModeChange,
   onMidiInputSelect,
+  onMidiCapture,
+  onMidiCaptureBufferMinutesChange,
 }: TransportBarProps) => {
   const [bpmInput, setBpmInput] = useState(String(bpm))
   const [numeratorInput, setNumeratorInput] = useState(String(timeSignature[0]))
@@ -550,6 +561,39 @@ export const TransportBar = ({
             {recordingDestinationLabel}
           </div>
         )}
+        <div className="transport-midi-capture" aria-label="MIDI capture controls">
+          <button
+            type="button"
+            className="btn transport-capture-button"
+            onClick={onMidiCapture}
+            disabled={!onMidiCapture}
+            title="Capture Last Performance"
+            aria-label="Capture Last Performance"
+          >
+            Capture
+          </button>
+          <label className="transport-midi-capture__label" htmlFor="transport-midi-capture-buffer">
+            Buffer
+          </label>
+          <select
+            id="transport-midi-capture-buffer"
+            className="transport-midi-capture__select"
+            aria-label="MIDI capture buffer length"
+            value={midiCaptureBufferMinutes}
+            onChange={(event) =>
+              onMidiCaptureBufferMinutesChange?.(Number.parseInt(event.target.value, 10))
+            }
+          >
+            {Array.from(
+              { length: MAX_MIDI_CAPTURE_BUFFER_MINUTES - MIN_MIDI_CAPTURE_BUFFER_MINUTES + 1 },
+              (_, index) => MIN_MIDI_CAPTURE_BUFFER_MINUTES + index
+            ).map((minutes) => (
+              <option key={minutes} value={minutes}>
+                {minutes} min
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
     </div>
   )

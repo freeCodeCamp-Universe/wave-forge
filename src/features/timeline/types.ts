@@ -33,6 +33,7 @@ export interface MidiNote {
   startBeat: number
   durationBeats: number
   velocity: number
+  probability?: number
 }
 
 export interface AutomationPoint {

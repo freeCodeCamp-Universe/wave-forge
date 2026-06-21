@@ -7,6 +7,13 @@ export {
   recordMidiNoteOff,
   recordMidiNoteOn,
 } from './recording'
+export {
+  DEFAULT_MIDI_CAPTURE_BUFFER_MINUTES,
+  MAX_MIDI_CAPTURE_BUFFER_MINUTES,
+  MIN_MIDI_CAPTURE_BUFFER_MINUTES,
+  MidiCaptureBuffer,
+  createMidiCaptureResult,
+} from './capture'
 export type {
   MidiAccessStatus,
   MidiConnectionState,
@@ -27,3 +34,4 @@ export type {
   MidiRecordingResult,
   MidiRecordingSession,
 } from './recording'
+export type { MidiCaptureEvent, MidiCaptureResult } from './capture'
