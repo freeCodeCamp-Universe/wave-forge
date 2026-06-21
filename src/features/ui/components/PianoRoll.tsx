@@ -828,12 +828,16 @@ export const getPianoRollPitchRows = ({
   root,
   scale,
   foldToScale,
+  usedPitches,
+  foldToUsedNotes = false,
   minPitch = MIN_PITCH,
   pitchCount = PITCH_COUNT,
 }: {
   root: string | number
   scale: PianoRollScale
   foldToScale: boolean
+  usedPitches?: number[]
+  foldToUsedNotes?: boolean
   minPitch?: number
   pitchCount?: number
 }): number[] => {
@@ -841,7 +845,13 @@ export const getPianoRollPitchRows = ({
     { length: pitchCount },
     (_, index) => minPitch + pitchCount - 1 - index
   )
-  return foldToScale ? pitches.filter((pitch) => isPitchInScale(pitch, root, scale)) : pitches
+  const usedPitchSet = new Set(usedPitches ?? [])
+
+  return pitches.filter((pitch) => {
+    if (foldToScale && !isPitchInScale(pitch, root, scale)) return false
+    if (foldToUsedNotes && !usedPitchSet.has(pitch)) return false
+    return true
+  })
 }
 
 const getPitchIndex = (pitch: number, visiblePitches: number[]): number =>
@@ -906,6 +916,7 @@ const PianoRoll = ({
   const [chordType, setChordType] = useState<PianoRollChordType>('major')
   const [isScaleSnapEnabled, setIsScaleSnapEnabled] = useState(false)
   const [isFoldToScaleEnabled, setIsFoldToScaleEnabled] = useState(false)
+  const [isFoldToUsedNotesEnabled, setIsFoldToUsedNotesEnabled] = useState(false)
   const [isChordCreateModeEnabled, setIsChordCreateModeEnabled] = useState(false)
   const [isNoteAuditionEnabled, setIsNoteAuditionEnabled] = useState(true)
   const [areAdvancedMidiToolsOpen, setAreAdvancedMidiToolsOpen] = useState(false)
@@ -956,14 +967,17 @@ const PianoRoll = ({
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
   const strumAmountMs = strumAmount === 'custom' ? customStrumMs : STRUM_AMOUNT_MS[strumAmount]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
+  const usedPitches = useMemo(() => Array.from(new Set(notes.map((note) => note.pitch))), [notes])
   const visiblePitches = useMemo(
     () =>
       getPianoRollPitchRows({
         root: scaleRoot,
         scale: scaleType,
         foldToScale: isFoldToScaleEnabled,
+        usedPitches,
+        foldToUsedNotes: isFoldToUsedNotesEnabled,
       }),
-    [isFoldToScaleEnabled, scaleRoot, scaleType]
+    [isFoldToScaleEnabled, isFoldToUsedNotesEnabled, scaleRoot, scaleType, usedPitches]
   )
   const pitchIndexByPitch = useMemo(
     () => new Map(visiblePitches.map((pitch, index) => [pitch, index])),
@@ -999,7 +1013,10 @@ const PianoRoll = ({
   const velocityLaneNotes = useMemo(() => {
     const visibleVelocityNotes = getVisiblePianoRollNotes(notes, viewport, {
       includePitch: false,
-    }).filter((note) => !isFoldToScaleEnabled || visiblePitchSet.has(note.pitch))
+    }).filter(
+      (note) =>
+        !(isFoldToScaleEnabled || isFoldToUsedNotesEnabled) || visiblePitchSet.has(note.pitch)
+    )
     const visibleVelocityNoteIds = new Set(visibleVelocityNotes.map((note) => note.id))
     const startCounts = new Map<number, number>()
 
@@ -1022,6 +1039,7 @@ const PianoRoll = ({
       })
   }, [
     hoveredVelocityNoteId,
+    isFoldToUsedNotesEnabled,
     isFoldToScaleEnabled,
     notes,
     targetSelectedNoteIds,
@@ -2397,9 +2415,20 @@ const PianoRoll = ({
   }, [pitchHeight, updateViewportFromContainer])
 
   useEffect(() => {
-    if (!isFoldToScaleEnabled) return
-    scrollToPitch(MIDDLE_C_PITCH)
-  }, [isFoldToScaleEnabled, scaleRoot, scaleType, scrollToPitch])
+    if (!(isFoldToScaleEnabled || isFoldToUsedNotesEnabled)) return
+    scrollToPitch(
+      visiblePitches.includes(MIDDLE_C_PITCH)
+        ? MIDDLE_C_PITCH
+        : (visiblePitches[0] ?? MIDDLE_C_PITCH)
+    )
+  }, [
+    isFoldToScaleEnabled,
+    isFoldToUsedNotesEnabled,
+    scaleRoot,
+    scaleType,
+    scrollToPitch,
+    visiblePitches,
+  ])
 
   useEffect(() => {
     setSelectedNoteIds((current) => {
@@ -2598,6 +2627,17 @@ const PianoRoll = ({
                   onChange={(event) => setIsFoldToScaleEnabled(event.currentTarget.checked)}
                 />
                 Fold To Scale
+              </label>
+              <label
+                className="piano-roll__toggle"
+                title="Show only pitches used by this MIDI clip"
+              >
+                <input
+                  type="checkbox"
+                  checked={isFoldToUsedNotesEnabled}
+                  onChange={(event) => setIsFoldToUsedNotesEnabled(event.currentTarget.checked)}
+                />
+                Fold To Used Notes
               </label>
             </fieldset>
 

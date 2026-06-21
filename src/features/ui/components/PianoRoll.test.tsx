@@ -1249,6 +1249,95 @@ describe('PianoRoll', () => {
     )
   })
 
+  it('builds folded pitch rows from used notes and scale filters', () => {
+    expect(
+      getPianoRollPitchRows({
+        root: 'C',
+        scale: 'major',
+        foldToScale: false,
+        foldToUsedNotes: true,
+        usedPitches: [60, 61, 64],
+      })
+    ).toEqual([64, 61, 60])
+
+    expect(
+      getPianoRollPitchRows({
+        root: 'C',
+        scale: 'major',
+        foldToScale: true,
+        foldToUsedNotes: true,
+        usedPitches: [60, 61, 64],
+      })
+    ).toEqual([64, 60])
+  })
+
+  it('folds the pitch grid to rows used by the selected clip', () => {
+    render(
+      <PianoRoll
+        selectedClip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'note-c4', pitch: 60, startBeat: 2, durationBeats: 1, velocity: 64 },
+            { id: 'note-e4', pitch: 64, startBeat: 4, durationBeats: 1, velocity: 80 },
+          ],
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Fold To Used Notes'))
+
+    expect(screen.getByText('C4')).toBeInTheDocument()
+    expect(screen.getByText('E4')).toBeInTheDocument()
+    expect(screen.queryByText('D4')).not.toBeInTheDocument()
+    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(2)
+    expect(screen.getByTitle('Velocity 64')).toBeInTheDocument()
+    expect(screen.getByTitle('Velocity 80')).toBeInTheDocument()
+
+    const notes = Array.from(document.querySelectorAll<HTMLElement>('.piano-roll__note'))
+    expect(
+      notes.find(
+        (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + 2 * PIANO_ROLL_BEAT_WIDTH}px`
+      )
+    ).toHaveStyle({
+      top: '20px',
+    })
+    expect(
+      notes.find(
+        (note) => note.style.left === `${PIANO_ROLL_GUTTER_WIDTH + 4 * PIANO_ROLL_BEAT_WIDTH}px`
+      )
+    ).toHaveStyle({
+      top: '0px',
+    })
+  })
+
+  it('updates Fold To Used Notes rows when clip pitches change', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'note-c4', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 64 }],
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText('Fold To Used Notes'))
+    expect(screen.getByText('C4')).toBeInTheDocument()
+    expect(screen.queryByText('E4')).not.toBeInTheDocument()
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.change(screen.getByLabelText('Pitch'), { target: { value: '64' } })
+
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'note-c4', pitch: 64 }),
+    ])
+    expect(screen.queryByText('C4')).not.toBeInTheDocument()
+    expect(screen.getAllByText('E4').length).toBeGreaterThan(0)
+    expect(document.querySelectorAll('.piano-roll__pitch-row')).toHaveLength(1)
+  })
+
   it('keeps folded note positions aligned to visible scale rows', () => {
     render(
       <PianoRoll
