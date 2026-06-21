@@ -61,6 +61,8 @@ const PIANO_ROLL_NOTE_RENDER_OVERSCAN_PX = DEFAULT_PITCH_HEIGHT * 2
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
+const STRUM_AMOUNT_OPTIONS = ['subtle', 'medium', 'strong', 'custom'] as const
+const STRUM_DIRECTIONS = ['positive', 'negative'] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
 const CHORD_TYPE_OPTIONS = [
   'major',
@@ -77,6 +79,8 @@ const CHORD_TYPE_OPTIONS = [
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
 export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
+export type PianoRollStrumAmount = (typeof STRUM_AMOUNT_OPTIONS)[number]
+export type PianoRollStrumDirection = (typeof STRUM_DIRECTIONS)[number]
 export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
 export type PianoRollChordType = (typeof CHORD_TYPE_OPTIONS)[number]
 
@@ -92,6 +96,12 @@ const HUMANIZE_VELOCITY_RANGES: Record<HumanizeVelocityAmount, number> = {
   subtle: 4,
   medium: 9,
   strong: 16,
+}
+
+const STRUM_AMOUNT_MS: Record<Exclude<PianoRollStrumAmount, 'custom'>, number> = {
+  subtle: 20,
+  medium: 45,
+  strong: 90,
 }
 
 const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
@@ -657,6 +667,71 @@ export const humanizeMidiNoteVelocities = (
   })
 }
 
+export const millisecondsToBeats = (milliseconds: number, bpm: number): number => {
+  if (!Number.isFinite(milliseconds) || !Number.isFinite(bpm) || bpm <= 0) return 0
+  return Math.max(0, milliseconds) * (bpm / 60_000)
+}
+
+export const strumMidiNotes = ({
+  notes,
+  targetNoteIds,
+  direction,
+  amountMs,
+  bpm,
+  velocityRamp,
+  clipDurationBeats = Number.POSITIVE_INFINITY,
+}: {
+  notes: MidiNote[]
+  targetNoteIds: string[]
+  direction: PianoRollStrumDirection
+  amountMs: number
+  bpm: number
+  velocityRamp: boolean
+  clipDurationBeats?: number
+}): MidiNote[] => {
+  if (targetNoteIds.length < 2) return notes
+
+  const targetIdSet = new Set(targetNoteIds)
+  const targetNotes = notes
+    .filter((note) => targetIdSet.has(note.id))
+    .sort((a, b) => {
+      const pitchSort = direction === 'positive' ? a.pitch - b.pitch : b.pitch - a.pitch
+      if (pitchSort !== 0) return pitchSort
+      if (a.startBeat !== b.startBeat) return a.startBeat - b.startBeat
+      return a.id.localeCompare(b.id)
+    })
+
+  if (targetNotes.length < 2) return notes
+
+  const beatStep = millisecondsToBeats(amountMs, bpm)
+  const centerRank = (targetNotes.length - 1) / 2
+  const rankById = new Map(targetNotes.map((note, index) => [note.id, index]))
+
+  return notes.map((note) => {
+    const rank = rankById.get(note.id)
+    if (rank === undefined) return note
+
+    const durationBeats = getFiniteBeatValue(note.durationBeats, MIN_NOTE_DURATION_BEATS)
+    const maxStartBeat = Math.max(0, clipDurationBeats - durationBeats)
+    const startBeat = roundBeatValue(
+      clamp(getFiniteBeatValue(note.startBeat) + rank * beatStep, 0, maxStartBeat)
+    )
+    const velocity = velocityRamp
+      ? clamp(
+          getMidiVelocityValue(note.velocity) + Math.round((rank - centerRank) * 3),
+          MIN_MIDI_VELOCITY,
+          MAX_MIDI_VELOCITY
+        )
+      : note.velocity
+
+    return {
+      ...note,
+      startBeat,
+      velocity,
+    }
+  })
+}
+
 export const normalizeRootNote = (root: string | number): number => {
   if (typeof root === 'number') {
     return ((Math.round(root) % 12) + 12) % 12
@@ -747,6 +822,10 @@ const PianoRoll = ({
   const [humanizeVelocityAmount, setHumanizeVelocityAmount] =
     useState<HumanizeVelocityAmount>('subtle')
   const [quantizeStrength, setQuantizeStrength] = useState<QuantizeStrength>(100)
+  const [strumDirection, setStrumDirection] = useState<PianoRollStrumDirection>('positive')
+  const [strumAmount, setStrumAmount] = useState<PianoRollStrumAmount>('subtle')
+  const [customStrumMs, setCustomStrumMs] = useState(30)
+  const [isStrumVelocityRampEnabled, setIsStrumVelocityRampEnabled] = useState(false)
   const [shouldQuantizeDuration, setShouldQuantizeDuration] = useState(false)
   const [scaleRoot, setScaleRoot] = useState('C')
   const [scaleType, setScaleType] = useState<PianoRollScale>('major')
@@ -800,6 +879,7 @@ const PianoRoll = ({
         })
       : null
   const snapIncrement = SNAP_BEAT_INCREMENTS[snapResolution]
+  const strumAmountMs = strumAmount === 'custom' ? customStrumMs : STRUM_AMOUNT_MS[strumAmount]
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const visiblePitches = useMemo(
     () =>
@@ -1358,6 +1438,35 @@ const PianoRoll = ({
     quantizeStrength,
     shouldQuantizeDuration,
     snapIncrement,
+    targetSelectedNoteIds,
+    updateNotes,
+  ])
+
+  const handleApplyStrum = useCallback(() => {
+    if (targetSelectedNoteIds.length < 2) return
+
+    const currentNotes = notesRef.current
+    const nextNotes = strumMidiNotes({
+      notes: currentNotes,
+      targetNoteIds: targetSelectedNoteIds,
+      direction: strumDirection,
+      amountMs: strumAmountMs,
+      bpm,
+      velocityRamp: isStrumVelocityRampEnabled,
+      clipDurationBeats,
+    })
+
+    if (!haveMidiNotesChanged(currentNotes, nextNotes)) return
+
+    onBeginMidiEdit?.()
+    updateNotes(nextNotes)
+  }, [
+    bpm,
+    clipDurationBeats,
+    isStrumVelocityRampEnabled,
+    onBeginMidiEdit,
+    strumAmountMs,
+    strumDirection,
     targetSelectedNoteIds,
     updateNotes,
   ])
@@ -2428,11 +2537,20 @@ const PianoRoll = ({
               </button>
               <button
                 type="button"
+                className="piano-roll__tool-btn"
+                onClick={handleApplyStrum}
+                disabled={targetSelectedNoteIds.length < 2}
+                title="Spread selected notes in time"
+              >
+                Strum
+              </button>
+              <button
+                type="button"
                 className="piano-roll__tool-btn piano-roll__tool-btn--ghost"
                 onClick={() => setAreAdvancedMidiToolsOpen((current) => !current)}
                 aria-expanded={areAdvancedMidiToolsOpen}
                 aria-controls="piano-roll-advanced-tools"
-                title="Show quantize strength, duration quantize, and humanize amount"
+                title="Show quantize, humanize, and strum options"
               >
                 Advanced MIDI Tools
               </button>
@@ -2569,6 +2687,72 @@ const PianoRoll = ({
                   </option>
                 ))}
               </select>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-strum-direction">
+                Strum
+              </label>
+              <select
+                id="piano-roll-strum-direction"
+                aria-label="Strum direction"
+                className="piano-roll__snap-select"
+                value={strumDirection}
+                title="Strum direction"
+                onChange={(event) =>
+                  setStrumDirection(event.currentTarget.value as PianoRollStrumDirection)
+                }
+              >
+                {STRUM_DIRECTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option === 'positive' ? 'Positive' : 'Negative'}
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-strum-amount">
+                Amount
+              </label>
+              <select
+                id="piano-roll-strum-amount"
+                aria-label="Strum amount"
+                className="piano-roll__snap-select"
+                value={strumAmount}
+                title="Strum amount"
+                onChange={(event) =>
+                  setStrumAmount(event.currentTarget.value as PianoRollStrumAmount)
+                }
+              >
+                {STRUM_AMOUNT_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {option}
+                  </option>
+                ))}
+              </select>
+              {strumAmount === 'custom' ? (
+                <label className="piano-roll__snap-label" htmlFor="piano-roll-strum-custom-ms">
+                  Custom
+                  <input
+                    id="piano-roll-strum-custom-ms"
+                    aria-label="Custom strum milliseconds"
+                    className="piano-roll__number-input"
+                    type="number"
+                    min={0}
+                    max={500}
+                    step={1}
+                    value={customStrumMs}
+                    onChange={(event) =>
+                      setCustomStrumMs(
+                        clamp(getNumericInputValue(event.currentTarget.value, 0), 0, 500)
+                      )
+                    }
+                  />
+                </label>
+              ) : null}
+              <label className="piano-roll__toggle" title="Apply a slight velocity ramp">
+                <input
+                  type="checkbox"
+                  checked={isStrumVelocityRampEnabled}
+                  onChange={(event) => setIsStrumVelocityRampEnabled(event.currentTarget.checked)}
+                />
+                Velocity Ramp
+              </label>
             </div>
           ) : null}
         </div>
@@ -2764,8 +2948,12 @@ const PianoRoll = ({
               hideVelocityTooltip()
             }}
           >
-            <div className="piano-roll__velocity-gutter" style={{ width: PIANO_ROLL_GUTTER_WIDTH }}>
-              Velocity
+            <div
+              className="piano-roll__velocity-gutter"
+              style={{ width: PIANO_ROLL_GUTTER_WIDTH }}
+              title="Velocity"
+            >
+              Vel
             </div>
             {gridLines.map((line) => {
               return (

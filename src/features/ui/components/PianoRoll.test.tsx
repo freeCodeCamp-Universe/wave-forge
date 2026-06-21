@@ -22,6 +22,7 @@ import PianoRoll, {
   isMidiNoteInPianoRollViewport,
   isPitchInScale,
   getMidiVelocityValue,
+  millisecondsToBeats,
   normalizeRootNote,
   PIANO_ROLL_BEAT_WIDTH,
   PIANO_ROLL_GUTTER_WIDTH,
@@ -29,6 +30,7 @@ import PianoRoll, {
   quantizeBeat,
   quantizeMidiNotes,
   snapBeat,
+  strumMidiNotes,
   xToPianoRollBeat,
 } from './PianoRoll'
 import type { Clip, MidiNote } from '../../timeline/types'
@@ -335,6 +337,73 @@ describe('PianoRoll', () => {
     ])
   })
 
+  it('converts milliseconds to beats for MIDI strum offsets', () => {
+    expect(millisecondsToBeats(500, 120)).toBe(1)
+    expect(millisecondsToBeats(250, 60)).toBe(0.25)
+    expect(millisecondsToBeats(Number.NaN, 120)).toBe(0)
+  })
+
+  it('strums selected notes in positive and negative pitch order', () => {
+    const notes: MidiNote[] = [
+      { id: 'low', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 80 },
+      { id: 'mid', pitch: 64, startBeat: 0, durationBeats: 1, velocity: 80 },
+      { id: 'high', pitch: 67, startBeat: 0, durationBeats: 1, velocity: 80 },
+    ]
+
+    expect(
+      strumMidiNotes({
+        notes,
+        targetNoteIds: ['low', 'mid', 'high'],
+        direction: 'positive',
+        amountMs: 50,
+        bpm: 120,
+        velocityRamp: false,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'low', startBeat: 0 }),
+      expect.objectContaining({ id: 'mid', startBeat: 0.1 }),
+      expect.objectContaining({ id: 'high', startBeat: 0.2 }),
+    ])
+
+    expect(
+      strumMidiNotes({
+        notes,
+        targetNoteIds: ['low', 'mid', 'high'],
+        direction: 'negative',
+        amountMs: 50,
+        bpm: 120,
+        velocityRamp: false,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'low', startBeat: 0.2 }),
+      expect.objectContaining({ id: 'mid', startBeat: 0.1 }),
+      expect.objectContaining({ id: 'high', startBeat: 0 }),
+    ])
+  })
+
+  it('can add a slight velocity ramp while strumming selected notes', () => {
+    const notes: MidiNote[] = [
+      { id: 'low', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 80 },
+      { id: 'mid', pitch: 64, startBeat: 0, durationBeats: 1, velocity: 80 },
+      { id: 'high', pitch: 67, startBeat: 0, durationBeats: 1, velocity: 80 },
+    ]
+
+    expect(
+      strumMidiNotes({
+        notes,
+        targetNoteIds: ['low', 'mid', 'high'],
+        direction: 'positive',
+        amountMs: 0,
+        bpm: 120,
+        velocityRamp: true,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'low', velocity: 77 }),
+      expect.objectContaining({ id: 'mid', velocity: 80 }),
+      expect.objectContaining({ id: 'high', velocity: 83 }),
+    ])
+  })
+
   it('quantizes notes toward the selected snap grid by strength', () => {
     const notes: MidiNote[] = [
       { id: 'note-1', pitch: 60, startBeat: 0.4, durationBeats: 0.7, velocity: 50 },
@@ -449,6 +518,8 @@ describe('PianoRoll', () => {
     expect(screen.getByLabelText('Strength')).toBeInTheDocument()
     expect(screen.getByLabelText('Quantize Duration')).toBeInTheDocument()
     expect(screen.getByLabelText('Humanize')).toBeInTheDocument()
+    expect(screen.getByLabelText('Strum direction')).toBeInTheDocument()
+    expect(screen.getByLabelText('Strum amount')).toBeInTheDocument()
   })
 
   it('selects a note when clicked', () => {
@@ -583,6 +654,56 @@ describe('PianoRoll', () => {
       expect.objectContaining({ pitch: 67, velocity: 80 }),
       expect.objectContaining({ pitch: 70, velocity: 80 }),
     ])
+  })
+
+  it('applies custom negative strum with a velocity ramp to selected notes', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [
+            { id: 'low', pitch: 60, startBeat: 0, durationBeats: 1, velocity: 80 },
+            { id: 'mid', pitch: 64, startBeat: 0, durationBeats: 1, velocity: 80 },
+            { id: 'high', pitch: 67, startBeat: 0, durationBeats: 1, velocity: 80 },
+          ],
+        }}
+        onBeginMidiEdit={onBeginMidiEdit}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const noteElements = screen.getAllByTitle('Double-click to delete')
+    fireEvent.mouseDown(noteElements[0])
+    fireEvent.mouseDown(noteElements[1], { shiftKey: true })
+    fireEvent.mouseDown(noteElements[2], { shiftKey: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced MIDI Tools' }))
+    fireEvent.change(screen.getByLabelText('Strum direction'), { target: { value: 'negative' } })
+    fireEvent.change(screen.getByLabelText('Strum amount'), { target: { value: 'custom' } })
+    fireEvent.change(screen.getByLabelText('Custom strum milliseconds'), {
+      target: { value: '50' },
+    })
+    fireEvent.click(screen.getByLabelText('Velocity Ramp'))
+    fireEvent.click(screen.getByRole('button', { name: 'Strum' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'low', startBeat: 0.2, velocity: 83 }),
+      expect.objectContaining({ id: 'mid', startBeat: 0.1, velocity: 80 }),
+      expect.objectContaining({ id: 'high', startBeat: 0, velocity: 77 }),
+    ])
+  })
+
+  it('keeps strum disabled until multiple notes are selected', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: 'Strum' })).toBeDisabled()
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+
+    expect(screen.getByRole('button', { name: 'Strum' })).toBeDisabled()
   })
 
   it('shows an empty selected note inspector before a note is selected', () => {
@@ -1522,6 +1643,15 @@ describe('PianoRoll', () => {
     )
 
     expect(screen.getByTitle('Velocity 100')).toBeInTheDocument()
+  })
+
+  it('keeps the velocity lane gutter label compact', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const velocityGutter = document.querySelector('.piano-roll__velocity-gutter')
+
+    expect(velocityGutter).toHaveTextContent('Vel')
+    expect(velocityGutter).toHaveAttribute('title', 'Velocity')
   })
 
   it('renders long note velocity bars as fixed-width note-on markers', () => {
