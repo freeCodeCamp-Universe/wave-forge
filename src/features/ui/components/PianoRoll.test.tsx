@@ -17,6 +17,7 @@ import PianoRoll, {
   getPianoRollPlayheadX,
   getVisiblePianoRollNotes,
   getVelocityPaintHits,
+  grooveQuantizeMidiNotes,
   humanizeMidiNoteVelocities,
   interpolateVelocityAtX,
   isMidiNoteInPianoRollViewport,
@@ -404,6 +405,56 @@ describe('PianoRoll', () => {
     ])
   })
 
+  it('applies groove preset offsets by amount', () => {
+    const notes: MidiNote[] = [
+      { id: 'downbeat', pitch: 60, startBeat: 0, durationBeats: 0.25, velocity: 80 },
+      { id: 'offbeat', pitch: 64, startBeat: 0.5, durationBeats: 0.25, velocity: 80 },
+      { id: 'sixteenth', pitch: 67, startBeat: 0.25, durationBeats: 0.25, velocity: 80 },
+    ]
+
+    expect(
+      grooveQuantizeMidiNotes({
+        notes,
+        targetNoteIds: ['downbeat', 'offbeat', 'sixteenth'],
+        preset: 'swing8',
+        amount: 50,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'downbeat', startBeat: 0 }),
+      expect.objectContaining({ id: 'offbeat', startBeat: 0.583333 }),
+      expect.objectContaining({ id: 'sixteenth', startBeat: 0.25 }),
+    ])
+
+    expect(
+      grooveQuantizeMidiNotes({
+        notes,
+        targetNoteIds: ['sixteenth'],
+        preset: 'swing16',
+        amount: 100,
+      })
+    ).toEqual([
+      expect.objectContaining({ id: 'downbeat', startBeat: 0 }),
+      expect.objectContaining({ id: 'offbeat', startBeat: 0.5 }),
+      expect.objectContaining({ id: 'sixteenth', startBeat: 0.333333 }),
+    ])
+  })
+
+  it('reapplies groove from original note timing instead of compounding offsets', () => {
+    const notes: MidiNote[] = [
+      { id: 'offbeat', pitch: 64, startBeat: 0.583333, durationBeats: 0.25, velocity: 80 },
+    ]
+
+    expect(
+      grooveQuantizeMidiNotes({
+        notes,
+        targetNoteIds: ['offbeat'],
+        preset: 'swing8',
+        amount: 100,
+        originalStartBeats: { offbeat: 0.5 },
+      })
+    ).toEqual([expect.objectContaining({ id: 'offbeat', startBeat: 0.666667 })])
+  })
+
   it('quantizes notes toward the selected snap grid by strength', () => {
     const notes: MidiNote[] = [
       { id: 'note-1', pitch: 60, startBeat: 0.4, durationBeats: 0.7, velocity: 50 },
@@ -518,6 +569,8 @@ describe('PianoRoll', () => {
     expect(screen.getByLabelText('Strength')).toBeInTheDocument()
     expect(screen.getByLabelText('Quantize Duration')).toBeInTheDocument()
     expect(screen.getByLabelText('Humanize')).toBeInTheDocument()
+    expect(screen.getByLabelText('Groove preset')).toBeInTheDocument()
+    expect(screen.getByLabelText('Groove amount')).toBeInTheDocument()
     expect(screen.getByLabelText('Strum direction')).toBeInTheDocument()
     expect(screen.getByLabelText('Strum amount')).toBeInTheDocument()
   })
@@ -704,6 +757,43 @@ describe('PianoRoll', () => {
     fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
 
     expect(screen.getByRole('button', { name: 'Strum' })).toBeDisabled()
+  })
+
+  it('applies groove from original timing and shows the groove indicator', () => {
+    const onBeginMidiEdit = vi.fn()
+    const onUpdateMidiNotes = vi.fn()
+    render(
+      <VelocityPaintHarness
+        clip={{
+          ...editableMidiClip,
+          notes: [{ id: 'offbeat', pitch: 60, startBeat: 0.5, durationBeats: 0.25, velocity: 80 }],
+        }}
+        onBeginMidiEdit={onBeginMidiEdit}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced MIDI Tools' }))
+    fireEvent.change(screen.getByLabelText('Groove amount'), { target: { value: '50' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Groove' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(1)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'offbeat', startBeat: 0.583333 }),
+    ])
+    expect(screen.getByText('Groove applied')).toBeInTheDocument()
+    expect(document.querySelector('.piano-roll__note')).toHaveClass(
+      'piano-roll__note--groove-applied'
+    )
+
+    fireEvent.change(screen.getByLabelText('Groove amount'), { target: { value: '100' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Groove' }))
+
+    expect(onBeginMidiEdit).toHaveBeenCalledTimes(2)
+    expect(onUpdateMidiNotes).toHaveBeenLastCalledWith([
+      expect.objectContaining({ id: 'offbeat', startBeat: 0.666667 }),
+    ])
   })
 
   it('shows an empty selected note inspector before a note is selected', () => {

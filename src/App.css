@@ -4163,6 +4163,11 @@ button.mixer-slot {
   min-width: 3rem;
 }
 
+.piano-roll__range-input {
+  width: 6rem;
+  accent-color: var(--accent-blue, #99c9ff);
+}
+
 .piano-roll__number-input {
   width: 4.2rem;
   height: 1.5rem;
@@ -4178,6 +4183,18 @@ button.mixer-slot {
 .piano-roll__number-input:focus {
   outline: 2px solid var(--focus-color, #198eee);
   outline-offset: 1px;
+}
+
+.piano-roll__value-label,
+.piano-roll__status {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  color: var(--muted-color);
+  white-space: nowrap;
+}
+
+.piano-roll__status {
+  color: var(--success-color, #acd157);
 }
 
 .piano-roll__segmented {
@@ -4575,6 +4592,18 @@ button.mixer-slot {
     0 0 0 1px var(--accent-yellow, #f1be32);
 }
 
+.piano-roll__note--groove-applied {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(172, 209, 87, 0.34) 0,
+      rgba(172, 209, 87, 0.34) 3px,
+      transparent 3px,
+      transparent 7px
+    ),
+    var(--accent-blue, #99c9ff);
+}
+
 .piano-roll__marquee {
   position: absolute;
   border: 1px dashed var(--accent-yellow, #f1be32);
@@ -4794,6 +4823,7 @@ button.mixer-slot {
 .device-chain__heading,
 .device__name,
 .piano-roll__snap-select,
+.piano-roll__range-input,
 .piano-roll__number-input,
 .piano-roll__tool-btn,
 .piano-roll__icon-btn,
@@ -4836,6 +4866,8 @@ button.mixer-slot {
 .piano-roll__snap-label,
 .piano-roll__toggle,
 .piano-roll__scale-snap,
+.piano-roll__value-label,
+.piano-roll__status,
 .piano-roll__inspector-note-detail,
 .piano-roll__inspector-empty,
 .piano-roll__inspector-field,

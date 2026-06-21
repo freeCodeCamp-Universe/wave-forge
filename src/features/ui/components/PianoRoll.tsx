@@ -61,6 +61,7 @@ const PIANO_ROLL_NOTE_RENDER_OVERSCAN_PX = DEFAULT_PITCH_HEIGHT * 2
 const SNAP_OPTIONS = ['1/1', '1/2', '1/4', '1/8', '1/16'] as const
 const HUMANIZE_VELOCITY_OPTIONS = ['subtle', 'medium', 'strong'] as const
 const QUANTIZE_STRENGTH_OPTIONS = [50, 75, 100] as const
+const GROOVE_PRESET_OPTIONS = ['swing8', 'swing16', 'mpc', 'shuffle'] as const
 const STRUM_AMOUNT_OPTIONS = ['subtle', 'medium', 'strong', 'custom'] as const
 const STRUM_DIRECTIONS = ['positive', 'negative'] as const
 const SCALE_OPTIONS = ['major', 'minor', 'pentatonic', 'chromatic'] as const
@@ -79,6 +80,7 @@ const CHORD_TYPE_OPTIONS = [
 export type PianoRollSnapResolution = (typeof SNAP_OPTIONS)[number]
 export type HumanizeVelocityAmount = (typeof HUMANIZE_VELOCITY_OPTIONS)[number]
 export type QuantizeStrength = (typeof QUANTIZE_STRENGTH_OPTIONS)[number]
+export type PianoRollGroovePreset = (typeof GROOVE_PRESET_OPTIONS)[number]
 export type PianoRollStrumAmount = (typeof STRUM_AMOUNT_OPTIONS)[number]
 export type PianoRollStrumDirection = (typeof STRUM_DIRECTIONS)[number]
 export type PianoRollScale = (typeof SCALE_OPTIONS)[number]
@@ -102,6 +104,13 @@ const STRUM_AMOUNT_MS: Record<Exclude<PianoRollStrumAmount, 'custom'>, number> =
   subtle: 20,
   medium: 45,
   strong: 90,
+}
+
+const GROOVE_LABELS: Record<PianoRollGroovePreset, string> = {
+  swing8: 'Swing 8th',
+  swing16: 'Swing 16th',
+  mpc: 'MPC Style',
+  shuffle: 'Shuffle',
 }
 
 const SCALE_INTERVALS: Record<PianoRollScale, number[]> = {
@@ -732,6 +741,68 @@ export const strumMidiNotes = ({
   })
 }
 
+const getGrooveOffset = (beat: number, preset: PianoRollGroovePreset): number => {
+  switch (preset) {
+    case 'swing8': {
+      const eighthIndex = Math.floor(beat / 0.5)
+      return eighthIndex % 2 === 1 ? 1 / 6 : 0
+    }
+    case 'swing16': {
+      const sixteenthIndex = Math.floor(beat / 0.25)
+      return sixteenthIndex % 2 === 1 ? 1 / 12 : 0
+    }
+    case 'mpc': {
+      const sixteenthIndex = ((Math.floor(beat / 0.25) % 4) + 4) % 4
+      return [0, 0.035, -0.015, 0.045][sixteenthIndex]
+    }
+    case 'shuffle': {
+      const sixteenthIndex = ((Math.floor(beat / 0.25) % 4) + 4) % 4
+      return [0, 1 / 12, 0, 1 / 24][sixteenthIndex]
+    }
+  }
+}
+
+export const grooveQuantizeMidiNotes = ({
+  notes,
+  targetNoteIds,
+  preset,
+  amount,
+  originalStartBeats = {},
+  clipDurationBeats = Number.POSITIVE_INFINITY,
+}: {
+  notes: MidiNote[]
+  targetNoteIds: string[]
+  preset: PianoRollGroovePreset
+  amount: number
+  originalStartBeats?: Record<string, number>
+  clipDurationBeats?: number
+}): MidiNote[] => {
+  if (targetNoteIds.length === 0) return notes
+
+  const targetIdSet = new Set(targetNoteIds)
+  const amountRatio = clamp(Number.isFinite(amount) ? amount : 0, 0, 100) / 100
+
+  return notes.map((note) => {
+    if (!targetIdSet.has(note.id)) return note
+
+    const originalStartBeat = getFiniteBeatValue(originalStartBeats[note.id], note.startBeat)
+    const durationBeats = getFiniteBeatValue(note.durationBeats, MIN_NOTE_DURATION_BEATS)
+    const maxStartBeat = Math.max(0, clipDurationBeats - durationBeats)
+    const startBeat = roundBeatValue(
+      clamp(
+        originalStartBeat + getGrooveOffset(originalStartBeat, preset) * amountRatio,
+        0,
+        maxStartBeat
+      )
+    )
+
+    return {
+      ...note,
+      startBeat,
+    }
+  })
+}
+
 export const normalizeRootNote = (root: string | number): number => {
   if (typeof root === 'number') {
     return ((Math.round(root) % 12) + 12) % 12
@@ -822,6 +893,9 @@ const PianoRoll = ({
   const [humanizeVelocityAmount, setHumanizeVelocityAmount] =
     useState<HumanizeVelocityAmount>('subtle')
   const [quantizeStrength, setQuantizeStrength] = useState<QuantizeStrength>(100)
+  const [groovePreset, setGroovePreset] = useState<PianoRollGroovePreset>('swing8')
+  const [grooveAmount, setGrooveAmount] = useState(50)
+  const [groovedNoteIds, setGroovedNoteIds] = useState<string[]>([])
   const [strumDirection, setStrumDirection] = useState<PianoRollStrumDirection>('positive')
   const [strumAmount, setStrumAmount] = useState<PianoRollStrumAmount>('subtle')
   const [customStrumMs, setCustomStrumMs] = useState(30)
@@ -860,6 +934,7 @@ const PianoRoll = ({
   const velocityPaintStateRef = useRef<VelocityPaintState | null>(null)
   const hasRecordedEditHistoryRef = useRef(false)
   const hasInitializedVerticalScrollRef = useRef(false)
+  const grooveOriginalStartBeatsRef = useRef<Record<string, number>>({})
   const lastAuditionRef = useRef<{ pitch: number; timestamp: number } | null>(null)
   notesRef.current = notes
   const rawClipDurationBeats =
@@ -1438,6 +1513,49 @@ const PianoRoll = ({
     quantizeStrength,
     shouldQuantizeDuration,
     snapIncrement,
+    targetSelectedNoteIds,
+    updateNotes,
+  ])
+
+  const handleApplyGroove = useCallback(() => {
+    if (targetSelectedNoteIds.length === 0) return
+
+    const currentNotes = notesRef.current
+    const targetNoteIdSet = new Set(targetSelectedNoteIds)
+    const nextOriginalStartBeats = { ...grooveOriginalStartBeatsRef.current }
+
+    currentNotes.forEach((note) => {
+      if (!targetNoteIdSet.has(note.id)) return
+      if (nextOriginalStartBeats[note.id] === undefined) {
+        nextOriginalStartBeats[note.id] = getFiniteBeatValue(note.startBeat)
+      }
+    })
+
+    const nextNotes = grooveQuantizeMidiNotes({
+      notes: currentNotes,
+      targetNoteIds: targetSelectedNoteIds,
+      preset: groovePreset,
+      amount: grooveAmount,
+      originalStartBeats: nextOriginalStartBeats,
+      clipDurationBeats,
+    })
+
+    if (!haveMidiNotesChanged(currentNotes, nextNotes)) return
+
+    grooveOriginalStartBeatsRef.current = nextOriginalStartBeats
+    onBeginMidiEdit?.()
+    updateNotes(nextNotes)
+    setGroovedNoteIds((current) =>
+      Array.from(new Set([...current, ...targetSelectedNoteIds])).filter((noteId) =>
+        noteIds.has(noteId)
+      )
+    )
+  }, [
+    clipDurationBeats,
+    grooveAmount,
+    groovePreset,
+    noteIds,
+    onBeginMidiEdit,
     targetSelectedNoteIds,
     updateNotes,
   ])
@@ -2308,6 +2426,19 @@ const PianoRoll = ({
   }, [hoveredVelocityNoteId, noteIds])
 
   useEffect(() => {
+    setGroovedNoteIds((current) => {
+      const next = current.filter((noteId) => noteIds.has(noteId))
+      return next.length === current.length ? current : next
+    })
+
+    Object.keys(grooveOriginalStartBeatsRef.current).forEach((noteId) => {
+      if (!noteIds.has(noteId)) {
+        delete grooveOriginalStartBeatsRef.current[noteId]
+      }
+    })
+  }, [noteIds])
+
+  useEffect(() => {
     if (playbackBeat === null) return
     if (editStateRef.current || velocityPaintStateRef.current) return
 
@@ -2546,11 +2677,25 @@ const PianoRoll = ({
               </button>
               <button
                 type="button"
+                className="piano-roll__tool-btn"
+                onClick={handleApplyGroove}
+                disabled={targetSelectedNoteIds.length === 0}
+                title="Apply groove timing to selected notes"
+              >
+                Groove
+              </button>
+              {groovedNoteIds.length > 0 ? (
+                <span className="piano-roll__status" title="Groove applied to selected MIDI notes">
+                  Groove applied
+                </span>
+              ) : null}
+              <button
+                type="button"
                 className="piano-roll__tool-btn piano-roll__tool-btn--ghost"
                 onClick={() => setAreAdvancedMidiToolsOpen((current) => !current)}
                 aria-expanded={areAdvancedMidiToolsOpen}
                 aria-controls="piano-roll-advanced-tools"
-                title="Show quantize, humanize, and strum options"
+                title="Show quantize, humanize, strum, and groove options"
               >
                 Advanced MIDI Tools
               </button>
@@ -2687,6 +2832,42 @@ const PianoRoll = ({
                   </option>
                 ))}
               </select>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-groove-preset">
+                Groove
+              </label>
+              <select
+                id="piano-roll-groove-preset"
+                aria-label="Groove preset"
+                className="piano-roll__snap-select"
+                value={groovePreset}
+                title="Groove preset"
+                onChange={(event) =>
+                  setGroovePreset(event.currentTarget.value as PianoRollGroovePreset)
+                }
+              >
+                {GROOVE_PRESET_OPTIONS.map((option) => (
+                  <option key={option} value={option}>
+                    {GROOVE_LABELS[option]}
+                  </option>
+                ))}
+              </select>
+              <label className="piano-roll__snap-label" htmlFor="piano-roll-groove-amount">
+                Amount
+              </label>
+              <input
+                id="piano-roll-groove-amount"
+                aria-label="Groove amount"
+                className="piano-roll__range-input"
+                type="range"
+                min={0}
+                max={100}
+                step={1}
+                value={grooveAmount}
+                onChange={(event) =>
+                  setGrooveAmount(clamp(getNumericInputValue(event.currentTarget.value, 0), 0, 100))
+                }
+              />
+              <span className="piano-roll__value-label">{grooveAmount}%</span>
               <label className="piano-roll__snap-label" htmlFor="piano-roll-strum-direction">
                 Strum
               </label>
@@ -2910,10 +3091,11 @@ const PianoRoll = ({
               if (pitchIndex < 0 || pitchIndex >= pitchRowCount) return null
               const isSelected = targetSelectedNoteIds.includes(note.id)
               const isGroupSelected = isSelected && targetSelectedNoteIds.length > 1
+              const isGrooved = groovedNoteIds.includes(note.id)
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  className={`piano-roll__note${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
                   style={{
                     left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
                     top: pitchIndex * pitchHeight,
