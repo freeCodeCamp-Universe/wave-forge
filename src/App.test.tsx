@@ -110,6 +110,7 @@ describe('App file menu save', () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([])
     vi.spyOn(StorageService.prototype, 'saveAudioBuffer').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
   })
@@ -216,6 +217,77 @@ describe('App file menu save', () => {
         }),
       })
     )
+  })
+
+  it('detects duplicate names during Save As and saves with the next suffix', async () => {
+    const existingProject = createProject('existing-id', 'My Song', {
+      tracks: [],
+      bpm: 120,
+      timeSignature: [4, 4],
+      currentTime: createTimePosition(1, 0, 0),
+      loopEnabled: false,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(5, 0, 0),
+    })
+    const suffixedProject = { ...existingProject, id: 'suffix-id', name: 'My Song (2)' }
+    vi.mocked(StorageService.prototype.listProjects).mockResolvedValue([
+      createProjectListItem(existingProject),
+      createProjectListItem(suffixedProject),
+    ])
+
+    render(<App />)
+
+    clickSaveAs()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'My Song' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
+
+    expect(
+      await screen.findByRole('dialog', { name: 'Project name already exists:' })
+    ).toBeInTheDocument()
+    expect(screen.getByText('"My Song"')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save As New Project' }))
+
+    await waitFor(() => {
+      const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(expect.objectContaining({ name: 'My Song (3)' }))
+      expect(calls[calls.length - 1]?.[0]).not.toEqual(
+        expect.objectContaining({ id: 'existing-id' })
+      )
+    })
+  })
+
+  it('can replace an existing project during Save As while preserving its id', async () => {
+    const existingProject = createProject('existing-id', 'My Song', {
+      tracks: [],
+      bpm: 120,
+      timeSignature: [4, 4],
+      currentTime: createTimePosition(1, 0, 0),
+      loopEnabled: false,
+      loopStart: createTimePosition(1, 0, 0),
+      loopEnd: createTimePosition(5, 0, 0),
+    })
+    vi.mocked(StorageService.prototype.listProjects).mockResolvedValue([
+      createProjectListItem(existingProject),
+    ])
+
+    render(<App />)
+
+    clickSaveAs()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'My Song' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace Existing Project' }))
+
+    await waitFor(() => {
+      const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
+      expect(calls[calls.length - 1]?.[0]).toEqual(
+        expect.objectContaining({ id: 'existing-id', name: 'My Song' })
+      )
+    })
   })
 })
 
@@ -632,6 +704,24 @@ describe('App Project Browser', () => {
       .map((element) => element.textContent)
       .filter(Boolean)
     expect(projectNames.indexOf('Alpha Session')).toBeLessThan(projectNames.indexOf('Beta Session'))
+  })
+
+  it('renders duplicate project names with distinguishing metadata', async () => {
+    const first = createSavedProject('duplicate-a', 'My Song', 1000)
+    const second = createSavedProject('duplicate-b', 'My Song', 2000)
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([
+      createProjectListItem(second),
+      createProjectListItem(first),
+    ])
+
+    render(<App />)
+    await openProjectBrowser()
+
+    const projectList = screen.getByRole('region', { name: 'Project list' })
+    expect(within(projectList).getAllByText('My Song')).toHaveLength(2)
+    expect(within(projectList).getAllByText(/Modified /)).toHaveLength(2)
+    expect(within(projectList).getAllByText(/1 track · 1 clip · 0:01/)).toHaveLength(2)
+    expect(within(projectList).getAllByText(/Duplicate name · updated/)).toHaveLength(2)
   })
 
   it('opens, renames, duplicates, and deletes saved projects from the browser', async () => {

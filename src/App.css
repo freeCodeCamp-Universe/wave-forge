@@ -595,6 +595,21 @@
   font-size: 0.78rem;
 }
 
+.app-save-as-duplicate-modal {
+  width: min(480px, 100%);
+}
+
+.app-save-as-duplicate-modal__name {
+  margin: 0.35rem 0 0.75rem;
+  color: var(--warning-color);
+  font-family: var(--font-mono);
+  font-size: 0.92rem;
+}
+
+.app-save-as-duplicate-modal__actions {
+  flex-wrap: wrap;
+}
+
 .app-project-settings-modal {
   width: min(620px, 100%);
   max-height: min(720px, calc(100vh - 2rem));
@@ -1151,6 +1166,10 @@
   color: var(--primary-color);
 }
 
+.app-project-picker__item--duplicate {
+  border-color: rgba(241, 190, 50, 0.34);
+}
+
 .app-project-picker__open-btn {
   display: grid;
   gap: 0.2rem;
@@ -1175,6 +1194,19 @@
 .app-project-picker__meta {
   color: var(--muted-color);
   font-size: 0.68rem;
+}
+
+.app-project-browser__duplicate-badge {
+  width: fit-content;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 0.12rem 0.35rem;
+  border: 1px solid rgba(241, 190, 50, 0.28);
+  border-radius: 4px;
+  color: var(--warning-color);
+  font-size: 0.62rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-project-picker__delete-btn {

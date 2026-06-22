@@ -147,6 +147,11 @@ import {
 } from './features/timeline/markers'
 import { createProjectMetadata, type ProjectMetadata } from './features/project/state'
 import {
+  findProjectNameDuplicate,
+  getDuplicateProjectNameCounts,
+  getNextAvailableProjectName,
+} from './features/project/projectNames'
+import {
   createProjectAssetManagerItems,
   getTimelineObjectUrls,
   getUnusedProjectAssetIds,
@@ -463,6 +468,12 @@ type ProjectExportPreviewKind = 'json' | 'portable'
 type AutoSaveIntervalSeconds = 0 | 30 | 60 | 300
 
 type LastSaveSource = 'manual' | 'auto' | null
+
+interface PendingSaveAsDuplicate {
+  requestedName: string
+  existingProject: ProjectListItem
+  projects: ProjectListItem[]
+}
 
 interface AudioImportPreviewItem {
   id: string
@@ -813,6 +824,8 @@ function App() {
   const [isSaveAsOpen, setIsSaveAsOpen] = useState(false)
   const [saveAsName, setSaveAsName] = useState('Untitled Project')
   const [saveAsError, setSaveAsError] = useState<string | null>(null)
+  const [pendingSaveAsDuplicate, setPendingSaveAsDuplicate] =
+    useState<PendingSaveAsDuplicate | null>(null)
   const [shouldDownloadSaveAsJson, setShouldDownloadSaveAsJson] = useState(false)
   const [pendingProjectExport, setPendingProjectExport] = useState<ProjectExportPreviewKind | null>(
     null
@@ -1451,6 +1464,10 @@ function App() {
       }
     })
   }, [projectBrowserSearch, projectBrowserSort, savedProjectItems])
+  const duplicateProjectNameCounts = useMemo(
+    () => getDuplicateProjectNameCounts(savedProjectItems),
+    [savedProjectItems]
+  )
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
@@ -2011,6 +2028,7 @@ function App() {
     setPlaybackMessage(null)
     setSaveAsName(projectName.trim() || 'Untitled Project')
     setSaveAsError(null)
+    setPendingSaveAsDuplicate(null)
     setShouldDownloadSaveAsJson(false)
     setIsSaveAsOpen(true)
   }, [projectName])
@@ -2018,7 +2036,63 @@ function App() {
   const cancelSaveAs = useCallback(() => {
     setIsSaveAsOpen(false)
     setSaveAsError(null)
+    setPendingSaveAsDuplicate(null)
   }, [])
+
+  const saveProjectAs = useCallback(
+    async (nextProjectId: string, nextProjectName: string) => {
+      const saved = await saveProject(
+        nextProjectId,
+        nextProjectName,
+        timeline,
+        mixerState,
+        projectMetadata
+      )
+
+      if (!saved) return
+
+      const shouldShowJsonAudioWarning =
+        shouldDownloadSaveAsJson && timelineHasRecordedAudioAssets(timeline)
+
+      if (shouldDownloadSaveAsJson) {
+        if (shouldShowJsonAudioWarning) {
+          setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
+        }
+        downloadProjectJson(saved)
+      }
+
+      setProjectId(nextProjectId)
+      setHasActiveProject(true)
+      setProjectName(nextProjectName)
+      setProjectMetadata(saved.metadata)
+      setLastSavedAt(saved.updatedAt)
+      setLastSaveSource('manual')
+      setIsDirty(false)
+      addBrowserProjectToRecent(saved)
+      const projects = await listProjects()
+      setSavedProjectItems(projects ?? [])
+      void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
+      void deleteRecoverySnapshot(`recovery:${projectId ?? recoveryProjectIdRef.current}`)
+      setIsSaveAsOpen(false)
+      setPendingSaveAsDuplicate(null)
+      setSaveAsError(null)
+      if (!shouldShowJsonAudioWarning) {
+        setPlaybackMessage(null)
+      }
+    },
+    [
+      addBrowserProjectToRecent,
+      deleteRecoverySnapshot,
+      downloadProjectJson,
+      listProjects,
+      mixerState,
+      projectId,
+      projectMetadata,
+      saveProject,
+      shouldDownloadSaveAsJson,
+      timeline,
+    ]
+  )
 
   const confirmSaveAs = useCallback(async () => {
     const nextProjectName = saveAsName.trim()
@@ -2028,53 +2102,47 @@ function App() {
       return
     }
 
-    const nextProjectId = crypto.randomUUID()
-    const saved = await saveProject(
-      nextProjectId,
-      nextProjectName,
-      timeline,
-      mixerState,
-      projectMetadata
+    const projects = (await listProjects()) ?? []
+    const duplicate = findProjectNameDuplicate(nextProjectName, projects)
+
+    if (duplicate) {
+      setPendingSaveAsDuplicate({
+        requestedName: nextProjectName,
+        existingProject: duplicate,
+        projects,
+      })
+      setIsSaveAsOpen(false)
+      return
+    }
+
+    await saveProjectAs(crypto.randomUUID(), nextProjectName)
+  }, [listProjects, saveAsName, saveProjectAs])
+
+  const confirmSaveAsNewProject = useCallback(async () => {
+    if (!pendingSaveAsDuplicate) return
+
+    await saveProjectAs(
+      crypto.randomUUID(),
+      getNextAvailableProjectName(
+        pendingSaveAsDuplicate.requestedName,
+        pendingSaveAsDuplicate.projects
+      )
     )
+  }, [pendingSaveAsDuplicate, saveProjectAs])
 
-    if (!saved) return
+  const confirmReplaceExistingSaveAsProject = useCallback(async () => {
+    if (!pendingSaveAsDuplicate) return
 
-    const shouldShowJsonAudioWarning =
-      shouldDownloadSaveAsJson && timelineHasRecordedAudioAssets(timeline)
+    await saveProjectAs(
+      pendingSaveAsDuplicate.existingProject.id,
+      pendingSaveAsDuplicate.requestedName
+    )
+  }, [pendingSaveAsDuplicate, saveProjectAs])
 
-    if (shouldDownloadSaveAsJson) {
-      if (shouldShowJsonAudioWarning) {
-        setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
-      }
-      downloadProjectJson(saved)
-    }
-
-    setProjectId(nextProjectId)
-    setHasActiveProject(true)
-    setProjectName(nextProjectName)
-    setProjectMetadata(saved.metadata)
-    setLastSavedAt(saved.updatedAt)
-    setLastSaveSource('manual')
-    setIsDirty(false)
-    addBrowserProjectToRecent(saved)
-    void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
-    void deleteRecoverySnapshot(`recovery:${projectId ?? recoveryProjectIdRef.current}`)
-    setIsSaveAsOpen(false)
+  const cancelSaveAsDuplicate = useCallback(() => {
+    setPendingSaveAsDuplicate(null)
     setSaveAsError(null)
-    if (!shouldShowJsonAudioWarning) {
-      setPlaybackMessage(null)
-    }
-  }, [
-    deleteRecoverySnapshot,
-    downloadProjectJson,
-    addBrowserProjectToRecent,
-    mixerState,
-    projectMetadata,
-    saveAsName,
-    saveProject,
-    shouldDownloadSaveAsJson,
-    timeline,
-  ])
+  }, [])
 
   const createProjectForExport = useCallback((): Project => {
     const now = Date.now()
@@ -6888,7 +6956,11 @@ function App() {
                             </span>
                             <span className="app-project-picker__name">{item.name}</span>
                             <span className="app-project-picker__meta">
-                              {formatProjectModifiedDate(item.updatedAt)}
+                              Modified {formatProjectModifiedDate(item.updatedAt)}
+                            </span>
+                            <span className="app-project-picker__meta">
+                              {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
+                              {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
                             </span>
                           </button>
                         ))}
@@ -6903,9 +6975,16 @@ function App() {
                       <div className="app-project-picker__list">
                         {visibleProjectItems.map((item) => {
                           const isRenaming = renamingSavedProjectId === item.id
+                          const isDuplicateName =
+                            (duplicateProjectNameCounts.get(item.name.trim()) ?? 0) > 1
 
                           return (
-                            <div key={item.id} className="app-project-picker__item">
+                            <div
+                              key={item.id}
+                              className={`app-project-picker__item${
+                                isDuplicateName ? ' app-project-picker__item--duplicate' : ''
+                              }`}
+                            >
                               <div className="app-project-browser__thumb" aria-hidden="true">
                                 {item.thumbnailUrl ? (
                                   <img src={item.thumbnailUrl} alt="" />
@@ -6953,6 +7032,13 @@ function App() {
                                 ) : (
                                   <>
                                     <span className="app-project-picker__name">{item.name}</span>
+                                    {isDuplicateName ? (
+                                      <span className="app-project-browser__duplicate-badge">
+                                        Duplicate name · updated{' '}
+                                        {formatProjectModifiedDate(item.updatedAt)} · id{' '}
+                                        {item.id.slice(0, 8)}
+                                      </span>
+                                    ) : null}
                                     <span className="app-project-picker__meta">
                                       Modified {formatProjectModifiedDate(item.updatedAt)}
                                     </span>
@@ -7141,6 +7227,70 @@ function App() {
                 </button>
               </div>
             </form>
+          </div>
+        )}
+        {pendingSaveAsDuplicate && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-save-as-duplicate-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="save-as-duplicate-title"
+            >
+              <h2 id="save-as-duplicate-title" className="app-confirm-modal__title">
+                Project name already exists:
+              </h2>
+              <p className="app-save-as-duplicate-modal__name">
+                &quot;{pendingSaveAsDuplicate.requestedName}&quot;
+              </p>
+              <dl className="app-project-browser__metadata">
+                <div>
+                  <dt>Existing Project</dt>
+                  <dd>{pendingSaveAsDuplicate.existingProject.id.slice(0, 8)}</dd>
+                </div>
+                <div>
+                  <dt>Last Modified</dt>
+                  <dd>
+                    {formatProjectModifiedDate(pendingSaveAsDuplicate.existingProject.updatedAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Tracks</dt>
+                  <dd>{pendingSaveAsDuplicate.existingProject.trackCount}</dd>
+                </div>
+                <div>
+                  <dt>Clips</dt>
+                  <dd>{pendingSaveAsDuplicate.existingProject.clipCount}</dd>
+                </div>
+              </dl>
+              <div className="app-confirm-modal__actions app-save-as-duplicate-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={() => {
+                    void confirmSaveAsNewProject()
+                  }}
+                >
+                  Save As New Project
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={() => {
+                    void confirmReplaceExistingSaveAsProject()
+                  }}
+                >
+                  Replace Existing Project
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={cancelSaveAsDuplicate}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
           </div>
         )}
         {isShortcutCheatSheetOpen && (
