@@ -68,7 +68,6 @@ interface TimelineProps {
   onVolumeChange?: (trackId: string, volume: number) => void
   onSelectTrack?: (trackId: string) => void
   onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
-  onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
@@ -113,7 +112,6 @@ export const Timeline = ({
   onVolumeChange,
   onSelectTrack,
   onTrackContextMenu,
-  onRenameTrack,
   onToggleArm,
   onToggleMute,
   onToggleSolo,
@@ -143,8 +141,6 @@ export const Timeline = ({
     getDefaultViewport(getMeasureBeatLength(timeline.timeSignature), timeline.timeSignature)
   )
   const [localSelectedTrackId, setLocalSelectedTrackId] = useState<string | null>(null)
-  const [renamingTrackId, setRenamingTrackId] = useState<string | null>(null)
-  const [draftTrackName, setDraftTrackName] = useState('')
   const [renamingMarkerId, setRenamingMarkerId] = useState<string | null>(null)
   const [draftMarkerName, setDraftMarkerName] = useState('')
   const [trackDragState, setTrackDragState] = useState<{
@@ -280,36 +276,6 @@ export const Timeline = ({
 
   const handleTrackDragEnd = useCallback(() => {
     setTrackDragState(null)
-  }, [])
-
-  const beginTrackRename = useCallback(
-    (trackId: string) => {
-      const track = timeline.tracks.find((item) => item.id === trackId)
-      if (!track) return
-
-      handleTrackSelect(trackId)
-      setDraftTrackName(track.name)
-      setRenamingTrackId(trackId)
-    },
-    [handleTrackSelect, timeline.tracks]
-  )
-
-  const commitTrackRename = useCallback(
-    (trackId: string) => {
-      const track = timeline.tracks.find((item) => item.id === trackId)
-      if (!track) return
-
-      const nextName = draftTrackName.trim() || track.name
-      setDraftTrackName(nextName)
-      setRenamingTrackId(null)
-      onRenameTrack?.(trackId, nextName)
-    },
-    [draftTrackName, onRenameTrack, timeline.tracks]
-  )
-
-  const cancelTrackRename = useCallback(() => {
-    setRenamingTrackId(null)
-    setDraftTrackName('')
   }, [])
 
   const handleClipMove = useCallback(
@@ -671,7 +637,7 @@ export const Timeline = ({
                 <div
                   className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
                   style={{ top: trackTop }}
-                  draggable={!renamingTrackId}
+                  draggable
                   onDragStart={(event) => handleTrackDragStart(event, track.id)}
                   onDragEnd={handleTrackDragEnd}
                   onClick={() => handleTrackSelect(track.id)}
@@ -715,54 +681,32 @@ export const Timeline = ({
                     }
                   }}
                 >
-                  {renamingTrackId === track.id ? (
-                    <input
-                      className="timeline-track-controls__name-input"
-                      aria-label={`Track name for ${track.name}`}
-                      value={draftTrackName}
-                      autoFocus
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => setDraftTrackName(event.target.value)}
-                      onBlur={() => commitTrackRename(track.id)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault()
-                          event.currentTarget.blur()
-                        }
-
-                        if (event.key === 'Escape') {
-                          event.preventDefault()
-                          cancelTrackRename()
-                        }
-                      }}
+                  <button
+                    type="button"
+                    className="timeline-track-controls__name"
+                    aria-label={`Select track: ${track.name}`}
+                    aria-pressed={selectedTrackId === track.id}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleTrackSelect(track.id)
+                    }}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation()
+                      handleTrackSelect(track.id)
+                    }}
+                  >
+                    <span
+                      className="timeline-track-controls__indent"
+                      style={{ width: `${depth * 12}px` }}
+                      aria-hidden="true"
                     />
-                  ) : (
-                    <button
-                      type="button"
-                      className="timeline-track-controls__name"
-                      aria-label={`Rename track: ${track.name}`}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        handleTrackSelect(track.id)
-                      }}
-                      onDoubleClick={(event) => {
-                        event.stopPropagation()
-                        beginTrackRename(track.id)
-                      }}
-                    >
-                      <span
-                        className="timeline-track-controls__indent"
-                        style={{ width: `${depth * 12}px` }}
-                        aria-hidden="true"
-                      />
-                      {track.name}
-                      {isFolderTrack(track) ? (
-                        <span className="timeline-track-controls__folder-count">
-                          {getFolderChildTrackIds(timeline.tracks, track.id).length}
-                        </span>
-                      ) : null}
-                    </button>
-                  )}
+                    {track.name}
+                    {isFolderTrack(track) ? (
+                      <span className="timeline-track-controls__folder-count">
+                        {getFolderChildTrackIds(timeline.tracks, track.id).length}
+                      </span>
+                    ) : null}
+                  </button>
                   <TrackControlButtons
                     track={track}
                     onToggleArm={onToggleArm}

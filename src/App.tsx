@@ -5733,7 +5733,6 @@ function App() {
       selectedTrackId={selectedTrackId}
       onSelectTrack={handleTrackSelect}
       onTrackContextMenu={handleTrackContextMenu}
-      onRenameTrack={handleTrackNameChange}
       onToggleArm={handleToggleArm}
       onToggleMute={handleToggleMute}
       onToggleSolo={handleToggleSolo}

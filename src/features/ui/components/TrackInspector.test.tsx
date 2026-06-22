@@ -14,6 +14,43 @@ const createInspectorTrack = () => ({
 })
 
 describe('TrackInspector', () => {
+  it('keeps track name editing prominent and preserves Enter, Escape, and blur behavior', () => {
+    const onTrackNameChange = vi.fn()
+    const { rerender } = render(
+      <TrackInspector track={createInspectorTrack()} onTrackNameChange={onTrackNameChange} />
+    )
+
+    const nameInput = screen.getByLabelText('Track name')
+    expect(nameInput).toHaveValue('Track 1')
+
+    nameInput.focus()
+    fireEvent.change(nameInput, { target: { value: 'Lead Synth' } })
+    fireEvent.keyDown(nameInput, { key: 'Enter' })
+
+    expect(onTrackNameChange).toHaveBeenCalledWith('Lead Synth')
+
+    rerender(
+      <TrackInspector
+        track={{ ...createInspectorTrack(), name: 'Lead Synth' }}
+        onTrackNameChange={onTrackNameChange}
+      />
+    )
+
+    const renamedInput = screen.getByLabelText('Track name')
+    renamedInput.focus()
+    fireEvent.change(renamedInput, { target: { value: 'Scratch Name' } })
+    fireEvent.keyDown(renamedInput, { key: 'Escape' })
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('Lead Synth')
+    expect(onTrackNameChange).not.toHaveBeenCalledWith('Scratch Name')
+
+    fireEvent.change(screen.getByLabelText('Track name'), { target: { value: '   ' } })
+    fireEvent.blur(screen.getByLabelText('Track name'))
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('Lead Synth')
+    expect(onTrackNameChange).toHaveBeenLastCalledWith('Lead Synth')
+  })
+
   it('shows and updates MIDI instrument settings', () => {
     const onInstrumentChange = vi.fn()
 
@@ -257,12 +294,12 @@ describe('TrackInspector', () => {
     expect(screen.getByLabelText('Add device')).toBeInTheDocument()
   })
 
-  it('opens only instrument sampler settings by default', () => {
+  it('opens track naming and instrument sampler settings by default', () => {
     render(<TrackInspector track={createInspectorTrack()} />)
 
     expect(screen.getByRole('button', { name: 'Track Settings' })).toHaveAttribute(
       'aria-expanded',
-      'false'
+      'true'
     )
     expect(screen.getByRole('button', { name: 'Instrument / Sampler' })).toHaveAttribute(
       'aria-expanded',

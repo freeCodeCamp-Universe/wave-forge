@@ -147,6 +147,29 @@ describe('TrackList', () => {
     expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
+  it('highlights the selected mixer strip without changing track state controls', () => {
+    render(
+      <TrackList
+        tracks={[
+          createTrack({ id: 'track-1', name: 'Track 1', isArmed: true }),
+          createTrack({ id: 'track-2', name: 'Track 2', muted: true }),
+        ]}
+        selectedTrackId="track-2"
+      />
+    )
+
+    expect(screen.getByText('Track 2').closest('.track-strip')).toHaveClass(
+      'track-strip--selected'
+    )
+    expect(screen.getByText('Track 1').closest('.track-strip')).not.toHaveClass(
+      'track-strip--selected'
+    )
+    expect(screen.getByRole('button', { name: 'Mute Track 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
   it('shows when a track is frozen', () => {
     render(<TrackList tracks={[createTrack({ frozen: true })]} />)
 

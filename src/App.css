@@ -1505,7 +1505,11 @@
 
 .track-strip--selected {
   border-color: var(--accent-blue, #99c9ff);
-  box-shadow: 0 0 8px rgba(153, 201, 255, 0.3);
+  background: linear-gradient(180deg, rgba(153, 201, 255, 0.14), rgba(42, 42, 64, 0.96));
+  box-shadow:
+    inset 4px 0 0 var(--accent-blue, #99c9ff),
+    inset 0 0 0 1px rgba(153, 201, 255, 0.24),
+    0 0 12px rgba(153, 201, 255, 0.32);
 }
 
 .track-strip--frozen {
@@ -1524,7 +1528,7 @@
   box-shadow:
     0 0 0 1px rgba(172, 209, 87, 0.18),
     0 0 8px rgba(153, 201, 255, 0.3),
-    inset 4px 0 0 var(--success-color, #acd157);
+    inset 4px 0 0 var(--accent-blue, #99c9ff);
 }
 
 .track-strip--folder {
@@ -1548,12 +1552,12 @@
 }
 
 .track-strip--armed.track-strip--selected {
-  border-color: var(--danger-color, #ffadad);
+  border-color: var(--accent-blue, #99c9ff);
   box-shadow:
     0 0 0 1px rgba(255, 173, 173, 0.42),
     0 0 18px rgba(255, 173, 173, 0.36),
     0 0 8px rgba(153, 201, 255, 0.28),
-    inset 4px 0 0 var(--danger-color, #ffadad);
+    inset 4px 0 0 var(--accent-blue, #99c9ff);
 }
 
 .track-strip[role='button'] {
@@ -2611,11 +2615,10 @@ button.mixer-slot {
   bottom: 2px;
 }
 
-.timeline-track-controls__name,
-.timeline-track-controls__name-input {
+.timeline-track-controls__name {
   width: 100%;
-  min-height: 22px;
-  padding: 2px 6px;
+  min-height: 30px;
+  padding: 5px 7px;
   border: 1px solid transparent;
   border-radius: 4px;
   color: var(--primary-color, #ffffff);
@@ -2634,7 +2637,7 @@ button.mixer-slot {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  cursor: text;
+  cursor: pointer;
 }
 
 .timeline-track-controls__indent {
@@ -2649,8 +2652,7 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__name:hover,
-.timeline-track-controls__name:focus-visible,
-.timeline-track-controls__name-input:focus {
+.timeline-track-controls__name:focus-visible {
   border-color: rgba(153, 201, 255, 0.7);
   outline: none;
 }
@@ -2710,8 +2712,16 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--selected {
-  outline: 1px solid rgba(153, 201, 255, 0.62);
-  outline-offset: -2px;
+  border-right-color: rgba(153, 201, 255, 0.86);
+  background: linear-gradient(90deg, rgba(153, 201, 255, 0.18), rgba(10, 10, 35, 0.08));
+  box-shadow:
+    inset 4px 0 0 var(--accent-blue, #99c9ff),
+    inset 0 0 0 1px rgba(153, 201, 255, 0.32);
+}
+
+.timeline-track-controls__row--selected .timeline-track-controls__name {
+  border-color: rgba(153, 201, 255, 0.72);
+  background: rgba(153, 201, 255, 0.14);
 }
 
 .timeline-track-controls__automation-lane {
@@ -5581,7 +5591,6 @@ button.mixer-slot {
 .timeline__toolbar-value,
 .timeline__toolbar-command,
 .timeline-track-controls__name,
-.timeline-track-controls__name-input,
 .track-strip__label,
 .track-strip__value,
 .mixer-channel__name,

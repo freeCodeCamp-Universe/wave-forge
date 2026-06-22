@@ -109,6 +109,49 @@ describe('Timeline track controls', () => {
     )
   })
 
+  it('selects tracks from timeline headers without entering rename mode', () => {
+    const onSelectTrack = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onSelectTrack={onSelectTrack}
+      />
+    )
+
+    const trackNameButton = screen.getByRole('button', { name: 'Select track: Track 1' })
+
+    fireEvent.click(trackNameButton)
+    expect(onSelectTrack).toHaveBeenCalledWith('track-1')
+
+    fireEvent.doubleClick(trackNameButton)
+    expect(onSelectTrack).toHaveBeenCalledWith('track-1')
+    expect(screen.queryByLabelText('Track name for Track 1')).not.toBeInTheDocument()
+  })
+
+  it('marks the selected track header as active', () => {
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        selectedTrackId="track-2"
+      />
+    )
+
+    const selectedRow = screen
+      .getByRole('button', { name: 'Select track: Track 2' })
+      .closest('.timeline-track-controls__row')
+
+    expect(selectedRow).toHaveClass('timeline-track-controls__row--selected')
+    expect(screen.getByRole('button', { name: 'Select track: Track 2' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    )
+  })
+
   it('exposes recording arm controls for MIDI tracks', () => {
     const timeline = createTimeline()
     timeline.tracks[1] = {
@@ -137,7 +180,7 @@ describe('Timeline track controls', () => {
 
     render(<Timeline timeline={timeline} selectedClipId={null} onSelectedClipChange={vi.fn()} />)
 
-    expect(screen.getByRole('button', { name: 'Rename track: Drum Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Drum Track 1' })).toBeInTheDocument()
     expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
@@ -160,7 +203,7 @@ describe('Timeline track controls', () => {
     )
 
     const row = screen
-      .getByRole('button', { name: 'Rename track: Track 2' })
+      .getByRole('button', { name: 'Select track: Track 2' })
       .closest('.timeline-track-controls__row')
 
     expect(row).not.toBeNull()
@@ -194,10 +237,10 @@ describe('Timeline track controls', () => {
     )
 
     const firstRow = screen
-      .getByRole('button', { name: 'Rename track: Track 1' })
+      .getByRole('button', { name: 'Select track: Track 1' })
       .closest('.timeline-track-controls__row')
     const secondRow = screen
-      .getByRole('button', { name: 'Rename track: Track 2' })
+      .getByRole('button', { name: 'Select track: Track 2' })
       .closest('.timeline-track-controls__row')
 
     expect(firstRow).not.toBeNull()
@@ -800,7 +843,7 @@ describe('Timeline track controls', () => {
     )
 
     const row = screen
-      .getByRole('button', { name: 'Rename track: Track 1' })
+      .getByRole('button', { name: 'Select track: Track 1' })
       .closest('.timeline-track-controls__row')
 
     fireEvent.contextMenu(row!)

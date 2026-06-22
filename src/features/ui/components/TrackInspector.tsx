@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, Route, SendHorizontal, Trash2, X } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { EffectType } from '../../audio/effects/types'
@@ -144,13 +144,14 @@ const TrackInspector = ({
 }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
   const [expandedSections, setExpandedSections] = useState<Record<InspectorSectionId, boolean>>({
-    track: false,
+    track: true,
     instrument: true,
     eq: false,
     devices: false,
     routing: false,
   })
   const [draftName, setDraftName] = useState(track.name)
+  const isCancellingNameRef = useRef(false)
   const instrument = {
     ...createDefaultInstrumentSettings(),
     ...(track.instrument ?? {}),
@@ -190,7 +191,18 @@ const TrackInspector = ({
   }
 
   const cancelName = () => {
+    isCancellingNameRef.current = true
     setDraftName(track.name)
+  }
+
+  const handleNameBlur = () => {
+    if (isCancellingNameRef.current) {
+      isCancellingNameRef.current = false
+      setDraftName(track.name)
+      return
+    }
+
+    commitName()
   }
 
   const updateNumberSetting = (key: keyof TrackInstrumentSettings, value: string) => {
@@ -472,7 +484,7 @@ const TrackInspector = ({
               type="text"
               value={draftName}
               onChange={(event) => setDraftName(event.target.value)}
-              onBlur={commitName}
+              onBlur={handleNameBlur}
               onKeyDown={(event) => {
                 if (event.key === 'Enter') {
                   event.preventDefault()

@@ -957,7 +957,7 @@ describe('App undo and redo history', () => {
     })
     fireEvent.blur(screen.getByLabelText('Track name'))
 
-    expect(screen.getByRole('button', { name: 'Rename track: Lead Synth' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Lead Synth' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Arm track for recording: Lead Synth' }))
     expect(screen.getByText('Ready to record: Lead Synth')).toBeInTheDocument()
 
@@ -978,40 +978,98 @@ describe('App undo and redo history', () => {
     ).toBe('Lead Synth')
   })
 
-  it('renames a track inline from the timeline header and falls back on empty names', () => {
+  it('keeps timeline track headers focused on selection while renaming from the inspector', () => {
     render(<App />)
 
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
-    fireEvent.change(screen.getByLabelText('Track name for Audio Track 1'), {
+    const trackHeader = screen.getByRole('button', { name: 'Select track: Audio Track 1' })
+
+    fireEvent.doubleClick(trackHeader)
+
+    expect(screen.queryByLabelText('Track name for Audio Track 1')).not.toBeInTheDocument()
+    expect(trackHeader.closest('.timeline-track-controls__row')).toHaveClass(
+      'timeline-track-controls__row--selected'
+    )
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+
+    const nameInput = screen.getByLabelText('Track name')
+    nameInput.focus()
+    fireEvent.change(nameInput, {
       target: { value: 'Drums' },
     })
-    fireEvent.keyDown(screen.getByLabelText('Track name for Audio Track 1'), { key: 'Enter' })
+    fireEvent.keyDown(nameInput, { key: 'Enter' })
 
-    expect(screen.getByRole('button', { name: 'Rename track: Drums' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Drums' })).toBeInTheDocument()
 
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Drums' }))
-    fireEvent.change(screen.getByLabelText('Track name for Drums'), {
+    fireEvent.change(screen.getByLabelText('Track name'), {
       target: { value: '   ' },
     })
-    fireEvent.blur(screen.getByLabelText('Track name for Drums'))
+    fireEvent.blur(screen.getByLabelText('Track name'))
 
-    expect(screen.getByRole('button', { name: 'Rename track: Drums' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Drums' })).toBeInTheDocument()
+  })
+
+  it('keeps the track context menu Rename command available', () => {
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('Bass')
+    render(<App />)
+
+    const trackRow = screen
+      .getByRole('button', { name: 'Select track: Audio Track 1' })
+      .closest('.timeline-track-controls__row')
+
+    fireEvent.contextMenu(trackRow!)
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Track context menu' })).getByRole('button', {
+        name: 'Rename',
+      })
+    )
+
+    expect(promptSpy).toHaveBeenCalledWith('Rename track', 'Audio Track 1')
+    expect(screen.getByRole('button', { name: 'Select track: Bass' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Bass')
   })
 
   it('undoes a track rename', () => {
     render(<App />)
 
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
-    fireEvent.change(screen.getByLabelText('Track name for Audio Track 1'), {
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+    const nameInput = screen.getByLabelText('Track name')
+    nameInput.focus()
+    fireEvent.change(nameInput, {
       target: { value: 'Percussion' },
     })
-    fireEvent.keyDown(screen.getByLabelText('Track name for Audio Track 1'), { key: 'Enter' })
+    fireEvent.keyDown(nameInput, { key: 'Enter' })
 
-    expect(screen.getByRole('button', { name: 'Rename track: Percussion' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Percussion' })).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByRole('button', { name: 'Rename track: Audio Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Audio Track 1' })).toBeInTheDocument()
+  })
+
+  it('syncs selected track state between the timeline, inspector, and mixer', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: MIDI Track 1' }))
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('MIDI Track 1')
+    expect(
+      screen
+        .getByRole('button', { name: 'Select track: MIDI Track 1' })
+        .closest('.timeline-track-controls__row')
+    ).toHaveClass('timeline-track-controls__row--selected')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+
+    const mixerChannels = screen.getByLabelText('Mixer channels')
+    const midiMixerStrip = within(mixerChannels).getByText('MIDI Track 1').closest('.track-strip')
+    expect(midiMixerStrip).toHaveClass('track-strip--selected')
+
+    fireEvent.click(within(mixerChannels).getByText('Drum Track 1').closest('.track-strip')!)
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('Drum Track 1')
+    expect(within(mixerChannels).getByText('Drum Track 1').closest('.track-strip')).toHaveClass(
+      'track-strip--selected'
+    )
   })
 
   it('creates an undoable delete-time action from a timeline time selection', () => {
@@ -1741,7 +1799,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     await addNoteToSelectedMidiClip()
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: MIDI Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: MIDI Track 1' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
@@ -1777,7 +1835,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
     expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1->Master')
@@ -1808,7 +1866,7 @@ describe('App track menu actions', () => {
   it('undoes track inspector device changes', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'gain' } })
     expect(screen.getByRole('button', { name: 'Disable Gain' })).toBeInTheDocument()
@@ -1822,7 +1880,7 @@ describe('App track menu actions', () => {
   it('undoes and redoes adding an automation parameter lane', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'filter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
@@ -1951,7 +2009,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
 
     expect(
-      screen.queryByRole('button', { name: 'Rename track: Audio Track 1' })
+      screen.queryByRole('button', { name: 'Select track: Audio Track 1' })
     ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))

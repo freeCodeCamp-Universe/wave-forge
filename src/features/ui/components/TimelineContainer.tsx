@@ -25,7 +25,6 @@ export interface TimelineContainerProps {
   selectedTrackId?: string | null
   onSelectTrack?: (trackId: string) => void
   onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
-  onRenameTrack?: (trackId: string, name: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
@@ -71,7 +70,6 @@ export const TimelineContainer = memo(function TimelineContainer({
   selectedTrackId,
   onSelectTrack,
   onTrackContextMenu,
-  onRenameTrack,
   onToggleArm,
   onToggleMute,
   onToggleSolo,
@@ -130,7 +128,6 @@ export const TimelineContainer = memo(function TimelineContainer({
         selectedTrackId={selectedTrackId}
         onSelectTrack={onSelectTrack}
         onTrackContextMenu={onTrackContextMenu}
-        onRenameTrack={onRenameTrack}
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}

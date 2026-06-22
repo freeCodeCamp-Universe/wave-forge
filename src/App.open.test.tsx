@@ -432,6 +432,36 @@ describe('App file menu open project', () => {
     expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
   })
 
+  it('loads a saved project with a renamed track intact', async () => {
+    const renamedProject = createLoadedProject('Saved Session', 'project-1')
+    renamedProject.timeline.tracks[0].name = 'Lead Synth'
+    renamedProject.mixerState = createMixerStateFromTracks(renamedProject.timeline.tracks)
+    storageMocks.listProjects.mockResolvedValue([
+      {
+        id: 'project-1',
+        name: 'Saved Session',
+        updatedAt: 10,
+        trackCount: 1,
+        clipCount: 0,
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValue(renamedProject)
+
+    render(<App />)
+
+    clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: 'Open' }))
+
+    await waitFor(() => expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('project-1'))
+    expect(
+      await screen.findByRole('button', { name: 'Select track: Lead Synth' })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Lead Synth' }))
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('Lead Synth')
+  })
+
   it('keeps the current session open and detaches it when deleting the currently open project', async () => {
     const projectWithClip = createLoadedProject('Saved Session', 'project-1')
     projectWithClip.timeline.tracks[0].clips = [
