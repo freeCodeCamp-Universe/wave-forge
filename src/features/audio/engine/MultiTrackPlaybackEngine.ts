@@ -500,13 +500,13 @@ export class MultiTrackPlaybackEngine {
             playheadPosition,
             timeline.bpm,
             timeline.timeSignature,
-                loopRegion
-                  ? {
-                      loopStartBeat: loopRegion.startBeat,
-                      loopEndBeat: loopRegion.endBeat,
-                      probabilityRandom: () => Math.random(),
-                    }
-                  : { probabilityRandom: () => Math.random() }
+            loopRegion
+              ? {
+                  loopStartBeat: loopRegion.startBeat,
+                  loopEndBeat: loopRegion.endBeat,
+                  probabilityRandom: () => Math.random(),
+                }
+              : { probabilityRandom: () => Math.random() }
           )
 
           for (const note of scheduledNotes) {
@@ -683,12 +683,13 @@ export class MultiTrackPlaybackEngine {
       return effective.muted ? 0 : effective.volume
     }
 
-    const hasSolo = this.mixerState?.trackChannels.some((channel) => channel.soloed) ?? false
+    const hasSolo = this.hasSoloedMixerChannel()
     const folderVolume = track.volume > 0 ? effective.volume / track.volume : effective.volume
+    const playsThroughSoloedBus = this.isTrackRoutedToSoloedBus(mixerChannel)
     if (
       effective.muted ||
       mixerChannel.muted ||
-      (hasSolo && !effective.solo && !mixerChannel.soloed)
+      (hasSolo && !effective.solo && !mixerChannel.soloed && !playsThroughSoloedBus)
     ) {
       return 0
     }
@@ -713,13 +714,17 @@ export class MultiTrackPlaybackEngine {
       return 0
     }
 
+    if (this.hasSoloedAuxBus() && !auxBus.soloed && !this.isAuxBusRoutingToSoloedBus(auxBus)) {
+      return 0
+    }
+
     return this.dbToGain(auxBus.volumeDb)
   }
 
   private hasSoloedTrack(timeline: TimelineState): boolean {
     if (this.mixerState) {
       return (
-        this.mixerState.trackChannels.some((channel) => channel.soloed) ||
+        this.hasSoloedMixerChannel() ||
         timeline.tracks.some((track) => getEffectiveTrackControls(timeline.tracks, track).solo)
       )
     }
@@ -735,7 +740,13 @@ export class MultiTrackPlaybackEngine {
       return hasSolo ? effective.solo : !effective.muted
     }
 
-    return hasSolo ? effective.solo || mixerChannel.soloed : !effective.muted && !mixerChannel.muted
+    if (effective.muted || mixerChannel.muted) {
+      return false
+    }
+
+    return hasSolo
+      ? effective.solo || mixerChannel.soloed || this.isTrackRoutedToSoloedBus(mixerChannel)
+      : true
   }
 
   private shouldAuditionTrack(track: Track): boolean {
@@ -745,12 +756,53 @@ export class MultiTrackPlaybackEngine {
 
     if (this.mixerState) {
       const mixerChannel = this.getMixerChannelForTrack(track.id)
-      const hasSolo = this.mixerState.trackChannels.some((channel) => channel.soloed)
-      return hasSolo ? Boolean(mixerChannel?.soloed) : !mixerChannel?.muted
+      const hasSolo = this.hasSoloedMixerChannel()
+      if (!mixerChannel || mixerChannel.muted) return false
+      return hasSolo
+        ? mixerChannel.soloed || this.isTrackRoutedToSoloedBus(mixerChannel)
+        : !mixerChannel.muted
     }
 
     const hasSolo = Array.from(this.trackChains.values()).some((chain) => chain.track.solo)
     return hasSolo ? track.solo : !track.muted
+  }
+
+  private hasSoloedMixerChannel(): boolean {
+    return Boolean(
+      this.mixerState &&
+      (this.mixerState.trackChannels.some((channel) => channel.soloed) || this.hasSoloedAuxBus())
+    )
+  }
+
+  private hasSoloedAuxBus(): boolean {
+    return this.mixerState?.auxBusChannels.some((channel) => channel.soloed) ?? false
+  }
+
+  private isTrackRoutedToSoloedBus(mixerChannel: MixerTrackChannel): boolean {
+    return this.isChannelRoutingToSoloedBus(mixerChannel.outputChannelId)
+  }
+
+  private isAuxBusRoutingToSoloedBus(auxBus: MixerAuxBusChannel): boolean {
+    return this.isChannelRoutingToSoloedBus(auxBus.outputChannelId)
+  }
+
+  private isChannelRoutingToSoloedBus(outputChannelId: string): boolean {
+    if (!this.mixerState) return false
+
+    const visited = new Set<string>()
+    let nextChannelId: string | undefined = outputChannelId
+
+    while (nextChannelId && nextChannelId !== this.mixerState.masterChannel.id) {
+      if (visited.has(nextChannelId)) return false
+      visited.add(nextChannelId)
+
+      const auxBus = this.getMixerAuxBus(nextChannelId)
+      if (!auxBus) return false
+      if (auxBus.soloed) return true
+      nextChannelId = auxBus.outputChannelId
+    }
+
+    return false
   }
 
   private dbToGain(volumeDb: number): number {

@@ -1,27 +1,35 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type CSSProperties } from 'react'
 import { Plus, Route, X } from 'lucide-react'
 import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 import { MasterMeter } from './MasterMeter'
 import type { EffectType } from '../../audio/effects/types'
+import type { MeterLevel } from '../../audio/hooks/meterLevel'
 import type { MixerInsertSlot } from '../../mixer/types'
+import type { SendVisualization } from './TrackList'
 
 interface MasterStripProps {
   name?: string
-  level: number
+  busId?: string
+  level: MeterLevel
   volume: number
   volumeDb?: number
   muted?: boolean
+  soloed?: boolean
   variant?: 'aux' | 'master'
+  color?: string
   inserts?: MixerInsertSlot[]
+  sendVisualization?: SendVisualization
+  onHoverChange?: (isHovered: boolean) => void
   onVolumeChange: (volume: number) => void
   onContinuousChangeStart?: () => void
   onContinuousChangeEnd?: () => void
   onToggleMute?: () => void
+  onToggleSolo?: () => void
   onToggleInsertEnabled?: (insertId: string) => void
   onAddInsertEffect?: (insertId: string, effectType: EffectType) => void
   onRemoveInsertEffect?: (insertId: string) => void
   outputChannelId?: string
-  outputDestinations?: Array<{ id: string; name: string; disabled: boolean }>
+  outputDestinations?: Array<{ id: string; name: string; disabled: boolean; color?: string }>
   onOutputChange?: (destinationChannelId: string) => void
 }
 
@@ -35,16 +43,22 @@ const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 
 export function MasterStrip({
   name = 'Master',
+  busId,
   level,
   volume,
   volumeDb = 0,
   muted = false,
+  soloed = false,
   variant = 'aux',
+  color,
   inserts = [],
+  sendVisualization,
+  onHoverChange,
   onVolumeChange,
   onContinuousChangeStart,
   onContinuousChangeEnd,
   onToggleMute,
+  onToggleSolo,
   onToggleInsertEnabled,
   onAddInsertEffect,
   onRemoveInsertEffect,
@@ -94,13 +108,54 @@ export function MasterStrip({
     const vol = parseFloat(e.target.value)
     onVolumeChange(vol)
   }
+  const outputDestination = outputDestinations.find(
+    (destination) => destination.id === outputChannelId
+  )
+  const sendAmountLabel = sendVisualization ? `${Math.round(sendVisualization.amount * 100)}%` : ''
 
   return (
-    <div className={`master-strip master-strip--${variant}`}>
-      <div className="master-strip__name">{name}</div>
+    <div
+      className={`master-strip master-strip--${variant}${sendVisualization ? ' master-strip--send-highlight' : ''}`}
+      data-bus-id={busId}
+      style={
+        {
+          ...(color ? { '--bus-color': color } : {}),
+          ...(sendVisualization
+            ? {
+                '--send-color': sendVisualization.color ?? color ?? 'var(--accent-blue)',
+                '--send-amount': `${Math.round(sendVisualization.amount * 100)}%`,
+              }
+            : {}),
+        } as CSSProperties
+      }
+      onMouseEnter={() => onHoverChange?.(true)}
+      onMouseLeave={() => onHoverChange?.(false)}
+    >
+      <div className="master-strip__name">
+        <span className="master-strip__name-text">{name}</span>
+        {outputDestination && variant === 'aux' ? (
+          <span
+            className="master-strip__route"
+            style={outputDestination.color ? { color: outputDestination.color } : undefined}
+            title={`Output: ${outputDestination.name}`}
+            aria-label={`Output: ${outputDestination.name}`}
+          >
+            &rarr; {outputDestination.name}
+          </span>
+        ) : null}
+        {sendVisualization ? (
+          <span
+            className="master-strip__send-amount"
+            aria-label={`${sendVisualization.label} send to ${name}: ${sendAmountLabel}`}
+            title={`${sendVisualization.label} send: ${sendAmountLabel}`}
+          >
+            {sendAmountLabel}
+          </span>
+        ) : null}
+      </div>
       <div className="master-strip__body">
         <div className="track-strip__section track-strip__section--meter master-strip__meter">
-          <MasterMeter level={level} />
+          <MasterMeter level={level} label={name} variant={variant} />
         </div>
         <details
           className="track-strip__section track-strip__section--advanced master-strip__slots"
@@ -185,10 +240,7 @@ export function MasterStrip({
               <select
                 className="mixer-routing-select"
                 value={outputChannelId}
-                title={`Output: ${
-                  outputDestinations.find((destination) => destination.id === outputChannelId)
-                    ?.name ?? 'None'
-                }`}
+                title={`Output: ${outputDestination?.name ?? 'None'}`}
                 aria-label={`${name} output routing`}
                 onChange={(event) => onOutputChange?.(event.target.value)}
               >
@@ -203,8 +255,17 @@ export function MasterStrip({
                 ))}
               </select>
             </label>
-            <div className="mixer-routing-indicator">
-              {outputDestinations.find((destination) => destination.id === outputChannelId)?.name}
+            <div
+              className="mixer-routing-indicator"
+              style={
+                outputDestination?.color
+                  ? {
+                      color: outputDestination.color,
+                    }
+                  : undefined
+              }
+            >
+              {outputDestination?.name}
             </div>
           </div>
         )}
@@ -245,6 +306,18 @@ export function MasterStrip({
             >
               M
             </button>
+            {onToggleSolo ? (
+              <button
+                className={`track-btn track-btn--solo${soloed ? ' track-btn--active' : ''}`}
+                title="Solo"
+                aria-label={`Solo ${name}`}
+                aria-pressed={soloed}
+                type="button"
+                onClick={onToggleSolo}
+              >
+                S
+              </button>
+            ) : null}
           </div>
         )}
       </div>

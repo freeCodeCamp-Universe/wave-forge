@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
 import type { TimelineState } from '../types'
@@ -107,6 +107,83 @@ describe('Timeline track controls', () => {
       'aria-pressed',
       'true'
     )
+  })
+
+  it('shows compact output routing indicators in track headers', () => {
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        routingIndicatorsByTrackId={{
+          'track-1': { name: 'Master' },
+          'track-2': { name: 'Drum Bus', color: '#f1be32' },
+        }}
+      />
+    )
+
+    const trackOneHeader = screen.getByRole('button', { name: 'Select track: Track 1' })
+    const trackTwoHeader = screen.getByRole('button', { name: 'Select track: Track 2' })
+
+    expect(trackOneHeader).toHaveTextContent('\u2192 Master')
+    expect(trackTwoHeader).toHaveTextContent('\u2192 Drum Bus')
+    expect(screen.getByLabelText('Output: Drum Bus')).toHaveStyle({ color: '#f1be32' })
+  })
+
+  it('opens quick send controls from the track header', () => {
+    const onSelectTrack = vi.fn()
+    const onQuickSendCreate = vi.fn()
+    const onQuickSendLevelChange = vi.fn()
+    const onQuickSendModeChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        onSelectTrack={onSelectTrack}
+        quickSendControlsByTrackId={{
+          'track-1': {
+            sends: [
+              {
+                id: 'send-reverb',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                destinationColor: '#dbb8ff',
+                level: 0.25,
+                mode: 'post',
+              },
+            ],
+            destinations: [
+              { id: 'aux-reverb', name: 'Reverb', color: '#dbb8ff' },
+              { id: 'aux-delay', name: 'Delay', color: '#99c9ff' },
+            ],
+          },
+        }}
+        onQuickSendCreate={onQuickSendCreate}
+        onQuickSendLevelChange={onQuickSendLevelChange}
+        onQuickSendModeChange={onQuickSendModeChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick sends for Track 1' }))
+
+    const popover = screen.getByRole('dialog', { name: 'Quick sends for Track 1' })
+    expect(onSelectTrack).not.toHaveBeenCalled()
+    expect(within(popover).getByLabelText('Quick send bus for Track 1')).toHaveValue('aux-reverb')
+    expect(within(popover).getByLabelText('Quick send level for Track 1')).toHaveValue('0.25')
+
+    fireEvent.change(within(popover).getByLabelText('Quick send level for Track 1'), {
+      target: { value: '0.6' },
+    })
+    fireEvent.click(within(popover).getByRole('button', { name: 'Pre' }))
+    fireEvent.change(within(popover).getByLabelText('Quick send bus for Track 1'), {
+      target: { value: 'aux-delay' },
+    })
+
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.6)
+    expect(onQuickSendModeChange).toHaveBeenCalledWith('track-1', 'send-reverb', 'pre')
+    expect(onQuickSendCreate).toHaveBeenCalledWith('track-1', 'aux-delay')
   })
 
   it('selects tracks from timeline headers without entering rename mode', () => {

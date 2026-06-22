@@ -1,4 +1,4 @@
-import { memo, useMemo } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { useMasterLevel } from '../../audio/hooks/useMasterLevel'
 import { useTrackLevels, type TrackLevelSource } from '../../audio/hooks/useTrackLevels'
 import type { MasterLevelSource } from '../../audio/hooks/useMasterLevel'
@@ -40,9 +40,10 @@ export interface MixerWorkspaceProps {
   onChannelOutputChange: (channelId: string, destinationChannelId: string) => void
   getOutputDestinations: (
     channelId: string
-  ) => Array<{ id: string; name: string; disabled: boolean }>
+  ) => Array<{ id: string; name: string; disabled: boolean; color?: string }>
   onAuxVolumeChange: (auxBusId: string, volume: number) => void
   onToggleAuxMute: (auxBusId: string) => void
+  onToggleAuxSolo: (auxBusId: string) => void
   onToggleAuxInsertEnabled: (auxBusId: string, insertId: string) => void
   onAddAuxInsertEffect: (auxBusId: string, insertId: string, effectType: EffectType) => void
   onRemoveAuxInsertEffect: (auxBusId: string, insertId: string) => void
@@ -91,6 +92,7 @@ const MixerWorkspace = memo(
     getOutputDestinations,
     onAuxVolumeChange,
     onToggleAuxMute,
+    onToggleAuxSolo,
     onToggleAuxInsertEnabled,
     onAddAuxInsertEffect,
     onRemoveAuxInsertEffect,
@@ -99,6 +101,8 @@ const MixerWorkspace = memo(
     onAddMasterInsertEffect,
     onRemoveMasterInsertEffect,
   }: MixerWorkspaceProps) => {
+    const [hoveredBusId, setHoveredBusId] = useState<string | null>(null)
+    const [hoveredTrackId, setHoveredTrackId] = useState<string | null>(null)
     const visibleTracks = useMemo(() => getVisibleTrackEntries(tracks), [tracks])
     const trackIds = useMemo(() => tracks.map((track) => track.id), [tracks])
     const auxBusIds = useMemo(
@@ -114,6 +118,64 @@ const MixerWorkspace = memo(
       () => new Map(mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])),
       [mixerState.auxBusChannels]
     )
+    const auxBusColors = useMemo(
+      () => new Map(mixerState.auxBusChannels.map((channel) => [channel.id, channel.color])),
+      [mixerState.auxBusChannels]
+    )
+    const sendVisualizationByTrackId = useMemo(() => {
+      if (!hoveredBusId) return {}
+      const hoveredBus = mixerState.auxBusChannels.find((bus) => bus.id === hoveredBusId)
+      if (!hoveredBus) return {}
+
+      return Object.fromEntries(
+        mixerState.trackChannels.flatMap((channel) => {
+          const send = channel.sends.find(
+            (candidate) =>
+              candidate.destinationChannelId === hoveredBusId &&
+              candidate.level > 0 &&
+              !candidate.muted
+          )
+          if (!send) return []
+
+          return [
+            [
+              channel.trackId,
+              {
+                amount: send.level,
+                color: hoveredBus.color,
+                label: hoveredBus.name,
+              },
+            ],
+          ]
+        })
+      )
+    }, [hoveredBusId, mixerState.auxBusChannels, mixerState.trackChannels])
+    const sendVisualizationByBusId = useMemo(() => {
+      if (!hoveredTrackId) return {}
+      const channel = mixerState.trackChannels.find((item) => item.trackId === hoveredTrackId)
+      if (!channel) return {}
+
+      return Object.fromEntries(
+        channel.sends.flatMap((send) => {
+          if (send.level <= 0 || send.muted) return []
+          const bus = mixerState.auxBusChannels.find(
+            (candidate) => candidate.id === send.destinationChannelId
+          )
+          if (!bus) return []
+
+          return [
+            [
+              bus.id,
+              {
+                amount: send.level,
+                color: bus.color,
+                label: channel.name,
+              },
+            ],
+          ]
+        })
+      )
+    }, [hoveredTrackId, mixerState.auxBusChannels, mixerState.trackChannels])
     const trackListItems = useMemo(
       () =>
         visibleTracks.map(({ track, depth }) => {
@@ -144,6 +206,7 @@ const MixerWorkspace = memo(
               mixerChannel?.sends.map((send) => ({
                 ...send,
                 destinationName: auxBusNames.get(send.destinationChannelId),
+                destinationColor: auxBusColors.get(send.destinationChannelId),
               })) ?? [],
             outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
             outputDestinations: mixerChannel ? getOutputDestinations(mixerChannel.id) : [],
@@ -152,18 +215,27 @@ const MixerWorkspace = memo(
                 (bus) =>
                   !(mixerChannel?.sends ?? []).some((send) => send.destinationChannelId === bus.id)
               )
-              .map((bus) => ({ id: bus.id, name: bus.name })),
+              .map((bus) => ({ id: bus.id, name: bus.name, color: bus.color })),
           }
         }),
-      [auxBusNames, getOutputDestinations, mixerState, tracks, visibleTracks]
+      [auxBusColors, auxBusNames, getOutputDestinations, mixerState, tracks, visibleTracks]
     )
 
     return (
-      <div className="mixer-tab-scroll" aria-label="Mixer channels">
+      <div
+        className="mixer-tab-scroll"
+        aria-label="Mixer channels"
+        onMouseLeave={() => {
+          setHoveredBusId(null)
+          setHoveredTrackId(null)
+        }}
+      >
         <TrackList
           tracks={trackListItems}
           levels={trackLevels}
+          sendVisualizationByTrackId={sendVisualizationByTrackId}
           selectedTrackId={selectedTrackId}
+          onTrackHover={setHoveredTrackId}
           onSelectTrack={onSelectTrack}
           onToggleMute={onToggleMute}
           onToggleSolo={onToggleSolo}
@@ -187,16 +259,22 @@ const MixerWorkspace = memo(
         {mixerState.auxBusChannels.map((auxBus) => (
           <MasterStrip
             key={auxBus.id}
+            busId={auxBus.id}
             name={auxBus.name}
+            color={auxBus.color}
             level={auxBusLevels[auxBus.id] ?? 0}
             volume={dbToLinearGain(auxBus.volumeDb)}
             volumeDb={auxBus.volumeDb}
             muted={auxBus.muted}
+            soloed={auxBus.soloed}
             inserts={auxBus.inserts}
+            sendVisualization={sendVisualizationByBusId[auxBus.id]}
+            onHoverChange={(isHovered) => setHoveredBusId(isHovered ? auxBus.id : null)}
             onVolumeChange={(volume) => onAuxVolumeChange(auxBus.id, volume)}
             onContinuousChangeStart={onContinuousChangeStart}
             onContinuousChangeEnd={onContinuousChangeEnd}
             onToggleMute={() => onToggleAuxMute(auxBus.id)}
+            onToggleSolo={() => onToggleAuxSolo(auxBus.id)}
             onToggleInsertEnabled={(insertId) => onToggleAuxInsertEnabled(auxBus.id, insertId)}
             onAddInsertEffect={(insertId, effectType) =>
               onAddAuxInsertEffect(auxBus.id, insertId, effectType)

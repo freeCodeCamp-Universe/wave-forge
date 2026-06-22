@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react'
+import { meterLevelChanged, smoothMeterLevel, type MeterLevel } from './meterLevel'
 
 const METER_UPDATE_INTERVAL_MS = 1000 / 30
 
 export interface TrackLevelSource {
   getTrackLevel(trackId: string): number
+  getTrackStereoLevel?(trackId: string): MeterLevel | null
 }
 
 export function useTrackLevels(
   engine: TrackLevelSource | null,
   trackIds: string[],
   isPlaying: boolean
-): Record<string, number> {
-  const [levels, setLevels] = useState<Record<string, number>>({})
-  const prevLevels = useRef<Record<string, number>>({})
+): Record<string, MeterLevel> {
+  const [levels, setLevels] = useState<Record<string, MeterLevel>>({})
+  const prevLevels = useRef<Record<string, MeterLevel>>({})
   const rafRef = useRef<number>(0)
   const lastUpdateTimeRef = useRef(0)
 
@@ -37,18 +39,18 @@ export function useTrackLevels(
       lastUpdateTimeRef.current = now
 
       const ids = trackIdsRef.current
-      const newLevels: Record<string, number> = {}
+      const newLevels: Record<string, MeterLevel> = {}
       let changed = false
 
       for (const id of ids) {
-        const rawLevel = engine.getTrackLevel(id)
+        const rawLevel = engine.getTrackStereoLevel?.(id) ?? engine.getTrackLevel(id)
         const prev = prevLevels.current[id] ?? 0
         // Smoothing: 80% previous + 20% current
-        const smoothed = prev * 0.8 + rawLevel * 0.2
+        const smoothed = smoothMeterLevel(prev, rawLevel, 0.8, 0.2)
         newLevels[id] = smoothed
         prevLevels.current[id] = smoothed
 
-        if (Math.abs(smoothed - prev) > 0.01) {
+        if (meterLevelChanged(smoothed, prev)) {
           changed = true
         }
       }

@@ -11,7 +11,13 @@ import {
   STORES,
 } from './index'
 import { PROJECT_SCHEMA_VERSION } from '../project'
-import { createMixerStateFromTracks, setChannelVolume, setSendLevel } from '../mixer/operations'
+import {
+  createMixerStateFromTracks,
+  setChannelOutput,
+  setChannelVolume,
+  setSendLevel,
+  toggleChannelSolo,
+} from '../mixer/operations'
 import { createDrumTrack } from '../timeline/types'
 import type { TimelineState } from '../timeline/types'
 
@@ -229,6 +235,33 @@ describe('StorageService', () => {
       expect(project.mixerState.trackChannels[0].volumeDb).toBe(-12)
       expect(project.mixerState.trackChannels[0].sends[0].level).toBe(0.5)
       expect(project.mixerState.trackChannels[1].volumeDb).toBe(0)
+    })
+
+    it('preserves submix routing and bus solo state through normalization', () => {
+      const timeline = createMockTimeline(['kick', 'snare'])
+      let mixerState = createMixerStateFromTracks(timeline.tracks)
+      mixerState = setChannelOutput(mixerState, 'kick', 'aux-reverb')
+      mixerState = toggleChannelSolo(mixerState, 'aux-reverb')
+
+      const project = normalizeProject({
+        id: 'id',
+        name: 'Project',
+        timeline,
+        mixerState,
+        createdAt: 1,
+        updatedAt: 2,
+      })
+
+      expect(
+        project.mixerState.trackChannels.find((channel) => channel.id === 'kick')
+      ).toMatchObject({
+        outputChannelId: 'aux-reverb',
+      })
+      expect(
+        project.mixerState.auxBusChannels.find((channel) => channel.id === 'aux-reverb')
+      ).toMatchObject({
+        soloed: true,
+      })
     })
 
     it('preserves reordered track order when normalizing saved projects', () => {
@@ -455,8 +488,7 @@ describe('StorageService', () => {
       })
 
       expect(project.timeline.tracks[0].clips[0].notes?.map((note) => note.probability)).toEqual([
-        100,
-        0,
+        100, 0,
       ])
     })
 
@@ -809,7 +841,6 @@ describe('StorageService', () => {
           updatedAt: Date.now(),
         },
       ])
-
       ;(service as unknown as { db: IDBDatabase }).db = {
         transaction: vi.fn(() => transaction),
         close: vi.fn(),

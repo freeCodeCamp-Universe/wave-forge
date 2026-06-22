@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react'
+import { meterLevelChanged, smoothMeterLevel, type MeterLevel } from './meterLevel'
 
 const METER_UPDATE_INTERVAL_MS = 1000 / 30
 
 export interface MasterLevelSource {
   getMasterLevel(): number
+  getMasterStereoLevel?(): MeterLevel | null
 }
 
-export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: boolean): number {
-  const [level, setLevel] = useState(0)
-  const prevLevel = useRef(0)
+export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: boolean): MeterLevel {
+  const [level, setLevel] = useState<MeterLevel>(0)
+  const prevLevel = useRef<MeterLevel>(0)
   const rafRef = useRef(0)
-  const levelRef = useRef(0)
+  const levelRef = useRef<MeterLevel>(0)
   const lastUpdateTimeRef = useRef(0)
 
   useEffect(() => {
@@ -30,15 +32,15 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
       }
       lastUpdateTimeRef.current = now
 
-      const rawLevel = engine.getMasterLevel()
+      const rawLevel = engine.getMasterStereoLevel?.() ?? engine.getMasterLevel()
       // Smoothing: 85% previous + 15% current
-      const smoothed = prevLevel.current * 0.85 + rawLevel * 0.15
+      const smoothed = smoothMeterLevel(prevLevel.current, rawLevel, 0.85, 0.15)
       const previous = levelRef.current
       prevLevel.current = smoothed
       levelRef.current = smoothed
 
       // Only update state if change is significant
-      if (Math.abs(smoothed - previous) > 0.01) {
+      if (meterLevelChanged(smoothed, previous)) {
         setLevel(smoothed)
       }
 

@@ -49,9 +49,11 @@ describe('mixer types', () => {
     expect(channel).toEqual({
       id: 'aux-reverb',
       name: 'Reverb',
+      color: '#858591',
       outputChannelId: 'master',
       volumeDb: 0,
       muted: false,
+      soloed: false,
       outputLevel: 0,
       inserts: [],
     })

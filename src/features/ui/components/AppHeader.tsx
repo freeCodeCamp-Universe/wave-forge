@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { FileJson, Package } from 'lucide-react'
+import type { MixerBusTemplateId } from '../../mixer'
+import type { MixerBusPreset } from '../../mixer/busPresets'
 
 export interface AppHeaderRecentProject {
   id: string
@@ -15,7 +17,9 @@ export interface AppHeaderProps {
   onAddMidiTrack?: () => void
   onAddDrumTrack?: () => void
   onAddFolderTrack?: () => void
-  onAddBusTrack?: () => void
+  onAddBusTrack?: (templateId?: MixerBusTemplateId) => void
+  busPresets?: MixerBusPreset[]
+  onAddBusPreset?: (presetId: string) => void
   onDuplicateTrack?: () => void
   onDeleteTrack?: () => void
   onFreezeTrack?: () => void
@@ -45,6 +49,7 @@ export interface AppHeaderProps {
   onShowDrumEditor?: () => void
   onShowMixer?: () => void
   onShowMarkerManager?: () => void
+  onShowBusManager?: () => void
   onShowAssetManager?: () => void
   onTimelineZoomIn?: () => void
   onTimelineZoomOut?: () => void
@@ -112,6 +117,8 @@ export function AppHeader({
   onAddDrumTrack,
   onAddFolderTrack,
   onAddBusTrack,
+  busPresets = [],
+  onAddBusPreset,
   onDuplicateTrack,
   onDeleteTrack,
   onFreezeTrack,
@@ -141,6 +148,7 @@ export function AppHeader({
   onShowDrumEditor,
   onShowMixer,
   onShowMarkerManager,
+  onShowBusManager,
   onShowAssetManager,
   onTimelineZoomIn,
   onTimelineZoomOut,
@@ -168,6 +176,7 @@ export function AppHeader({
 }: AppHeaderProps) {
   const [openMenu, setOpenMenu] = useState<string | null>(null)
   const [isOpenRecentExpanded, setIsOpenRecentExpanded] = useState(false)
+  const [isAddBusExpanded, setIsAddBusExpanded] = useState(false)
   const [isRenaming, setIsRenaming] = useState(false)
   const [draftProjectName, setDraftProjectName] = useState(projectName)
   const navRef = useRef<HTMLElement>(null)
@@ -176,6 +185,7 @@ export function AppHeader({
   const closeMenu = useCallback(() => {
     setOpenMenu(null)
     setIsOpenRecentExpanded(false)
+    setIsAddBusExpanded(false)
   }, [])
 
   const beginRename = useCallback(() => {
@@ -195,18 +205,18 @@ export function AppHeader({
     setIsRenaming(false)
   }, [projectName])
 
-  const toggleMenu = useCallback(
-    (menu: string) => {
-      setOpenMenu((prev) => {
-        const next = prev === menu ? null : menu
-        if (next !== 'file') {
-          setIsOpenRecentExpanded(false)
-        }
-        return next
-      })
-    },
-    []
-  )
+  const toggleMenu = useCallback((menu: string) => {
+    setOpenMenu((prev) => {
+      const next = prev === menu ? null : menu
+      if (next !== 'file') {
+        setIsOpenRecentExpanded(false)
+      }
+      if (next !== 'track') {
+        setIsAddBusExpanded(false)
+      }
+      return next
+    })
+  }, [])
 
   const openMenuInMenuMode = useCallback((menu: string) => {
     setOpenMenu((prev) => {
@@ -214,6 +224,9 @@ export function AppHeader({
       if (prev === null || prev === menu) return prev
       if (menu !== 'file') {
         setIsOpenRecentExpanded(false)
+      }
+      if (menu !== 'track') {
+        setIsAddBusExpanded(false)
       }
       return menu
     })
@@ -352,10 +365,7 @@ export function AppHeader({
                   label="Import Portable Project…"
                   onClick={() => handleItem(onImportPortableProject)}
                 />
-                <DropdownItem
-                  label="Projects"
-                  onClick={() => handleItem(onOpenSavedProjects)}
-                />
+                <DropdownItem label="Projects" onClick={() => handleItem(onOpenSavedProjects)} />
                 <DropdownItem label="Rename Project…" onClick={() => handleItem(beginRename)} />
                 <DropdownItem
                   label="Project Settings…"
@@ -507,6 +517,7 @@ export function AppHeader({
                   shortcut="⌘⇧M"
                   onClick={() => handleItem(onShowMarkerManager)}
                 />
+                <DropdownItem label="Bus Manager" onClick={() => handleItem(onShowBusManager)} />
                 <DropdownItem
                   label="Project Assets"
                   onClick={() => handleItem(onShowAssetManager)}
@@ -552,7 +563,49 @@ export function AppHeader({
                   label="Add Folder Track"
                   onClick={() => handleItem(onAddFolderTrack)}
                 />
-                <DropdownItem label="Add Bus Track" onClick={() => handleItem(onAddBusTrack)} />
+                <DropdownItem
+                  label="Add Bus Track"
+                  shortcut="›"
+                  onClick={() => setIsAddBusExpanded((current) => !current)}
+                  disabled={!onAddBusTrack}
+                />
+                {isAddBusExpanded && (
+                  <div className="app-header__dropdown-submenu" role="menu">
+                    <DropdownItem
+                      label="Empty Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('empty'))}
+                    />
+                    <DropdownItem
+                      label="Reverb Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('reverb'))}
+                    />
+                    <DropdownItem
+                      label="Delay Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('delay'))}
+                    />
+                    <DropdownItem
+                      label="Drum Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('drum'))}
+                    />
+                    <DropdownItem
+                      label="Parallel Compression Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('parallel-compression'))}
+                    />
+                    <DropdownItem
+                      label="Vocal Bus"
+                      onClick={() => handleItem(() => onAddBusTrack?.('vocal'))}
+                    />
+                    {busPresets.length > 0 && <DropdownSeparator />}
+                    {busPresets.map((preset) => (
+                      <DropdownItem
+                        key={preset.id}
+                        label={preset.name}
+                        onClick={() => handleItem(() => onAddBusPreset?.(preset.id))}
+                        disabled={!onAddBusPreset}
+                      />
+                    ))}
+                  </div>
+                )}
                 <DropdownSeparator />
                 <DropdownItem
                   label={

@@ -1,5 +1,6 @@
 import type { Track } from '../timeline/types'
 import type { EffectType } from '../audio/effects/types'
+import type { MixerBusPreset } from './busPresets'
 import {
   createMixerAuxBusChannel,
   createMixerSend,
@@ -8,6 +9,7 @@ import {
   createMixerTrackChannel,
   type MixerInsertSlot,
   type MixerInsertParams,
+  type MixerChannelId,
   type MixerSendMode,
   type MixerState,
 } from './types'
@@ -20,12 +22,43 @@ const MIN_SEND_LEVEL = 0
 const MAX_SEND_LEVEL = 1
 const MASTER_CHANNEL_ID = 'master'
 export const MIXER_MASTER_CHANNEL_ID = MASTER_CHANNEL_ID
+export const MIXER_BUS_COLORS = {
+  neutral: '#858591',
+  reverb: '#dbb8ff',
+  delay: '#99c9ff',
+  drum: '#f1be32',
+  parallelCompression: '#ffadad',
+  vocal: '#acd157',
+} as const
 const DEFAULT_AUX_BUSES = [
-  { id: 'aux-reverb', name: 'Reverb' },
-  { id: 'aux-delay', name: 'Delay' },
+  { id: 'aux-reverb', name: 'Reverb', color: MIXER_BUS_COLORS.reverb },
+  { id: 'aux-delay', name: 'Delay', color: MIXER_BUS_COLORS.delay },
 ]
 const DEFAULT_TRACK_COLOR = '#99c9ff'
 const BUS_NAME_PATTERN = /^Bus (\d+)$/
+
+export type MixerBusTemplateId =
+  | 'empty'
+  | 'reverb'
+  | 'delay'
+  | 'drum'
+  | 'parallel-compression'
+  | 'vocal'
+
+const BUS_TEMPLATES: Record<
+  Exclude<MixerBusTemplateId, 'empty'>,
+  { name: string; color: string; insertEffect?: EffectType }
+> = {
+  reverb: { name: 'Reverb', color: MIXER_BUS_COLORS.reverb, insertEffect: 'reverb' },
+  delay: { name: 'Delay', color: MIXER_BUS_COLORS.delay, insertEffect: 'delay' },
+  drum: { name: 'Drum Bus', color: MIXER_BUS_COLORS.drum },
+  'parallel-compression': {
+    name: 'Parallel Comp',
+    color: MIXER_BUS_COLORS.parallelCompression,
+    insertEffect: 'compressor',
+  },
+  vocal: { name: 'Vocal Bus', color: MIXER_BUS_COLORS.neutral },
+}
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(Math.max(value, min), max)
@@ -56,11 +89,12 @@ const getAuxBus = (state: MixerState, channelId: string) =>
 export const getMixerOutputDestinations = (
   state: MixerState,
   sourceChannelId?: string
-): Array<{ id: string; name: string; disabled: boolean }> => [
+): Array<{ id: string; name: string; disabled: boolean; color?: string }> => [
   { id: state.masterChannel.id, name: state.masterChannel.name, disabled: false },
   ...state.auxBusChannels.map((bus) => ({
     id: bus.id,
     name: bus.name,
+    color: bus.color,
     disabled: sourceChannelId
       ? wouldCreateRoutingFeedbackLoop(state, sourceChannelId, bus.id)
       : false,
@@ -116,6 +150,42 @@ const removeInsertSlotEffect = (inserts: MixerInsertSlot[], insertId: string): M
     insert.id === insertId ? { ...insert, effectType: null, params: {}, enabled: true } : insert
   )
 
+const createInsertSlotsFromBusPreset = (
+  busId: string,
+  preset: MixerBusPreset
+): MixerInsertSlot[] => {
+  const slotCount = Math.max(preset.inserts.length, 3)
+  const slots = createMixerInsertSlots(busId, slotCount)
+
+  return slots.map((slot, index) => {
+    const presetInsert = preset.inserts[index]
+    if (!presetInsert) return slot
+
+    return {
+      ...slot,
+      effectType: presetInsert.effectType,
+      params: { ...presetInsert.params },
+      enabled: presetInsert.enabled,
+    }
+  })
+}
+
+const resolvePresetOutputChannel = (
+  state: MixerState,
+  sourceChannelId: string,
+  outputChannelId: string
+): MixerChannelId => {
+  const destinationExists =
+    outputChannelId === state.masterChannel.id ||
+    state.auxBusChannels.some((channel) => channel.id === outputChannelId)
+
+  if (!destinationExists) return MIXER_MASTER_CHANNEL_ID
+
+  return wouldCreateRoutingFeedbackLoop(state, sourceChannelId, outputChannelId)
+    ? MIXER_MASTER_CHANNEL_ID
+    : outputChannelId
+}
+
 export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
   trackChannels: tracks.map((track) => ({
     ...createMixerTrackChannel(track.id, track.id, track.name, DEFAULT_TRACK_COLOR),
@@ -129,7 +199,7 @@ export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
     inserts: createMixerInsertSlots(track.id),
   })),
   auxBusChannels: DEFAULT_AUX_BUSES.map((auxBus) => ({
-    ...createMixerAuxBusChannel(auxBus.id, auxBus.name),
+    ...createMixerAuxBusChannel(auxBus.id, auxBus.name, auxBus.color),
     inserts: createMixerInsertSlots(auxBus.id),
   })),
   masterChannel: {
@@ -178,7 +248,15 @@ export const reconcileMixerStateWithTracks = (
       ? MASTER_CHANNEL_ID
       : channel.outputChannelId
 
-    return [...channels, { ...channel, outputChannelId }]
+    return [
+      ...channels,
+      {
+        ...channel,
+        color: channel.color ?? MIXER_BUS_COLORS.neutral,
+        soloed: channel.soloed ?? false,
+        outputChannelId,
+      },
+    ]
   }, [])
 
   const trackChannels = defaults.trackChannels.map((defaultChannel) => {
@@ -261,12 +339,32 @@ const getUniqueBusId = (state: MixerState, busNumber: number): string => {
   return `${baseId}-${suffix}`
 }
 
-export const addMixerBusChannel = (state: MixerState): MixerState => {
+export const addMixerBusChannel = (
+  state: MixerState,
+  templateId: MixerBusTemplateId = 'empty'
+): MixerState => {
   const busNumber = getNextBusNumber(state)
   const busId = getUniqueBusId(state, busNumber)
+  const template = templateId === 'empty' ? null : BUS_TEMPLATES[templateId]
+  const inserts = createMixerInsertSlots(busId)
+  const insertEffect = template?.insertEffect
   const bus = {
-    ...createMixerAuxBusChannel(busId, `Bus ${busNumber}`),
-    inserts: createMixerInsertSlots(busId),
+    ...createMixerAuxBusChannel(
+      busId,
+      template?.name ?? `Bus ${busNumber}`,
+      template?.color ?? MIXER_BUS_COLORS.neutral
+    ),
+    inserts: insertEffect
+      ? inserts.map((insert, index) =>
+          index === 0
+            ? {
+                ...insert,
+                effectType: insertEffect,
+                params: getDefaultInsertParams(insertEffect),
+              }
+            : insert
+        )
+      : inserts,
   }
 
   return {
@@ -276,6 +374,182 @@ export const addMixerBusChannel = (state: MixerState): MixerState => {
       ...channel,
       sends: [...channel.sends, createMixerSend(`${channel.id}-send-${busId}`, busId)],
     })),
+  }
+}
+
+export const addMixerBusChannelFromPreset = (
+  state: MixerState,
+  preset: MixerBusPreset
+): MixerState => {
+  const busNumber = getNextBusNumber(state)
+  const busId = getUniqueBusId(state, busNumber)
+  const candidateBus = {
+    ...createMixerAuxBusChannel(
+      busId,
+      preset.name || `Bus ${busNumber}`,
+      preset.color ?? MIXER_BUS_COLORS.neutral
+    ),
+    inserts: createInsertSlotsFromBusPreset(busId, preset),
+  }
+  const nextState = {
+    ...state,
+    auxBusChannels: [...state.auxBusChannels, candidateBus],
+  }
+  const outputChannelId = resolvePresetOutputChannel(nextState, busId, preset.outputChannelId)
+  const bus = {
+    ...candidateBus,
+    outputChannelId,
+  }
+
+  return {
+    ...state,
+    auxBusChannels: [...state.auxBusChannels, bus],
+    trackChannels: state.trackChannels.map((channel) => ({
+      ...channel,
+      sends: [...channel.sends, createMixerSend(`${channel.id}-send-${busId}`, busId)],
+    })),
+  }
+}
+
+export const applyMixerBusPreset = (
+  state: MixerState,
+  busId: string,
+  preset: MixerBusPreset
+): MixerState => {
+  const bus = state.auxBusChannels.find((channel) => channel.id === busId)
+  if (!bus) return state
+
+  const outputChannelId = resolvePresetOutputChannel(state, busId, preset.outputChannelId)
+
+  return {
+    ...state,
+    auxBusChannels: state.auxBusChannels.map((channel) =>
+      channel.id === busId
+        ? {
+            ...channel,
+            outputChannelId,
+            inserts: createInsertSlotsFromBusPreset(busId, preset),
+          }
+        : channel
+    ),
+  }
+}
+
+const getUniqueDuplicateBusName = (state: MixerState, name: string): string => {
+  const existingNames = new Set(state.auxBusChannels.map((channel) => channel.name))
+  const baseName = `${name} Copy`
+  if (!existingNames.has(baseName)) return baseName
+
+  let suffix = 2
+  while (existingNames.has(`${baseName} ${suffix}`)) {
+    suffix += 1
+  }
+  return `${baseName} ${suffix}`
+}
+
+export const renameMixerBusChannel = (
+  state: MixerState,
+  busId: string,
+  name: string
+): MixerState => {
+  const nextName = name.trim()
+  if (!nextName) return state
+
+  return {
+    ...state,
+    auxBusChannels: state.auxBusChannels.map((channel) =>
+      channel.id === busId ? { ...channel, name: nextName } : channel
+    ),
+  }
+}
+
+export const duplicateMixerBusChannel = (state: MixerState, busId: string): MixerState => {
+  const source = state.auxBusChannels.find((channel) => channel.id === busId)
+  if (!source) return state
+
+  const busNumber = getNextBusNumber(state)
+  const nextBusId = getUniqueBusId(state, busNumber)
+  const nextBus = {
+    ...source,
+    id: nextBusId,
+    name: getUniqueDuplicateBusName(state, source.name),
+    inserts: source.inserts.map((insert, index) => ({
+      ...insert,
+      id: `${nextBusId}-insert-${index + 1}`,
+      params: { ...insert.params },
+    })),
+  }
+
+  return {
+    ...state,
+    auxBusChannels: [...state.auxBusChannels, nextBus],
+    trackChannels: state.trackChannels.map((channel) => ({
+      ...channel,
+      sends: [...channel.sends, createMixerSend(`${channel.id}-send-${nextBusId}`, nextBusId)],
+    })),
+  }
+}
+
+export const deleteMixerBusChannel = (
+  state: MixerState,
+  busId: string,
+  reassignSendDestinationId?: string
+): MixerState => {
+  const reassignDestination =
+    reassignSendDestinationId && reassignSendDestinationId !== busId
+      ? state.auxBusChannels.find((channel) => channel.id === reassignSendDestinationId)
+      : null
+
+  return {
+    ...state,
+    auxBusChannels: state.auxBusChannels
+      .filter((channel) => channel.id !== busId)
+      .map((channel) => ({
+        ...channel,
+        outputChannelId:
+          channel.outputChannelId === busId ? MIXER_MASTER_CHANNEL_ID : channel.outputChannelId,
+      })),
+    trackChannels: state.trackChannels.map((channel) => {
+      const sourceSend = channel.sends.find((send) => send.destinationChannelId === busId)
+
+      return {
+        ...channel,
+        outputChannelId:
+          channel.outputChannelId === busId ? MIXER_MASTER_CHANNEL_ID : channel.outputChannelId,
+        sends: channel.sends
+          .flatMap((send) => {
+            if (send.destinationChannelId !== busId) return [send]
+            if (!reassignDestination) return []
+            if (
+              channel.sends.some(
+                (candidate) => candidate.destinationChannelId === reassignDestination.id
+              )
+            ) {
+              return []
+            }
+
+            return [
+              {
+                ...send,
+                id: `${channel.id}-send-${reassignDestination.id}`,
+                destinationChannelId: reassignDestination.id,
+              },
+            ]
+          })
+          .map((send) =>
+            reassignDestination &&
+            sourceSend &&
+            send.destinationChannelId === reassignDestination.id
+              ? {
+                  ...send,
+                  level: sourceSend.level,
+                  muted: sourceSend.muted,
+                  mode: sourceSend.mode,
+                }
+              : send
+          ),
+      }
+    }),
   }
 }
 
@@ -399,17 +673,33 @@ export const toggleChannelMute = (state: MixerState, channelId: string): MixerSt
   }
 }
 
-export const toggleChannelSolo = (state: MixerState, channelId: string): MixerState => ({
-  ...state,
-  trackChannels: state.trackChannels.map((channel) =>
-    channel.id === channelId
-      ? {
-          ...channel,
-          soloed: !channel.soloed,
-        }
-      : channel
-  ),
-})
+export const toggleChannelSolo = (state: MixerState, channelId: string): MixerState => {
+  if (state.auxBusChannels.some((channel) => channel.id === channelId)) {
+    return {
+      ...state,
+      auxBusChannels: state.auxBusChannels.map((channel) =>
+        channel.id === channelId
+          ? {
+              ...channel,
+              soloed: !channel.soloed,
+            }
+          : channel
+      ),
+    }
+  }
+
+  return {
+    ...state,
+    trackChannels: state.trackChannels.map((channel) =>
+      channel.id === channelId
+        ? {
+            ...channel,
+            soloed: !channel.soloed,
+          }
+        : channel
+    ),
+  }
+}
 
 export const toggleChannelArm = (state: MixerState, channelId: string): MixerState => ({
   ...state,

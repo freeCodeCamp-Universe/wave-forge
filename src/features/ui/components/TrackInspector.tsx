@@ -1,5 +1,5 @@
 import { ChevronDown, Plus, Route, SendHorizontal, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { EffectType } from '../../audio/effects/types'
@@ -32,10 +32,11 @@ type InspectorTrack = {
   eqMid: number
   eqHigh: number
   inserts: MixerInsertSlot[]
-  sends?: Array<MixerSend & { destinationName?: string }>
+  sends?: Array<MixerSend & { destinationName?: string; destinationColor?: string }>
   outputChannelId?: string
-  outputDestinations?: Array<{ id: string; name: string; disabled: boolean }>
-  availableSendDestinations?: Array<{ id: string; name: string }>
+  outputDestinations?: Array<{ id: string; name: string; disabled: boolean; color?: string }>
+  outputRoutingChain?: Array<{ id: string; name: string; color?: string }>
+  availableSendDestinations?: Array<{ id: string; name: string; color?: string }>
   instrument?: TrackInstrumentSettings
 }
 
@@ -166,6 +167,17 @@ const TrackInspector = ({
   const outputDestinations = track.outputDestinations ?? []
   const outputDestination =
     outputDestinations.find((destination) => destination.id === track.outputChannelId) ?? null
+  const outputRoutingChain =
+    track.outputRoutingChain && track.outputRoutingChain.length > 0
+      ? track.outputRoutingChain
+      : [
+          { id: track.id, name: track.name },
+          {
+            id: track.outputChannelId ?? 'none',
+            name: outputDestination?.name ?? track.outputChannelId ?? 'No output',
+            color: outputDestination?.color,
+          },
+        ]
   const usedSendDestinationIds = new Set(sends.map((send) => send.destinationChannelId))
   const sendCreateDestinations =
     track.availableSendDestinations ??
@@ -920,14 +932,22 @@ const TrackInspector = ({
         >
           <div className="routing-panel">
             <div className="routing-panel__graph" aria-label="Routing graph">
-              <span className="routing-panel__node">{track.name}</span>
-              <span className="routing-panel__arrow" aria-hidden="true">
-                <Route size={13} strokeWidth={2.1} aria-hidden="true" />
-                -&gt;
-              </span>
-              <span className="routing-panel__node routing-panel__node--output">
-                {outputDestination?.name ?? track.outputChannelId ?? 'No output'}
-              </span>
+              {outputRoutingChain.map((node, index) => (
+                <span className="routing-panel__step" key={`${node.id}-${index}`}>
+                  {index > 0 ? (
+                    <span className="routing-panel__arrow" aria-hidden="true">
+                      <Route size={13} strokeWidth={2.1} aria-hidden="true" />
+                      -&gt;
+                    </span>
+                  ) : null}
+                  <span
+                    className={`routing-panel__node${index > 0 ? ' routing-panel__node--output' : ''}`}
+                    style={node.color ? { color: node.color } : undefined}
+                  >
+                    {node.name}
+                  </span>
+                </span>
+              ))}
             </div>
 
             <label className="routing-panel__output">
@@ -963,14 +983,28 @@ const TrackInspector = ({
                   )
 
                   return (
-                    <div className="routing-send" key={send.id}>
+                    <div
+                      className="routing-send"
+                      key={send.id}
+                      style={
+                        send.destinationColor
+                          ? ({ '--bus-color': send.destinationColor } as CSSProperties)
+                          : undefined
+                      }
+                    >
                       <div className="routing-send__graph">
                         <span>{track.name}</span>
                         <span className="routing-panel__arrow" aria-hidden="true">
                           <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
                           -&gt;
                         </span>
-                        <strong>{destinationName}</strong>
+                        <strong
+                          style={
+                            send.destinationColor ? { color: send.destinationColor } : undefined
+                          }
+                        >
+                          {destinationName}
+                        </strong>
                       </div>
                       <label className="routing-send__target">
                         <span>Target</span>

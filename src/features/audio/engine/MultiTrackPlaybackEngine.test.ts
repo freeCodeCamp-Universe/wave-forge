@@ -456,6 +456,23 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     expect(player.stop).toHaveBeenCalledWith(0)
   })
 
+  it('schedules tracks routed into a soloed submix bus', async () => {
+    const timeline = createTimeline()
+    let mixerState = createMixerStateFromTracks(timeline.tracks)
+    mixerState = setChannelOutput(mixerState, 'track-1', 'aux-reverb')
+    mixerState = toggleChannelSolo(mixerState, 'aux-reverb')
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, mixerState)
+
+    await engine.scheduleClips(timeline, mixerState)
+
+    expect(vi.mocked(Tone.Player)).toHaveBeenCalledTimes(1)
+    expect(engine.getActiveTrackNames(timeline)).toEqual(['Track 1'])
+
+    engine.dispose()
+  })
+
   it('schedules MIDI clips on Tone Transport without creating audio players', async () => {
     const midiClip = createMidiClip(
       'midi-clip',

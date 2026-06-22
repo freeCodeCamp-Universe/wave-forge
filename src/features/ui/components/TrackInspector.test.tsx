@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import TrackInspector from './TrackInspector'
 import { createMixerInsertSlot, createMixerSend } from '../../mixer/types'
@@ -401,16 +401,17 @@ describe('TrackInspector', () => {
             {
               ...createMixerSend('send-1', 'aux-reverb'),
               destinationName: 'Reverb',
+              destinationColor: '#dbb8ff',
               level: 0.35,
             },
           ],
           outputChannelId: 'master',
           outputDestinations: [
             { id: 'master', name: 'Master', disabled: false },
-            { id: 'aux-reverb', name: 'Reverb', disabled: false },
-            { id: 'aux-delay', name: 'Delay', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false, color: '#dbb8ff' },
+            { id: 'aux-delay', name: 'Delay', disabled: false, color: '#99c9ff' },
           ],
-          availableSendDestinations: [{ id: 'aux-delay', name: 'Delay' }],
+          availableSendDestinations: [{ id: 'aux-delay', name: 'Delay', color: '#99c9ff' }],
         }}
         onCreateSend={onCreateSend}
         onRemoveSend={onRemoveSend}
@@ -424,8 +425,14 @@ describe('TrackInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
     const routingGraph = screen.getByLabelText('Routing graph')
+    const trackSends = screen.getByLabelText('Track sends')
+    const sendDestinationLabel = trackSends.querySelector('.routing-send__graph strong')
     expect(routingGraph).toHaveTextContent('Track 1->Master')
-    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Track 1->Reverb')
+    expect(trackSends).toHaveTextContent('Track 1->Reverb')
+    expect(sendDestinationLabel?.closest('.routing-send')).toHaveStyle({
+      '--bus-color': '#dbb8ff',
+    })
+    expect(sendDestinationLabel).toHaveStyle({ color: '#dbb8ff' })
 
     fireEvent.change(screen.getByLabelText('Track 1 output routing'), {
       target: { value: 'aux-reverb' },
@@ -442,5 +449,32 @@ describe('TrackInspector', () => {
     expect(onSendModeChange).toHaveBeenCalledWith('send-1', 'pre')
     expect(onCreateSend).toHaveBeenCalledWith('aux-delay')
     expect(onRemoveSend).toHaveBeenCalledWith('send-1')
+  })
+
+  it('shows the visual output routing chain through buses', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          outputChannelId: 'aux-drum',
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-drum', name: 'Drum Bus', disabled: false, color: '#f1be32' },
+          ],
+          outputRoutingChain: [
+            { id: 'track-1', name: 'Track 1' },
+            { id: 'aux-drum', name: 'Drum Bus', color: '#f1be32' },
+            { id: 'master', name: 'Master' },
+          ],
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+
+    const routingGraph = screen.getByLabelText('Routing graph')
+
+    expect(routingGraph).toHaveTextContent('Track 1->Drum Bus->Master')
+    expect(within(routingGraph).getByText('Drum Bus')).toHaveStyle({ color: '#f1be32' })
   })
 })

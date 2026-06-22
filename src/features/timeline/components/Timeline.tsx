@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback, type DragEvent, type RefObject } from 'react'
-import { MapPin, ZoomIn, ZoomOut } from 'lucide-react'
+import { MapPin, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   TimelineCanvas,
   TRACK_HEIGHT,
@@ -50,6 +50,31 @@ export interface TimelineMarkerCommand {
   action: TimelineMarkerCommandAction
 }
 
+type TimelineRoutingIndicator = {
+  name: string
+  color?: string
+}
+
+type TimelineQuickSend = {
+  id: string
+  destinationChannelId: string
+  destinationName: string
+  destinationColor?: string
+  level: number
+  mode: 'pre' | 'post'
+}
+
+type TimelineQuickSendDestination = {
+  id: string
+  name: string
+  color?: string
+}
+
+type TimelineQuickSendControls = {
+  sends: TimelineQuickSend[]
+  destinations: TimelineQuickSendDestination[]
+}
+
 interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
@@ -73,6 +98,11 @@ interface TimelineProps {
   onToggleSolo?: (trackId: string) => void
   onToggleFolderCollapse?: (trackId: string) => void
   selectedTrackId?: string | null
+  routingIndicatorsByTrackId?: Record<string, TimelineRoutingIndicator>
+  quickSendControlsByTrackId?: Record<string, TimelineQuickSendControls>
+  onQuickSendCreate?: (trackId: string, destinationChannelId: string) => void
+  onQuickSendLevelChange?: (trackId: string, sendId: string, level: number) => void
+  onQuickSendModeChange?: (trackId: string, sendId: string, mode: 'pre' | 'post') => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
@@ -117,6 +147,11 @@ export const Timeline = ({
   onToggleSolo,
   onToggleFolderCollapse,
   selectedTrackId: externalSelectedTrackId,
+  routingIndicatorsByTrackId = {},
+  quickSendControlsByTrackId = {},
+  onQuickSendCreate,
+  onQuickSendLevelChange,
+  onQuickSendModeChange,
   recordingPreviewWaveformsRef,
   recordingState = 'idle',
   mediaRecorder = null,
@@ -146,6 +181,10 @@ export const Timeline = ({
   const [trackDragState, setTrackDragState] = useState<{
     sourceTrackId: string
     dropIndex: number
+  } | null>(null)
+  const [quickSendPopover, setQuickSendPopover] = useState<{
+    trackId: string
+    destinationChannelId: string
   } | null>(null)
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
@@ -616,6 +655,21 @@ export const Timeline = ({
         </datalist>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {visibleTracks.map(({ track, index, depth }) => {
+            const routingIndicator = routingIndicatorsByTrackId[track.id]
+            const quickSendControls = quickSendControlsByTrackId[track.id]
+            const quickSendDestinations = quickSendControls?.destinations ?? []
+            const defaultQuickSendDestinationId =
+              quickSendControls?.sends.find((send) => send.level > 0)?.destinationChannelId ??
+              quickSendControls?.sends[0]?.destinationChannelId ??
+              quickSendDestinations[0]?.id ??
+              ''
+            const activeQuickSendDestinationId =
+              quickSendPopover?.trackId === track.id
+                ? quickSendPopover.destinationChannelId
+                : defaultQuickSendDestinationId
+            const activeQuickSend = quickSendControls?.sends.find(
+              (send) => send.destinationChannelId === activeQuickSendDestinationId
+            )
             const trackTop = getTrackTop(
               timeline,
               index,
@@ -681,32 +735,68 @@ export const Timeline = ({
                     }
                   }}
                 >
-                  <button
-                    type="button"
-                    className="timeline-track-controls__name"
-                    aria-label={`Select track: ${track.name}`}
-                    aria-pressed={selectedTrackId === track.id}
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      handleTrackSelect(track.id)
-                    }}
-                    onDoubleClick={(event) => {
-                      event.stopPropagation()
-                      handleTrackSelect(track.id)
-                    }}
-                  >
-                    <span
-                      className="timeline-track-controls__indent"
-                      style={{ width: `${depth * 12}px` }}
-                      aria-hidden="true"
-                    />
-                    {track.name}
-                    {isFolderTrack(track) ? (
-                      <span className="timeline-track-controls__folder-count">
-                        {getFolderChildTrackIds(timeline.tracks, track.id).length}
-                      </span>
+                  <div className="timeline-track-controls__top">
+                    <button
+                      type="button"
+                      className="timeline-track-controls__name"
+                      aria-label={`Select track: ${track.name}`}
+                      aria-pressed={selectedTrackId === track.id}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        handleTrackSelect(track.id)
+                      }}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation()
+                        handleTrackSelect(track.id)
+                      }}
+                    >
+                      <span
+                        className="timeline-track-controls__indent"
+                        style={{ width: `${depth * 12}px` }}
+                        aria-hidden="true"
+                      />
+                      {track.name}
+                      {routingIndicator && !isFolderTrack(track) ? (
+                        <span
+                          className="timeline-track-controls__route"
+                          style={
+                            routingIndicator.color ? { color: routingIndicator.color } : undefined
+                          }
+                          title={`Output: ${routingIndicator.name}`}
+                          aria-label={`Output: ${routingIndicator.name}`}
+                        >
+                          &rarr; {routingIndicator.name}
+                        </span>
+                      ) : null}
+                      {isFolderTrack(track) ? (
+                        <span className="timeline-track-controls__folder-count">
+                          {getFolderChildTrackIds(timeline.tracks, track.id).length}
+                        </span>
+                      ) : null}
+                    </button>
+                    {!isFolderTrack(track) && quickSendDestinations.length > 0 ? (
+                      <button
+                        type="button"
+                        className={`timeline-track-controls__send${quickSendPopover?.trackId === track.id ? ' timeline-track-controls__send--active' : ''}`}
+                        aria-label={`Quick sends for ${track.name}`}
+                        aria-expanded={quickSendPopover?.trackId === track.id}
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          setQuickSendPopover((current) =>
+                            current?.trackId === track.id
+                              ? null
+                              : {
+                                  trackId: track.id,
+                                  destinationChannelId: defaultQuickSendDestinationId,
+                                }
+                          )
+                        }}
+                      >
+                        <SendHorizontal size={12} strokeWidth={2.2} aria-hidden="true" />
+                        Send
+                      </button>
                     ) : null}
-                  </button>
+                  </div>
                   <TrackControlButtons
                     track={track}
                     onToggleArm={onToggleArm}
@@ -714,6 +804,97 @@ export const Timeline = ({
                     onToggleSolo={onToggleSolo}
                     onToggleFolderCollapse={onToggleFolderCollapse}
                   />
+                  {quickSendPopover?.trackId === track.id && quickSendControls ? (
+                    <div
+                      className="timeline-quick-send"
+                      role="dialog"
+                      aria-label={`Quick sends for ${track.name}`}
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          event.stopPropagation()
+                          setQuickSendPopover(null)
+                        }
+                      }}
+                    >
+                      <label className="timeline-quick-send__field">
+                        <span>Bus</span>
+                        <select
+                          value={activeQuickSendDestinationId}
+                          aria-label={`Quick send bus for ${track.name}`}
+                          onChange={(event) => {
+                            const destinationChannelId = event.target.value
+                            setQuickSendPopover({
+                              trackId: track.id,
+                              destinationChannelId,
+                            })
+                            if (
+                              destinationChannelId &&
+                              !quickSendControls.sends.some(
+                                (send) => send.destinationChannelId === destinationChannelId
+                              )
+                            ) {
+                              onQuickSendCreate?.(track.id, destinationChannelId)
+                            }
+                          }}
+                        >
+                          {quickSendDestinations.map((destination) => (
+                            <option key={destination.id} value={destination.id}>
+                              {destination.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <label className="timeline-quick-send__field">
+                        <span>Level</span>
+                        <input
+                          type="range"
+                          min="0"
+                          max="1"
+                          step="0.01"
+                          value={activeQuickSend?.level ?? 0}
+                          disabled={!activeQuickSend}
+                          aria-label={`Quick send level for ${track.name}`}
+                          onChange={(event) => {
+                            if (activeQuickSend) {
+                              onQuickSendLevelChange?.(
+                                track.id,
+                                activeQuickSend.id,
+                                parseFloat(event.target.value)
+                              )
+                            }
+                          }}
+                        />
+                        <em>{Math.round((activeQuickSend?.level ?? 0) * 100)}%</em>
+                      </label>
+                      <div
+                        className="timeline-quick-send__mode"
+                        role="group"
+                        aria-label={`Quick send mode for ${track.name}`}
+                      >
+                        {(['post', 'pre'] as const).map((mode) => (
+                          <button
+                            key={mode}
+                            type="button"
+                            className={
+                              activeQuickSend?.mode === mode
+                                ? 'timeline-quick-send__mode-btn timeline-quick-send__mode-btn--active'
+                                : 'timeline-quick-send__mode-btn'
+                            }
+                            aria-pressed={activeQuickSend?.mode === mode}
+                            disabled={!activeQuickSend}
+                            onClick={() => {
+                              if (activeQuickSend) {
+                                onQuickSendModeChange?.(track.id, activeQuickSend.id, mode)
+                              }
+                            }}
+                          >
+                            {mode === 'pre' ? 'Pre' : 'Post'}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null}
                   {automationVisible && !isFolderTrack(track) ? (
                     <select
                       className="timeline-track-controls__automation-picker"

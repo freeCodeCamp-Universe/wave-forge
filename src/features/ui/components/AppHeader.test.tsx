@@ -153,7 +153,9 @@ describe('AppHeader', () => {
     expect(jsonExport.querySelector('svg')).toBeInTheDocument()
     expect(portableExport.querySelector('svg')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Export Project File' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Export Portable Project' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Export Portable Project' })
+    ).not.toBeInTheDocument()
 
     fireEvent.click(jsonExport)
     expect(onExportProjectFile).toHaveBeenCalledTimes(1)
@@ -256,6 +258,7 @@ describe('AppHeader', () => {
     const onShowPianoRoll = vi.fn()
     const onShowDrumEditor = vi.fn()
     const onShowMarkerManager = vi.fn()
+    const onShowBusManager = vi.fn()
     const onShowAssetManager = vi.fn()
     const onTimelineZoomIn = vi.fn()
     const onTimelineZoomOut = vi.fn()
@@ -268,6 +271,7 @@ describe('AppHeader', () => {
         onShowPianoRoll={onShowPianoRoll}
         onShowDrumEditor={onShowDrumEditor}
         onShowMarkerManager={onShowMarkerManager}
+        onShowBusManager={onShowBusManager}
         onShowAssetManager={onShowAssetManager}
         onTimelineZoomIn={onTimelineZoomIn}
         onTimelineZoomOut={onTimelineZoomOut}
@@ -294,6 +298,10 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: /Markers/ }))
     expect(onShowMarkerManager).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bus Manager' }))
+    expect(onShowBusManager).toHaveBeenCalledTimes(1)
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: 'Project Assets' }))
@@ -354,5 +362,50 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add Drum Track' }))
 
     expect(onAddDrumTrack).toHaveBeenCalledTimes(1)
+  })
+
+  it('opens bus templates from Track > Add Bus Track', () => {
+    const onAddBusTrack = vi.fn()
+
+    render(<AppHeader onAddBusTrack={onAddBusTrack} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+
+    expect(screen.getByRole('button', { name: 'Empty Bus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reverb Bus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delay Bus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Drum Bus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Parallel Compression Bus' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Vocal Bus' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reverb Bus' }))
+
+    expect(onAddBusTrack).toHaveBeenCalledWith('reverb')
+  })
+
+  it('opens bus presets from Track > Add Bus Track', () => {
+    const onAddBusPreset = vi.fn()
+
+    render(
+      <AppHeader
+        onAddBusTrack={vi.fn()}
+        busPresets={[
+          {
+            id: 'factory-hall-reverb',
+            name: 'Hall Reverb',
+            outputChannelId: 'master',
+            inserts: [],
+          },
+        ]}
+        onAddBusPreset={onAddBusPreset}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Hall Reverb' }))
+
+    expect(onAddBusPreset).toHaveBeenCalledWith('factory-hall-reverb')
   })
 })

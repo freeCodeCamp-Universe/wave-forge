@@ -147,6 +147,29 @@ describe('TrackList', () => {
     expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
+  it('shows output routing targets in mixer strip headers', () => {
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            outputChannelId: 'aux-drum',
+            outputDestinations: [
+              { id: 'master', name: 'Master', disabled: false },
+              { id: 'aux-drum', name: 'Drum Bus', disabled: false, color: '#f1be32' },
+            ],
+          }),
+        ]}
+      />
+    )
+
+    const routeIndicator = screen.getByLabelText('Output: Drum Bus')
+
+    expect(screen.getByText('Track 1').closest('.track-strip__name')).toHaveTextContent(
+      '\u2192 Drum Bus'
+    )
+    expect(routeIndicator).toHaveStyle({ color: '#f1be32' })
+  })
+
   it('highlights the selected mixer strip without changing track state controls', () => {
     render(
       <TrackList
@@ -158,9 +181,7 @@ describe('TrackList', () => {
       />
     )
 
-    expect(screen.getByText('Track 2').closest('.track-strip')).toHaveClass(
-      'track-strip--selected'
-    )
+    expect(screen.getByText('Track 2').closest('.track-strip')).toHaveClass('track-strip--selected')
     expect(screen.getByText('Track 1').closest('.track-strip')).not.toHaveClass(
       'track-strip--selected'
     )
@@ -168,6 +189,43 @@ describe('TrackList', () => {
       'aria-pressed',
       'true'
     )
+  })
+
+  it('shows send visualization when a hovered bus is receiving from a track', () => {
+    render(
+      <TrackList
+        tracks={[createTrack({ id: 'track-1', name: 'Lead' })]}
+        sendVisualizationByTrackId={{
+          'track-1': { amount: 0.64, color: '#dbb8ff', label: 'Reverb' },
+        }}
+      />
+    )
+
+    const strip = screen.getByText('Lead').closest('.track-strip')
+
+    expect(strip).toHaveClass('track-strip--send-highlight')
+    expect(strip).toHaveStyle({ '--send-amount': '64%', '--send-color': '#dbb8ff' })
+    expect(screen.getByLabelText('Lead send to Reverb: 64%')).toHaveTextContent('64%')
+  })
+
+  it('reports hovered tracks for send visualization', () => {
+    const onTrackHover = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[createTrack({ id: 'track-1', name: 'Lead' })]}
+        onTrackHover={onTrackHover}
+      />
+    )
+
+    const strip = screen.getByText('Lead').closest('.track-strip')
+    expect(strip).not.toBeNull()
+
+    fireEvent.mouseEnter(strip as HTMLElement)
+    fireEvent.mouseLeave(strip as HTMLElement)
+
+    expect(onTrackHover).toHaveBeenNthCalledWith(1, 'track-1')
+    expect(onTrackHover).toHaveBeenNthCalledWith(2, null)
   })
 
   it('shows when a track is frozen', () => {

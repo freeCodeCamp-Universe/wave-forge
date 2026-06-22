@@ -1,23 +1,40 @@
-import { useRef, useEffect, useCallback } from 'react'
+import { useRef, useEffect, useCallback, useState } from 'react'
+import {
+  getMeterChannels,
+  isStereoMeterLevel,
+  smoothMeterLevel,
+  type MeterLevel,
+} from '../../audio/hooks/meterLevel'
 
 interface MasterMeterProps {
-  level: number
+  level: MeterLevel
+  label?: string
+  variant?: 'aux' | 'master'
 }
 
 const BAR_WIDTH = 8
 const BAR_HEIGHT = 100
+const BAR_GAP = 3
 const HOLD_DURATION = 600
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98
 
-export function MasterMeter({ level }: MasterMeterProps) {
+export function MasterMeter({ level, label = 'Master', variant = 'master' }: MasterMeterProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const levelRef = useRef(level)
-  const peakRef = useRef(0)
-  const peakTimeRef = useRef(0)
+  const levelRef = useRef<MeterLevel>(level)
+  const peakRef = useRef<number[]>([0, 0])
+  const peakTimeRef = useRef<number[]>([0, 0])
   const clipRef = useRef(false)
-  const clipTimeRef = useRef(0)
+  const clipStateRef = useRef(false)
+  const suppressNextClipRef = useRef(false)
   const animFrameRef = useRef(0)
+  const [isClipped, setIsClipped] = useState(false)
+
+  const updateClipState = useCallback((nextIsClipped: boolean) => {
+    if (clipStateRef.current === nextIsClipped) return
+    clipStateRef.current = nextIsClipped
+    setIsClipped(nextIsClipped)
+  }, [])
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current
@@ -26,81 +43,76 @@ export function MasterMeter({ level }: MasterMeterProps) {
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    const currentLevel = levelRef.current
+    const channels = getMeterChannels(levelRef.current)
+    const isStereo = channels.length > 1
     const width = canvas.width
     const height = canvas.height
     const now = Date.now()
 
     ctx.clearRect(0, 0, width, height)
 
-    // Background
     ctx.fillStyle = '#100e0f'
     ctx.fillRect(0, 0, width, height)
 
-    // Update peak
-    if (currentLevel > peakRef.current) {
-      peakRef.current = currentLevel
-      peakTimeRef.current = now
-    } else {
-      const timeSincePeak = now - peakTimeRef.current
-      if (timeSincePeak > HOLD_DURATION) {
-        peakRef.current -= DECAY_RATE
-        if (peakRef.current < currentLevel) {
-          peakRef.current = currentLevel
+    const channelWidth = isStereo ? BAR_WIDTH : width
+
+    channels.forEach((currentLevel, channelIndex) => {
+      if (currentLevel > peakRef.current[channelIndex]) {
+        peakRef.current[channelIndex] = currentLevel
+        peakTimeRef.current[channelIndex] = now
+      } else {
+        const timeSincePeak = now - peakTimeRef.current[channelIndex]
+        if (timeSincePeak > HOLD_DURATION) {
+          peakRef.current[channelIndex] -= DECAY_RATE
+          if (peakRef.current[channelIndex] < currentLevel) {
+            peakRef.current[channelIndex] = currentLevel
+          }
         }
       }
-    }
 
-    // Update clipping
-    if (currentLevel >= CLIP_THRESHOLD) {
-      clipRef.current = true
-      clipTimeRef.current = now
-    } else {
-      const timeSinceClip = now - clipTimeRef.current
-      if (timeSinceClip > 1000) {
-        clipRef.current = false
+      if (currentLevel >= CLIP_THRESHOLD && !suppressNextClipRef.current) {
+        clipRef.current = true
+        updateClipState(true)
       }
-    }
 
-    // Calculate fill height (bottom to top)
-    const fillHeight = Math.min(height, currentLevel * height)
-    const fillY = height - fillHeight
+      const x = channelIndex * (channelWidth + BAR_GAP)
+      const fillHeight = Math.min(height, currentLevel * height)
+      const fillY = height - fillHeight
 
-    // Gradient: green -> yellow -> red (bottom to top)
-    if (fillHeight > 0) {
-      const gradient = ctx.createLinearGradient(0, height, 0, 0)
-      gradient.addColorStop(0, '#51cf66')
-      gradient.addColorStop(0.6, '#ffd43b')
-      gradient.addColorStop(0.8, '#ff922b')
-      gradient.addColorStop(1, '#ff6b6b')
+      if (fillHeight > 0) {
+        const gradient = ctx.createLinearGradient(0, height, 0, 0)
+        gradient.addColorStop(0, '#51cf66')
+        gradient.addColorStop(0.6, '#ffd43b')
+        gradient.addColorStop(0.8, '#ff922b')
+        gradient.addColorStop(1, '#ff6b6b')
 
-      ctx.fillStyle = gradient
-      ctx.fillRect(0, fillY, width, fillHeight)
-    }
+        ctx.fillStyle = gradient
+        ctx.fillRect(x, fillY, channelWidth, fillHeight)
+      }
 
-    // Draw peak line
-    if (peakRef.current > 0) {
-      const peakY = height - (peakRef.current * height)
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
-      ctx.fillRect(0, peakY - 1, width, 2)
-    }
+      if (peakRef.current[channelIndex] > 0) {
+        const peakY = height - peakRef.current[channelIndex] * height
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+        ctx.fillRect(x, peakY - 1, channelWidth, 2)
+      }
 
-    // Clipping indicator (top 10%)
-    if (clipRef.current || currentLevel >= CLIP_THRESHOLD) {
-      ctx.fillStyle = 'rgba(255, 107, 107, 0.4)'
-      ctx.fillRect(0, 0, width, height * 0.1)
-    }
+      if (clipRef.current || (currentLevel >= CLIP_THRESHOLD && !suppressNextClipRef.current)) {
+        ctx.fillStyle = 'rgba(255, 107, 107, 0.4)'
+        ctx.fillRect(x, 0, channelWidth, height * 0.1)
+      }
 
-    // Scale markers
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
-    for (let i = 1; i <= 4; i++) {
-      const y = height - (i / 5) * height
-      ctx.fillRect(0, y, width, 1)
-    }
-  }, [])
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
+      for (let i = 1; i <= 4; i++) {
+        const y = height - (i / 5) * height
+        ctx.fillRect(x, y, channelWidth, 1)
+      }
+    })
+
+    suppressNextClipRef.current = false
+  }, [updateClipState])
 
   useEffect(() => {
-    levelRef.current = level * 0.85 + levelRef.current * 0.15
+    levelRef.current = smoothMeterLevel(levelRef.current, level, 0.15, 0.85)
 
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current)
@@ -115,28 +127,39 @@ export function MasterMeter({ level }: MasterMeterProps) {
     }
   }, [level, draw])
 
+  const handleResetClip = () => {
+    clipRef.current = false
+    suppressNextClipRef.current = true
+    updateClipState(false)
+    draw()
+  }
+
+  const isStereo = isStereoMeterLevel(level)
+  const canvasWidth = isStereo ? BAR_WIDTH * 2 + BAR_GAP : BAR_WIDTH
+  const clipLabel = variant === 'master' ? 'Master Clip' : 'Clip'
+
   return (
-    <div style={{ padding: '0 10px', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
+    <div
+      className={`master-meter master-meter--${variant}${isClipped ? ' master-meter--clipped' : ''}`}
+    >
       <canvas
         ref={canvasRef}
-        width={BAR_WIDTH}
+        width={canvasWidth}
         height={BAR_HEIGHT}
-        style={{
-          width: BAR_WIDTH,
-          height: BAR_HEIGHT,
-          borderRadius: 2,
-          display: 'block',
-        }}
+        aria-label={`${label} ${isStereo ? 'stereo' : 'mono'} meter`}
+        className="master-meter__canvas"
+        style={{ width: canvasWidth, height: BAR_HEIGHT }}
       />
-      <div style={{
-        fontSize: '0.5rem',
-        color: 'rgba(142, 142, 142, 0.9)',
-        marginTop: 4,
-        fontFamily: 'var(--font-mono)',
-        textTransform: 'uppercase',
-      }}>
-        Master
-      </div>
+      <button
+        className="master-meter__clip-reset"
+        type="button"
+        disabled={!isClipped}
+        aria-label={`Reset clip indicator for ${label}`}
+        onClick={handleResetClip}
+      >
+        {isClipped ? clipLabel : 'Peak'}
+      </button>
+      <div className="master-meter__label">{label}</div>
     </div>
   )
 }

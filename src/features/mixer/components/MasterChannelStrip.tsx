@@ -8,6 +8,7 @@ import {
   setInsertEffect,
   setMasterVolume,
   toggleChannelMute,
+  toggleChannelSolo,
   toggleInsertEnabled,
 } from '../operations'
 import type { MixerAuxBusChannel, MixerInsertSlot, MixerMasterChannel, MixerState } from '../types'
@@ -196,15 +197,28 @@ export const MasterChannelStrip = memo(
           >
             M
           </button>
-          <button
-            className="track-btn track-btn--solo"
-            disabled
-            title="Master channel cannot be soloed"
-            aria-label={`${channel.name} cannot be soloed`}
-            type="button"
-          >
-            S
-          </button>
+          {'soloed' in channel ? (
+            <button
+              className={`track-btn track-btn--solo${channel.soloed ? ' track-btn--active' : ''}`}
+              onClick={() => onChangeMixerState(toggleChannelSolo(mixerState, channel.id))}
+              title="Solo"
+              aria-label={`Solo ${channel.name}`}
+              aria-pressed={channel.soloed}
+              type="button"
+            >
+              S
+            </button>
+          ) : (
+            <button
+              className="track-btn track-btn--solo"
+              disabled
+              title="Master channel cannot be soloed"
+              aria-label={`${channel.name} cannot be soloed`}
+              type="button"
+            >
+              S
+            </button>
+          )}
         </div>
       </div>
     </section>

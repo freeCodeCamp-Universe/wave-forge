@@ -61,8 +61,14 @@ import { createMixerStateFromTracks } from './features/mixer'
 import {
   addMixerSendToChannel,
   addMixerBusChannel,
+  addMixerBusChannelFromPreset,
+  applyMixerBusPreset,
+  deleteMixerBusChannel,
+  duplicateMixerBusChannel,
+  type MixerBusTemplateId,
   getMixerOutputDestinations,
   reconcileMixerStateWithTracks,
+  renameMixerBusChannel,
   removeMixerSendFromChannel,
   removeInsertEffect,
   setChannelPan,
@@ -75,8 +81,16 @@ import {
   setSendLevel,
   setSendMode,
   toggleChannelMute,
+  toggleChannelSolo,
   toggleInsertEnabled,
 } from './features/mixer/operations'
+import {
+  createUserBusPresetFromChannel,
+  getAvailableBusPresets,
+  loadUserBusPresets,
+  persistUserBusPresets,
+  type MixerBusPreset,
+} from './features/mixer/busPresets'
 import type { EffectType } from './features/audio/effects/types'
 import type { MixerInsertParams, MixerSendMode } from './features/mixer/types'
 import { useTransport } from './features/ui/hooks/useTransport'
@@ -277,7 +291,8 @@ const relinkProjectAudioAsset = ({
 
   const tracks = timeline.tracks.map((track) => {
     const instrument =
-      track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument) === assetId
+      track.instrument?.kind === 'sampler' &&
+      getInstrumentSampleAssetId(track.instrument) === assetId
         ? {
             ...track.instrument,
             sampleAssetId: assetId,
@@ -769,6 +784,11 @@ function App() {
   const [timeSignatureControlResetKey, setTimeSignatureControlResetKey] = useState(0)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
   const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
+  const [isBusManagerOpen, setIsBusManagerOpen] = useState(false)
+  const [userBusPresets, setUserBusPresets] = useState<MixerBusPreset[]>(loadUserBusPresets)
+  const [busManagerJumpTargetId, setBusManagerJumpTargetId] = useState<string | null>(null)
+  const [pendingDeleteBusId, setPendingDeleteBusId] = useState<string | null>(null)
+  const [deleteBusReassignTargetId, setDeleteBusReassignTargetId] = useState('')
   const [isAssetManagerOpen, setIsAssetManagerOpen] = useState(false)
   const [assetManagerItems, setAssetManagerItems] = useState<ProjectAssetManagerItem[]>([])
   const [isAssetManagerLoading, setIsAssetManagerLoading] = useState(false)
@@ -984,10 +1004,24 @@ function App() {
   }, [])
   const handleShowMarkerManager = useCallback(() => setIsMarkerManagerOpen(true), [])
   const handleCloseMarkerManager = useCallback(() => setIsMarkerManagerOpen(false), [])
+  const handleShowBusManager = useCallback(() => setIsBusManagerOpen(true), [])
+  const handleCloseBusManager = useCallback(() => setIsBusManagerOpen(false), [])
   const handleCloseAssetManager = useCallback(() => setIsAssetManagerOpen(false), [])
   const objectUrlRegistryRef = useRef<Set<string>>(new Set())
   const renderCancelersRef = useRef<Map<string, () => void>>(new Map())
   const cancelledRenderJobIdsRef = useRef<Set<string>>(new Set())
+
+  useEffect(() => {
+    if (activeTab !== 'mixer' || !busManagerJumpTargetId) return
+
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-bus-id="${busManagerJumpTargetId}"]`)
+        ?.scrollIntoView?.({ block: 'nearest', inline: 'center' })
+      setBusManagerJumpTargetId(null)
+    })
+  }, [activeTab, busManagerJumpTargetId])
+
   const registerTimelineObjectUrls = useCallback((sourceTimeline: TimelineState) => {
     for (const url of getTimelineObjectUrls(sourceTimeline)) {
       objectUrlRegistryRef.current.add(url)
@@ -1037,9 +1071,7 @@ function App() {
   )
   const updateRenderJobProgress = useCallback((jobId: string, progress: RenderProgress) => {
     setRenderJobs((current) =>
-      current.map((job) =>
-        job.id === jobId ? updateRenderQueueJobProgress(job, progress) : job
-      )
+      current.map((job) => (job.id === jobId ? updateRenderQueueJobProgress(job, progress) : job))
     )
   }, [])
   const completeRenderJob = useCallback((jobId: string) => {
@@ -1641,10 +1673,7 @@ function App() {
       const session = midiRecordingSessionRef.current
       if (!session || !isMidiRecording) return
 
-      const elapsedSeconds = Math.max(
-        0,
-        (timestampMs - midiRecordStartTimestampRef.current) / 1000
-      )
+      const elapsedSeconds = Math.max(0, (timestampMs - midiRecordStartTimestampRef.current) / 1000)
       setTimeline((prev) => {
         const result =
           message.type === 'note-on'
@@ -1704,12 +1733,16 @@ function App() {
       return {
         ...current,
         tracks: current.tracks.map((track) =>
-          track.id === targetTrackId ? resolveMidiClipOverlap(track, clip, current.timeSignature) : track
+          track.id === targetTrackId
+            ? resolveMidiClipOverlap(track, clip, current.timeSignature)
+            : track
         ),
       }
     })
     selectClip(clipId)
-    setPlaybackMessage(`Captured ${captured.notes.length} MIDI note${captured.notes.length === 1 ? '' : 's'}.`)
+    setPlaybackMessage(
+      `Captured ${captured.notes.length} MIDI note${captured.notes.length === 1 ? '' : 's'}.`
+    )
   }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
   const { activeMidiNotes } = useLiveMidiMonitoring({
@@ -2894,7 +2927,8 @@ function App() {
       const blobMap = await collectAudioBlobsForTimeline(timeline, { loadAudioAssetBlob })
       const beatsPerSecond = timeline.bpm / 60
       const startTime = activeTimeSelection.startBeat / beatsPerSecond
-      const duration = (activeTimeSelection.endBeat - activeTimeSelection.startBeat) / beatsPerSecond
+      const duration =
+        (activeTimeSelection.endBeat - activeTimeSelection.startBeat) / beatsPerSecond
       const filename = getProjectWavFilename(`${projectName}-selection`)
 
       const didExport = await exportWAV(
@@ -3132,7 +3166,13 @@ function App() {
         renderer.dispose()
       }
     },
-    [collectTimelineAudioBlobs, createManagedObjectUrl, mixerState, timeline, updateRenderJobProgress]
+    [
+      collectTimelineAudioBlobs,
+      createManagedObjectUrl,
+      mixerState,
+      timeline,
+      updateRenderJobProgress,
+    ]
   )
 
   const finishRecording = useCallback(async () => {
@@ -4654,13 +4694,133 @@ function App() {
     )
   }, [markProjectDirty, recordUndoSnapshot, selectClip, selectedTrackId, timeline.tracks])
 
-  const handleAddBusTrack = useCallback(() => {
+  const handleAddBusTrack = useCallback(
+    (templateId: MixerBusTemplateId = 'empty') => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => addMixerBusChannel(current, templateId))
+      setActiveTab('mixer')
+      setPlaybackMessage(null)
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const busPresets = useMemo(() => getAvailableBusPresets(userBusPresets), [userBusPresets])
+
+  const handleAddBusFromPreset = useCallback(
+    (presetId: string) => {
+      const preset = busPresets.find((item) => item.id === presetId)
+      if (!preset) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => addMixerBusChannelFromPreset(current, preset))
+      setActiveTab('mixer')
+      setPlaybackMessage(`Created ${preset.name} bus.`)
+    },
+    [busPresets, markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleSaveBusPreset = useCallback(
+    (busId: string) => {
+      const bus = mixerState.auxBusChannels.find((channel) => channel.id === busId)
+      if (!bus) return
+
+      const presetName = window.prompt('Save bus preset as', bus.name)?.trim()
+      if (!presetName) return
+
+      const preset = createUserBusPresetFromChannel(bus, presetName)
+      setUserBusPresets((current) => {
+        const next = [...current.filter((item) => item.name !== preset.name), preset]
+        persistUserBusPresets(next)
+        return next
+      })
+      setPlaybackMessage(`Saved bus preset ${preset.name}.`)
+    },
+    [mixerState.auxBusChannels]
+  )
+
+  const handleLoadBusPreset = useCallback(
+    (busId: string, presetId: string) => {
+      const preset = busPresets.find((item) => item.id === presetId)
+      if (!preset) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => applyMixerBusPreset(current, busId, preset))
+      setPlaybackMessage(`Loaded ${preset.name} preset.`)
+    },
+    [busPresets, markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleRenameBus = useCallback(
+    (busId: string) => {
+      const bus = mixerState.auxBusChannels.find((channel) => channel.id === busId)
+      if (!bus) return
+
+      const nextName = window.prompt('Rename bus', bus.name)?.trim()
+      if (!nextName || nextName === bus.name) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => renameMixerBusChannel(current, busId, nextName))
+    },
+    [markProjectDirty, mixerState.auxBusChannels, recordUndoSnapshot]
+  )
+
+  const handleDuplicateBus = useCallback(
+    (busId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => duplicateMixerBusChannel(current, busId))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleDeleteBus = useCallback(
+    (busId: string) => {
+      const bus = mixerState.auxBusChannels.find((channel) => channel.id === busId)
+      if (!bus) return
+      const fallbackTarget =
+        mixerState.auxBusChannels.find((channel) => channel.id !== busId)?.id ?? ''
+      setDeleteBusReassignTargetId(fallbackTarget)
+      setPendingDeleteBusId(busId)
+    },
+    [mixerState.auxBusChannels]
+  )
+
+  const handleCancelDeleteBus = useCallback(() => {
+    setPendingDeleteBusId(null)
+    setDeleteBusReassignTargetId('')
+  }, [])
+
+  const handleConfirmDeleteBusAndSends = useCallback(() => {
+    if (!pendingDeleteBusId) return
+
     recordUndoSnapshot()
     markProjectDirty()
-    setMixerState((current) => addMixerBusChannel(current))
+    setMixerState((current) => deleteMixerBusChannel(current, pendingDeleteBusId))
+    setPendingDeleteBusId(null)
+    setDeleteBusReassignTargetId('')
+  }, [markProjectDirty, pendingDeleteBusId, recordUndoSnapshot])
+
+  const handleConfirmReassignDeleteBus = useCallback(() => {
+    if (!pendingDeleteBusId || !deleteBusReassignTargetId) return
+
+    recordUndoSnapshot()
+    markProjectDirty()
+    setMixerState((current) =>
+      deleteMixerBusChannel(current, pendingDeleteBusId, deleteBusReassignTargetId)
+    )
+    setPendingDeleteBusId(null)
+    setDeleteBusReassignTargetId('')
+  }, [deleteBusReassignTargetId, markProjectDirty, pendingDeleteBusId, recordUndoSnapshot])
+
+  const handleJumpToBus = useCallback((busId: string) => {
     setActiveTab('mixer')
-    setPlaybackMessage(null)
-  }, [markProjectDirty, recordUndoSnapshot])
+    setIsBusManagerOpen(false)
+    setBusManagerJumpTargetId(busId)
+  }, [])
 
   const handleTrackNameChange = useCallback(
     (trackId: string, nextName: string) => {
@@ -5108,6 +5268,15 @@ function App() {
       recordUndoSnapshot()
       markProjectDirty()
       setMixerState((current) => toggleChannelMute(current, channelId))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleToggleAuxSolo = useCallback(
+    (channelId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => toggleChannelSolo(current, channelId))
     },
     [markProjectDirty, recordUndoSnapshot]
   )
@@ -5626,6 +5795,34 @@ function App() {
     timeline.tracks,
   ])
 
+  const getOutputRoutingChain = (trackName: string, outputChannelId?: string) => {
+    const chain: Array<{ id: string; name: string; color?: string }> = [
+      { id: 'track', name: trackName },
+    ]
+    let nextChannelId = outputChannelId ?? mixerState.masterChannel.id
+    const visitedChannelIds = new Set<string>()
+
+    while (nextChannelId && !visitedChannelIds.has(nextChannelId)) {
+      visitedChannelIds.add(nextChannelId)
+
+      if (nextChannelId === mixerState.masterChannel.id) {
+        chain.push({ id: mixerState.masterChannel.id, name: mixerState.masterChannel.name })
+        break
+      }
+
+      const bus = mixerState.auxBusChannels.find((channel) => channel.id === nextChannelId)
+      if (!bus) {
+        chain.push({ id: nextChannelId, name: nextChannelId })
+        break
+      }
+
+      chain.push({ id: bus.id, name: bus.name, color: bus.color })
+      nextChannelId = bus.outputChannelId
+    }
+
+    return chain
+  }
+
   const workspaceInspector = (
     <div className="daw-workspace__inspector">
       {selectedClip && selectedClipTrack ? (
@@ -5647,6 +5844,9 @@ function App() {
           const auxBusNames = new Map(
             mixerState.auxBusChannels.map((channel) => [channel.id, channel.name])
           )
+          const auxBusColors = new Map(
+            mixerState.auxBusChannels.map((channel) => [channel.id, channel.color])
+          )
           return (
             <TrackInspector
               track={{
@@ -5660,11 +5860,16 @@ function App() {
                   mixerChannel?.sends.map((send) => ({
                     ...send,
                     destinationName: auxBusNames.get(send.destinationChannelId),
+                    destinationColor: auxBusColors.get(send.destinationChannelId),
                   })) ?? [],
                 outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
                 outputDestinations: mixerChannel
                   ? getMixerOutputDestinations(mixerState, mixerChannel.id)
                   : [],
+                outputRoutingChain: getOutputRoutingChain(
+                  track.name,
+                  mixerChannel?.outputChannelId ?? mixerState.masterChannel.id
+                ),
                 availableSendDestinations: mixerState.auxBusChannels
                   .filter(
                     (bus) =>
@@ -5672,7 +5877,7 @@ function App() {
                         (send) => send.destinationChannelId === bus.id
                       )
                   )
-                  .map((bus) => ({ id: bus.id, name: bus.name })),
+                  .map((bus) => ({ id: bus.id, name: bus.name, color: bus.color })),
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
@@ -5713,6 +5918,87 @@ function App() {
     </div>
   )
 
+  const busManagerRows = mixerState.auxBusChannels.map((bus) => {
+    const activeSends = mixerState.trackChannels.flatMap((channel) =>
+      channel.sends
+        .filter((send) => send.destinationChannelId === bus.id && send.level > 0 && !send.muted)
+        .map((send) => ({ channel, send }))
+    )
+    const feedingTrackIds = new Set(activeSends.map(({ channel }) => channel.trackId))
+    const outputName =
+      bus.outputChannelId === mixerState.masterChannel.id
+        ? mixerState.masterChannel.name
+        : (mixerState.auxBusChannels.find((channel) => channel.id === bus.outputChannelId)?.name ??
+          bus.outputChannelId)
+    const inserts = bus.inserts
+      .filter((insert) => insert.effectType)
+      .map((insert) => insert.effectType)
+      .join(', ')
+
+    return {
+      bus,
+      inserts: inserts || 'None',
+      outputName,
+      activeSendCount: activeSends.length,
+      feedingTrackCount: feedingTrackIds.size,
+    }
+  })
+  const pendingDeleteBus = pendingDeleteBusId
+    ? (mixerState.auxBusChannels.find((bus) => bus.id === pendingDeleteBusId) ?? null)
+    : null
+  const pendingDeleteBusSends = pendingDeleteBus
+    ? mixerState.trackChannels.flatMap((channel) =>
+        channel.sends
+          .filter((send) => send.destinationChannelId === pendingDeleteBus.id)
+          .map((send) => ({ channel, send }))
+      )
+    : []
+  const pendingDeleteBusTrackNames = Array.from(
+    new Set(pendingDeleteBusSends.map(({ channel }) => channel.name))
+  )
+  const deleteBusReassignTargets = pendingDeleteBus
+    ? mixerState.auxBusChannels.filter((bus) => bus.id !== pendingDeleteBus.id)
+    : []
+  const routingIndicatorsByTrackId = Object.fromEntries(
+    mixerState.trackChannels.map((channel) => {
+      const auxBus = mixerState.auxBusChannels.find((bus) => bus.id === channel.outputChannelId)
+      const destination =
+        channel.outputChannelId === mixerState.masterChannel.id
+          ? { name: mixerState.masterChannel.name }
+          : {
+              name: auxBus?.name ?? channel.outputChannelId,
+              color: auxBus?.color,
+            }
+
+      return [channel.trackId, destination]
+    })
+  )
+  const quickSendControlsByTrackId = Object.fromEntries(
+    mixerState.trackChannels.map((channel) => [
+      channel.trackId,
+      {
+        sends: channel.sends.map((send) => {
+          const destination = mixerState.auxBusChannels.find(
+            (bus) => bus.id === send.destinationChannelId
+          )
+
+          return {
+            id: send.id,
+            destinationChannelId: send.destinationChannelId,
+            destinationName: destination?.name ?? send.destinationChannelId,
+            destinationColor: destination?.color,
+            level: send.level,
+            mode: send.mode ?? 'post',
+          }
+        }),
+        destinations: mixerState.auxBusChannels.map((bus) => ({
+          id: bus.id,
+          name: bus.name,
+          color: bus.color,
+        })),
+      },
+    ])
+  )
   const timelineWorkspace = (
     <TimelineContainer
       timeline={timeline}
@@ -5731,12 +6017,17 @@ function App() {
       onLoopRegionChange={handleLoopRegionChange}
       onVolumeChange={handleVolumeChange}
       selectedTrackId={selectedTrackId}
+      routingIndicatorsByTrackId={routingIndicatorsByTrackId}
+      quickSendControlsByTrackId={quickSendControlsByTrackId}
       onSelectTrack={handleTrackSelect}
       onTrackContextMenu={handleTrackContextMenu}
       onToggleArm={handleToggleArm}
       onToggleMute={handleToggleMute}
       onToggleSolo={handleToggleSolo}
       onToggleFolderCollapse={handleToggleFolderCollapse}
+      onQuickSendCreate={handleCreateSend}
+      onQuickSendLevelChange={handleSendLevelChange}
+      onQuickSendModeChange={handleSendModeChange}
       recordingState={effectiveRecordingState}
       mediaRecorder={mediaRecorder}
       viewCommand={timelineViewCommand}
@@ -5816,6 +6107,7 @@ function App() {
         onShowDrumEditor={showDrumEditorTab}
         onShowMixer={showMixerTab}
         onShowMarkerManager={handleShowMarkerManager}
+        onShowBusManager={handleShowBusManager}
         onShowAssetManager={handleShowAssetManager}
         onTimelineZoomIn={handleTimelineZoomIn}
         onTimelineZoomOut={handleTimelineZoomOut}
@@ -5826,6 +6118,8 @@ function App() {
         onAddDrumTrack={() => handleAddTrack('midi', 'drum')}
         onAddFolderTrack={handleAddFolderTrack}
         onAddBusTrack={handleAddBusTrack}
+        busPresets={busPresets}
+        onAddBusPreset={handleAddBusFromPreset}
         selectedTrackType={selectedTrack?.type ?? null}
         selectedTrackFrozen={Boolean(selectedTrack?.frozen)}
         onConvertSelectedTrackType={
@@ -6101,7 +6395,10 @@ function App() {
                       <strong>{item.filename}</strong>
                       <span>{formatProjectDuration(item.duration)}</span>
                     </div>
-                    <div className="app-audio-import-modal__waveform" aria-label="Waveform thumbnail">
+                    <div
+                      className="app-audio-import-modal__waveform"
+                      aria-label="Waveform thumbnail"
+                    >
                       {item.waveformData.slice(0, 48).map((sample, index) => (
                         <span
                           // Waveform samples do not have stable identity beyond this thumbnail.
@@ -6422,9 +6719,7 @@ function App() {
               <h2 id="instrument-change-confirm-title" className="app-confirm-modal__title">
                 Change instrument?
               </h2>
-              <p className="app-confirm-modal__copy">
-                This track contains drum notes. Continue?
-              </p>
+              <p className="app-confirm-modal__copy">This track contains drum notes. Continue?</p>
               <div className="app-confirm-modal__actions">
                 <button
                   type="button"
@@ -6656,9 +6951,8 @@ function App() {
                                       Modified {formatProjectModifiedDate(item.updatedAt)}
                                     </span>
                                     <span className="app-project-picker__meta">
-                                      {item.trackCount}{' '}
-                                      {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
-                                      {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'} ·{' '}
+                                      {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'}{' '}
+                                      · {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'} ·{' '}
                                       {formatProjectDuration(item.durationSeconds)}
                                     </span>
                                     <dl className="app-project-browser__metadata">
@@ -7042,6 +7336,214 @@ function App() {
             </div>
           </div>
         )}
+        {isBusManagerOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-bus-manager-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="bus-manager-title"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  handleCloseBusManager()
+                }
+              }}
+            >
+              <h2 id="bus-manager-title" className="app-confirm-modal__title">
+                Bus Manager
+              </h2>
+              {busManagerRows.length === 0 ? (
+                <p className="app-confirm-modal__copy">No buses yet.</p>
+              ) : (
+                <div className="app-marker-manager__table-wrap">
+                  <table className="app-marker-manager__table" aria-label="Buses">
+                    <thead>
+                      <tr>
+                        <th scope="col">Bus Name</th>
+                        <th scope="col">Inserts</th>
+                        <th scope="col">Routing</th>
+                        <th scope="col">Active Sends</th>
+                        <th scope="col">Tracks Feeding</th>
+                        <th scope="col">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {busManagerRows.map((row) => (
+                        <tr key={row.bus.id}>
+                          <td>
+                            <span className="app-bus-manager__name">
+                              <span
+                                className="app-marker-manager__swatch"
+                                style={{ backgroundColor: row.bus.color }}
+                                aria-hidden="true"
+                              />
+                              <span>{row.bus.name}</span>
+                            </span>
+                          </td>
+                          <td>{row.inserts}</td>
+                          <td>{row.outputName}</td>
+                          <td>{row.activeSendCount}</td>
+                          <td>{row.feedingTrackCount}</td>
+                          <td>
+                            <div className="app-marker-manager__actions">
+                              <button
+                                type="button"
+                                className="app-marker-manager__btn"
+                                onClick={() => handleRenameBus(row.bus.id)}
+                                aria-label={`Rename bus: ${row.bus.name}`}
+                              >
+                                Rename
+                              </button>
+                              <button
+                                type="button"
+                                className="app-marker-manager__btn"
+                                onClick={() => handleDuplicateBus(row.bus.id)}
+                                aria-label={`Duplicate bus: ${row.bus.name}`}
+                              >
+                                Duplicate
+                              </button>
+                              <button
+                                type="button"
+                                className="app-marker-manager__btn"
+                                onClick={() => handleSaveBusPreset(row.bus.id)}
+                                aria-label={`Save bus preset: ${row.bus.name}`}
+                              >
+                                Save Preset
+                              </button>
+                              <select
+                                className="app-marker-manager__select"
+                                defaultValue=""
+                                aria-label={`Load preset for ${row.bus.name}`}
+                                onChange={(event) => {
+                                  if (!event.target.value) return
+                                  handleLoadBusPreset(row.bus.id, event.target.value)
+                                  event.target.value = ''
+                                }}
+                              >
+                                <option value="">Load Preset</option>
+                                {busPresets.map((preset) => (
+                                  <option key={preset.id} value={preset.id}>
+                                    {preset.name}
+                                  </option>
+                                ))}
+                              </select>
+                              <button
+                                type="button"
+                                className="app-marker-manager__btn"
+                                onClick={() => handleJumpToBus(row.bus.id)}
+                                aria-label={`Jump to bus strip: ${row.bus.name}`}
+                              >
+                                Jump
+                              </button>
+                              <button
+                                type="button"
+                                className="app-marker-manager__btn app-marker-manager__btn--danger"
+                                onClick={() => handleDeleteBus(row.bus.id)}
+                                aria-label={`Delete bus: ${row.bus.name}`}
+                              >
+                                Delete
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleCloseBusManager}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {pendingDeleteBus && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-bus-delete-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="delete-bus-title"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  handleCancelDeleteBus()
+                }
+              }}
+            >
+              <h2 id="delete-bus-title" className="app-confirm-modal__title">
+                Delete Bus
+              </h2>
+              <dl className="app-bus-delete__summary">
+                <div>
+                  <dt>Bus Name</dt>
+                  <dd>{pendingDeleteBus.name}</dd>
+                </div>
+                <div>
+                  <dt>Tracks Using Bus</dt>
+                  <dd>
+                    {pendingDeleteBusTrackNames.length > 0
+                      ? pendingDeleteBusTrackNames.join(', ')
+                      : 'None'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Send Count</dt>
+                  <dd>{pendingDeleteBusSends.length}</dd>
+                </div>
+              </dl>
+              <label className="app-save-as-modal__field">
+                <span className="app-save-as-modal__label">Reassign sends to</span>
+                <select
+                  className="app-save-as-modal__input"
+                  value={deleteBusReassignTargetId}
+                  aria-label="Reassign sends target"
+                  onChange={(event) => setDeleteBusReassignTargetId(event.target.value)}
+                  disabled={deleteBusReassignTargets.length === 0}
+                >
+                  {deleteBusReassignTargets.length === 0 ? (
+                    <option value="">No other buses available</option>
+                  ) : (
+                    deleteBusReassignTargets.map((bus) => (
+                      <option key={bus.id} value={bus.id}>
+                        {bus.name}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </label>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={handleCancelDeleteBus}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={handleConfirmReassignDeleteBus}
+                  disabled={!deleteBusReassignTargetId}
+                >
+                  Reassign Sends
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--danger"
+                  onClick={handleConfirmDeleteBusAndSends}
+                >
+                  Delete Bus And Sends
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {isAssetManagerOpen && (
           <ProjectAssetManager
             assets={assetManagerItems}
@@ -7198,10 +7700,10 @@ function App() {
             lastSavedAt !== null &&
             lastSaveSource === 'auto' &&
             !isDirty && (
-            <div className="status-bar status-bar--success status-bar--subtle" role="status">
-              Auto Saved
-            </div>
-          )}
+              <div className="status-bar status-bar--success status-bar--subtle" role="status">
+                Auto Saved
+              </div>
+            )}
           {storageStatus === 'idle' && lastSavedAt !== null && lastSaveSource !== 'auto' && (
             <div className="status-bar status-bar--success" role="status">
               Saved at {new Date(lastSavedAt).toLocaleTimeString()}
@@ -7315,7 +7817,9 @@ function App() {
             ) : activeTab === 'drum' ? (
               !isSelectedEditorTrackDrumKit ? (
                 <div className="piano-roll">
-                  <div className="piano-roll__empty">Select a Drum Kit track to use Drum Editor.</div>
+                  <div className="piano-roll__empty">
+                    Select a Drum Kit track to use Drum Editor.
+                  </div>
                 </div>
               ) : (
                 <Suspense fallback={<div className="workspace-loading">Loading Drum Editor…</div>}>
@@ -7367,6 +7871,7 @@ function App() {
                   }
                   onAuxVolumeChange={handleAuxVolumeChange}
                   onToggleAuxMute={handleToggleAuxMute}
+                  onToggleAuxSolo={handleToggleAuxSolo}
                   onToggleAuxInsertEnabled={handleToggleAuxInsertEnabled}
                   onAddAuxInsertEffect={handleAddAuxInsertEffect}
                   onRemoveAuxInsertEffect={handleRemoveAuxInsertEffect}

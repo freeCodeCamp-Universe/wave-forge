@@ -4,6 +4,31 @@ import { Timeline } from '../../timeline/components'
 import type { TimelineMarkerCommand, TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
 
+type TimelineRoutingIndicator = {
+  name: string
+  color?: string
+}
+
+type TimelineQuickSend = {
+  id: string
+  destinationChannelId: string
+  destinationName: string
+  destinationColor?: string
+  level: number
+  mode: 'pre' | 'post'
+}
+
+type TimelineQuickSendDestination = {
+  id: string
+  name: string
+  color?: string
+}
+
+type TimelineQuickSendControls = {
+  sends: TimelineQuickSend[]
+  destinations: TimelineQuickSendDestination[]
+}
+
 export interface TimelineContainerProps {
   timeline: TimelineState
   onTimelineChange?: (timeline: TimelineState) => void
@@ -23,12 +48,17 @@ export interface TimelineContainerProps {
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
+  routingIndicatorsByTrackId?: Record<string, TimelineRoutingIndicator>
+  quickSendControlsByTrackId?: Record<string, TimelineQuickSendControls>
   onSelectTrack?: (trackId: string) => void
   onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
   onToggleArm?: (trackId: string) => void
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleFolderCollapse?: (trackId: string) => void
+  onQuickSendCreate?: (trackId: string, destinationChannelId: string) => void
+  onQuickSendLevelChange?: (trackId: string, sendId: string, level: number) => void
+  onQuickSendModeChange?: (trackId: string, sendId: string, mode: 'pre' | 'post') => void
   recordingPreviewWaveformsRef?: RefObject<Map<string, Float32Array>>
   recordingState?: RecordingStateName
   mediaRecorder?: MediaRecorder | null
@@ -68,12 +98,17 @@ export const TimelineContainer = memo(function TimelineContainer({
   onLoopRegionChange,
   onVolumeChange,
   selectedTrackId,
+  routingIndicatorsByTrackId,
+  quickSendControlsByTrackId,
   onSelectTrack,
   onTrackContextMenu,
   onToggleArm,
   onToggleMute,
   onToggleSolo,
   onToggleFolderCollapse,
+  onQuickSendCreate,
+  onQuickSendLevelChange,
+  onQuickSendModeChange,
   recordingPreviewWaveformsRef,
   recordingState,
   mediaRecorder,
@@ -126,12 +161,17 @@ export const TimelineContainer = memo(function TimelineContainer({
         onLoopRegionChange={onLoopRegionChange}
         onVolumeChange={onVolumeChange}
         selectedTrackId={selectedTrackId}
+        routingIndicatorsByTrackId={routingIndicatorsByTrackId}
+        quickSendControlsByTrackId={quickSendControlsByTrackId}
         onSelectTrack={onSelectTrack}
         onTrackContextMenu={onTrackContextMenu}
         onToggleArm={onToggleArm}
         onToggleMute={onToggleMute}
         onToggleSolo={onToggleSolo}
         onToggleFolderCollapse={onToggleFolderCollapse}
+        onQuickSendCreate={onQuickSendCreate}
+        onQuickSendLevelChange={onQuickSendLevelChange}
+        onQuickSendModeChange={onQuickSendModeChange}
         recordingPreviewWaveformsRef={recordingPreviewWaveformsRef}
         recordingState={recordingState}
         mediaRecorder={mediaRecorder}

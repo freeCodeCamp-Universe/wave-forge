@@ -1757,17 +1757,18 @@ describe('App track menu actions', () => {
     await addNoteToSelectedMidiClip()
 
     openTrackMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Bus' }))
 
     expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
 
     const mixerChannels = screen.getByLabelText('Mixer channels')
     const busName = within(mixerChannels)
       .getAllByText('Bus 1')
-      .find((element) => element.classList.contains('master-strip__name'))
+      .find((element) => element.closest('.master-strip__name'))
     const masterName = within(mixerChannels)
       .getAllByText('Master')
-      .find((element) => element.classList.contains('master-strip__name'))
+      .find((element) => element.closest('.master-strip__name'))
     expect(busName).toBeTruthy()
     expect(masterName).toBeTruthy()
     expect(
@@ -1789,6 +1790,126 @@ describe('App track menu actions', () => {
       saved.mixerState.trackChannels[0].sends.find((send) => send.destinationChannelId === bus?.id)
         ?.level
     ).toBe(0.5)
+  })
+
+  it('adds musical bus templates with names and default inserts', async () => {
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reverb Bus' }))
+
+    const mixerChannels = screen.getByLabelText('Mixer channels')
+    const reverbBusName = within(mixerChannels)
+      .getAllByText('Reverb')
+      .find((element) => element.closest('.master-strip__name'))
+    expect(reverbBusName).toBeTruthy()
+    expect(reverbBusName?.closest('.master-strip')).toHaveStyle({ '--bus-color': '#dbb8ff' })
+
+    await saveProject()
+
+    const saved = getLastSavedProject()
+    const reverbBuses = saved.mixerState.auxBusChannels.filter((channel) => channel.name === 'Reverb')
+    const templatedReverb = reverbBuses[reverbBuses.length - 1]
+
+    expect(templatedReverb).toBeTruthy()
+    expect(templatedReverb?.inserts[0]).toMatchObject({
+      effectType: 'reverb',
+      params: { decay: 1.5, wet: 0.5 },
+    })
+    expect(templatedReverb?.color).toBe('#dbb8ff')
+    expect(
+      saved.mixerState.trackChannels.every((channel) =>
+        channel.sends.some((send) => send.destinationChannelId === templatedReverb?.id)
+      )
+    ).toBe(true)
+  })
+
+  it('manages buses from View > Bus Manager', () => {
+    const promptSpy = vi.spyOn(window, 'prompt').mockReturnValue('Room Bus')
+    render(<App />)
+
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Bus' }))
+    openTrackMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delay Bus' }))
+    fireEvent.change(screen.getByLabelText('Audio Track 1 send to Bus 1'), {
+      target: { value: '0.5' },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'View' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bus Manager' }))
+
+    const manager = screen.getByRole('dialog', { name: 'Bus Manager' })
+    expect(within(manager).getByRole('table', { name: 'Buses' })).toHaveTextContent('Bus 1')
+    expect(within(manager).getByRole('table', { name: 'Buses' })).toHaveTextContent('None')
+    expect(within(manager).getByRole('table', { name: 'Buses' })).toHaveTextContent('Master')
+    expect(within(manager).getByRole('table', { name: 'Buses' })).toHaveTextContent('1')
+
+    fireEvent.click(within(manager).getByRole('button', { name: 'Rename bus: Bus 1' }))
+    expect(promptSpy).toHaveBeenCalledWith('Rename bus', 'Bus 1')
+    expect(within(manager).getByText('Room Bus')).toBeInTheDocument()
+
+    fireEvent.click(within(manager).getByRole('button', { name: 'Duplicate bus: Room Bus' }))
+    expect(within(manager).getByText('Room Bus Copy')).toBeInTheDocument()
+
+    fireEvent.click(within(manager).getByRole('button', { name: 'Delete bus: Room Bus Copy' }))
+    const deleteDialog = screen.getByRole('dialog', { name: 'Delete Bus' })
+    expect(deleteDialog).toHaveTextContent('Bus Name')
+    expect(deleteDialog).toHaveTextContent('Room Bus Copy')
+    expect(deleteDialog).toHaveTextContent('Tracks Using Bus')
+    expect(deleteDialog).toHaveTextContent('Audio Track 1')
+    expect(deleteDialog).toHaveTextContent('Send Count')
+    expect(deleteDialog).toHaveTextContent('3')
+    expect(within(deleteDialog).getByRole('button', { name: 'Cancel' })).toBeInTheDocument()
+    fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog', { name: 'Delete Bus' })).not.toBeInTheDocument()
+    expect(within(manager).getByText('Room Bus Copy')).toBeInTheDocument()
+
+    fireEvent.click(within(manager).getByRole('button', { name: 'Delete bus: Room Bus Copy' }))
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Delete Bus' })).getByRole('button', {
+        name: 'Delete Bus And Sends',
+      })
+    )
+    expect(within(manager).queryByText('Room Bus Copy')).not.toBeInTheDocument()
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+    expect(within(manager).getByText('Room Bus Copy')).toBeInTheDocument()
+    fireEvent.click(within(manager).getByRole('button', { name: 'Delete bus: Room Bus Copy' }))
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Delete Bus' })).getByRole('button', {
+        name: 'Delete Bus And Sends',
+      })
+    )
+    expect(within(manager).queryByText('Room Bus Copy')).not.toBeInTheDocument()
+
+    fireEvent.click(within(manager).getByRole('button', { name: 'Delete bus: Room Bus' }))
+    const reassignDialog = screen.getByRole('dialog', { name: 'Delete Bus' })
+    fireEvent.change(within(reassignDialog).getByLabelText('Reassign sends target'), {
+      target: { value: 'aux-bus-2' },
+    })
+    fireEvent.click(within(reassignDialog).getByRole('button', { name: 'Reassign Sends' }))
+
+    expect(within(manager).queryByText('Room Bus')).not.toBeInTheDocument()
+    expect(
+      screen
+        .getAllByLabelText('Audio Track 1 send to Delay')
+        .some((input) => (input as HTMLInputElement).value === '0.5')
+    ).toBe(true)
+
+    const delayJumpButtons = within(manager).getAllByRole('button', {
+      name: 'Jump to bus strip: Delay',
+    })
+    fireEvent.click(delayJumpButtons[delayJumpButtons.length - 1])
+
+    expect(screen.queryByRole('dialog', { name: 'Bus Manager' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+    const jumpedBusStripName = within(screen.getByLabelText('Mixer channels'))
+      .getAllByText('Delay')
+      .find((element) => element.closest('.master-strip__name'))
+    expect(jumpedBusStripName?.closest('.master-strip')).toBeInTheDocument()
   })
 
   it('edits track inspector EQ and persists added device parameters', async () => {
@@ -1833,7 +1954,8 @@ describe('App track menu actions', () => {
     render(<App />)
 
     openTrackMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Empty Bus' }))
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
@@ -1861,6 +1983,37 @@ describe('App track menu actions', () => {
     expect(within(mixerChannels).getByLabelText('Audio Track 1 output routing')).toHaveValue(
       'aux-bus-1'
     )
+  })
+
+  it('edits sends from the timeline quick send popover without opening the mixer', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Quick sends for Audio Track 1' }))
+
+    const popover = screen.getByRole('dialog', { name: 'Quick sends for Audio Track 1' })
+    fireEvent.change(within(popover).getByLabelText('Quick send bus for Audio Track 1'), {
+      target: { value: 'aux-reverb' },
+    })
+    fireEvent.change(within(popover).getByLabelText('Quick send level for Audio Track 1'), {
+      target: { value: '0.45' },
+    })
+    fireEvent.click(within(popover).getByRole('button', { name: 'Pre' }))
+
+    await saveProject()
+
+    const saved = getLastSavedProject()
+    const audioChannel = saved.mixerState.trackChannels.find(
+      (channel) => channel.trackId === 'track-1'
+    )
+    const reverbSend = audioChannel?.sends.find(
+      (send) => send.destinationChannelId === 'aux-reverb'
+    )
+
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(reverbSend).toMatchObject({
+      level: 0.45,
+      mode: 'pre',
+    })
   })
 
   it('undoes track inspector device changes', () => {
