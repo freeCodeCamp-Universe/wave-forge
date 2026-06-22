@@ -208,6 +208,17 @@ export function AppHeader({
     []
   )
 
+  const openMenuInMenuMode = useCallback((menu: string) => {
+    setOpenMenu((prev) => {
+      // Hover switching only applies after a menu is already open; fully hover-open menus are avoided for accessibility and touch reliability.
+      if (prev === null || prev === menu) return prev
+      if (menu !== 'file') {
+        setIsOpenRecentExpanded(false)
+      }
+      return menu
+    })
+  }, [])
+
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       if (navRef.current && !navRef.current.contains(e.target as Node)) {
@@ -224,6 +235,34 @@ export function AppHeader({
       document.removeEventListener('keydown', handleKey)
     }
   }, [closeMenu])
+
+  useEffect(() => {
+    if (openMenu === null) return
+
+    const handlePointerMove = (event: PointerEvent) => {
+      const menuTriggers = navRef.current?.querySelectorAll<HTMLButtonElement>(
+        '.app-header__menu-trigger'
+      )
+
+      menuTriggers?.forEach((trigger) => {
+        const rect = trigger.getBoundingClientRect()
+        const isPointerOverTrigger =
+          event.clientX >= rect.left &&
+          event.clientX <= rect.right &&
+          event.clientY >= rect.top &&
+          event.clientY <= rect.bottom
+
+        if (isPointerOverTrigger && trigger.dataset.menu) {
+          openMenuInMenuMode(trigger.dataset.menu)
+        }
+      })
+    }
+
+    document.addEventListener('pointermove', handlePointerMove)
+    return () => {
+      document.removeEventListener('pointermove', handlePointerMove)
+    }
+  }, [openMenu, openMenuInMenuMode])
 
   useEffect(() => {
     if (!isRenaming) {
@@ -254,17 +293,33 @@ export function AppHeader({
           WaveForge
         </div>
 
-        <nav className="app-header__nav" ref={navRef}>
+        <nav
+          className="app-header__nav"
+          ref={navRef}
+          onMouseOver={(event) => {
+            const menuTrigger = (event.target as Element).closest<HTMLButtonElement>(
+              '.app-header__menu-trigger'
+            )
+            const menu = menuTrigger?.dataset.menu
+            if (menu) {
+              openMenuInMenuMode(menu)
+            }
+          }}
+        >
           {/* File menu */}
-          <div className="app-header__menu">
+          <div className="app-header__menu" onMouseEnter={() => openMenuInMenuMode('file')}>
             <button
+              type="button"
+              data-menu="file"
               className={`app-header__menu-trigger${openMenu === 'file' ? ' app-header__menu-trigger--open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'file'}
               onClick={() => toggleMenu('file')}
             >
               File
             </button>
             {openMenu === 'file' && (
-              <div className="app-header__dropdown">
+              <div className="app-header__dropdown" role="menu">
                 <DropdownItem
                   label="New Project"
                   shortcut="⌘N"
@@ -347,15 +402,19 @@ export function AppHeader({
           </div>
 
           {/* Edit menu */}
-          <div className="app-header__menu">
+          <div className="app-header__menu" onMouseEnter={() => openMenuInMenuMode('edit')}>
             <button
+              type="button"
+              data-menu="edit"
               className={`app-header__menu-trigger${openMenu === 'edit' ? ' app-header__menu-trigger--open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'edit'}
               onClick={() => toggleMenu('edit')}
             >
               Edit
             </button>
             {openMenu === 'edit' && (
-              <div className="app-header__dropdown">
+              <div className="app-header__dropdown" role="menu">
                 <DropdownItem
                   label="Undo"
                   shortcut="⌘Z"
@@ -426,15 +485,19 @@ export function AppHeader({
           </div>
 
           {/* View menu */}
-          <div className="app-header__menu">
+          <div className="app-header__menu" onMouseEnter={() => openMenuInMenuMode('view')}>
             <button
+              type="button"
+              data-menu="view"
               className={`app-header__menu-trigger${openMenu === 'view' ? ' app-header__menu-trigger--open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'view'}
               onClick={() => toggleMenu('view')}
             >
               View
             </button>
             {openMenu === 'view' && (
-              <div className="app-header__dropdown">
+              <div className="app-header__dropdown" role="menu">
                 <DropdownItem label="Timeline" onClick={() => handleItem(onShowTimeline)} />
                 <DropdownItem label="Piano Roll" onClick={() => handleItem(onShowPianoRoll)} />
                 <DropdownItem label="Drum Editor" onClick={() => handleItem(onShowDrumEditor)} />
@@ -469,15 +532,19 @@ export function AppHeader({
           </div>
 
           {/* Track menu */}
-          <div className="app-header__menu">
+          <div className="app-header__menu" onMouseEnter={() => openMenuInMenuMode('track')}>
             <button
+              type="button"
+              data-menu="track"
               className={`app-header__menu-trigger${openMenu === 'track' ? ' app-header__menu-trigger--open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'track'}
               onClick={() => toggleMenu('track')}
             >
               Track
             </button>
             {openMenu === 'track' && (
-              <div className="app-header__dropdown">
+              <div className="app-header__dropdown" role="menu">
                 <DropdownItem label="Add Audio Track" onClick={() => handleItem(onAddTrack)} />
                 <DropdownItem label="Add MIDI Track" onClick={() => handleItem(onAddMidiTrack)} />
                 <DropdownItem label="Add Drum Track" onClick={() => handleItem(onAddDrumTrack)} />
@@ -528,15 +595,19 @@ export function AppHeader({
           </div>
 
           {/* Help menu */}
-          <div className="app-header__menu">
+          <div className="app-header__menu" onMouseEnter={() => openMenuInMenuMode('help')}>
             <button
+              type="button"
+              data-menu="help"
               className={`app-header__menu-trigger${openMenu === 'help' ? ' app-header__menu-trigger--open' : ''}`}
+              aria-haspopup="menu"
+              aria-expanded={openMenu === 'help'}
               onClick={() => toggleMenu('help')}
             >
               Help
             </button>
             {openMenu === 'help' && (
-              <div className="app-header__dropdown">
+              <div className="app-header__dropdown" role="menu">
                 <DropdownItem
                   label="Keyboard Shortcuts"
                   shortcut="?"

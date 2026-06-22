@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { AppHeader } from './AppHeader'
 
@@ -30,6 +30,96 @@ describe('AppHeader', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Rename Project…' }))
 
     expect(screen.getByLabelText('Project name')).toHaveValue('Session One')
+  })
+
+  it('opens the first menu on click', () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const fileMenu = screen.getByRole('button', { name: 'File' })
+
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(fileMenu)
+
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: /^New Project/ })).toBeInTheDocument()
+  })
+
+  it('switches menus on hover while menu mode is active', () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const fileMenu = screen.getByRole('button', { name: 'File' })
+    const editMenu = screen.getByRole('button', { name: 'Edit' })
+
+    fireEvent.click(fileMenu)
+    fireEvent.mouseEnter(editMenu)
+
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(editMenu).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.queryByRole('button', { name: /^New Project/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeInTheDocument()
+  })
+
+  it('switches menus on pointer movement over another trigger while menu mode is active', async () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const fileMenu = screen.getByRole('button', { name: 'File' })
+    const viewMenu = screen.getByRole('button', { name: 'View' })
+
+    vi.spyOn(viewMenu, 'getBoundingClientRect').mockReturnValue({
+      x: 60,
+      y: 8,
+      width: 50,
+      height: 30,
+      top: 8,
+      right: 110,
+      bottom: 38,
+      left: 60,
+      toJSON: () => undefined,
+    })
+
+    fireEvent.click(fileMenu)
+    await waitFor(() => expect(fileMenu).toHaveAttribute('aria-expanded', 'true'))
+    fireEvent(document, new MouseEvent('pointermove', { clientX: 72, clientY: 18 }))
+
+    await waitFor(() => expect(viewMenu).toHaveAttribute('aria-expanded', 'true'))
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^New Project/ })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument()
+  })
+
+  it('does not open a menu on hover when menu mode is inactive', () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const viewMenu = screen.getByRole('button', { name: 'View' })
+
+    fireEvent.mouseEnter(viewMenu)
+
+    expect(viewMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: 'Timeline' })).not.toBeInTheDocument()
+  })
+
+  it('closes open menus on Escape', () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const fileMenu = screen.getByRole('button', { name: 'File' })
+
+    fireEvent.click(fileMenu)
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^New Project/ })).not.toBeInTheDocument()
+  })
+
+  it('closes open menus on outside click', () => {
+    render(<AppHeader projectName="Session One" />)
+
+    const fileMenu = screen.getByRole('button', { name: 'File' })
+
+    fireEvent.click(fileMenu)
+    fireEvent.mouseDown(document.body)
+
+    expect(fileMenu).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('button', { name: /^New Project/ })).not.toBeInTheDocument()
   })
 
   it('renames Open Saved Project to Projects in the File menu', () => {
