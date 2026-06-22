@@ -171,6 +171,8 @@ import {
   type RecentProjectEntry,
 } from './features/recent/recentProjects'
 import { debug, error as logError } from './features/logging/logger'
+import { analyzeProjectComplexity } from './features/project/complexity'
+import { ProjectComplexityStatus } from './features/ui/components/ProjectComplexityStatus'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const DrumEditor = lazy(() => import('./features/ui/components/DrumEditor'))
@@ -871,6 +873,10 @@ function App() {
     () => createMixerAudioState(mixerState),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [mixerAudioSignature]
+  )
+  const projectComplexityReport = useMemo(
+    () => analyzeProjectComplexity(timeline, mixerState),
+    [mixerState, timeline]
   )
   const automationLaneTargetsByTrack = useMemo<Record<string, AutomationTarget[]>>(() => {
     const targets: Record<string, AutomationTarget[]> = {}
@@ -7748,6 +7754,7 @@ function App() {
             onCancelJob={cancelRenderJob}
             onClearCompleted={clearCompletedRenderJobs}
           />
+          <ProjectComplexityStatus report={projectComplexityReport} />
           <div className="workspace-tabs">
             <div className="workspace-tab-group" role="tablist" aria-label="Workspace tabs">
               <button
