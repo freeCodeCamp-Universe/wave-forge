@@ -126,17 +126,19 @@ describe('Timeline track controls', () => {
     expect(screen.getByRole('button', { name: 'Solo Track 2' })).toBeInTheDocument()
   })
 
-  it('shows a DRUM badge in the track header for drum kit tracks', () => {
+  it('does not duplicate drum labels in the track header for drum kit tracks', () => {
     const timeline = createTimeline()
     timeline.tracks[1] = {
       ...timeline.tracks[1],
+      name: 'Drum Track 1',
       type: 'midi',
       instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
     }
 
     render(<Timeline timeline={timeline} selectedClipId={null} onSelectedClipChange={vi.fn()} />)
 
-    expect(screen.getAllByText('DRUM').length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Rename track: Drum Track 1' })).toBeInTheDocument()
+    expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
   it('assigns a dropped audio sample to a MIDI track', () => {

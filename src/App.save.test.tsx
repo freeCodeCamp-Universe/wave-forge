@@ -105,7 +105,9 @@ describe('App file menu save with playable project content', () => {
   }
 
   const makeProjectDirty = () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    )
   }
 
   it('creates a new project entry when saving without a project id', async () => {

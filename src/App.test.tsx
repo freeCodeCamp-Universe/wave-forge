@@ -29,7 +29,9 @@ describe('App file menu new project', () => {
   }
 
   const makeProjectDirty = () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    )
   }
 
   it('opens the project naming modal when the current project is clean', () => {
@@ -78,7 +80,7 @@ describe('App file menu new project', () => {
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
     expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
     expect(
-      screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0]
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -98,7 +100,7 @@ describe('App file menu new project', () => {
     expect(screen.getByText('Fresh Session')).toBeInTheDocument()
     expect(screen.queryByText('Fresh Session *')).not.toBeInTheDocument()
     expect(
-      screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0]
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
     ).toHaveAttribute('aria-pressed', 'false')
   })
 })
@@ -160,12 +162,21 @@ describe('App file menu save', () => {
         timeline: expect.objectContaining({
           bpm: 96,
           timeSignature: [7, 8],
-          tracks: expect.arrayContaining([
+          tracks: [
+            expect.objectContaining({ name: 'Audio Track 1', type: 'audio', clips: [] }),
             expect.objectContaining({
-              name: 'Track 1',
+              name: 'MIDI Track 1',
+              type: 'midi',
+              instrument: expect.objectContaining({ kind: 'simple-synth' }),
               clips: [],
             }),
-          ]),
+            expect.objectContaining({
+              name: 'Drum Track 1',
+              type: 'midi',
+              instrument: expect.objectContaining({ kind: 'drumKit' }),
+              clips: [],
+            }),
+          ],
         }),
       })
     )
@@ -187,12 +198,21 @@ describe('App file menu save', () => {
         timeline: expect.objectContaining({
           bpm: 120,
           timeSignature: [4, 4],
-          tracks: expect.arrayContaining([
+          tracks: [
+            expect.objectContaining({ name: 'Audio Track 1', type: 'audio', clips: [] }),
             expect.objectContaining({
-              name: 'Track 1',
+              name: 'MIDI Track 1',
+              type: 'midi',
+              instrument: expect.objectContaining({ kind: 'simple-synth' }),
               clips: [],
             }),
-          ]),
+            expect.objectContaining({
+              name: 'Drum Track 1',
+              type: 'midi',
+              instrument: expect.objectContaining({ kind: 'drumKit' }),
+              clips: [],
+            }),
+          ],
         }),
       })
     )
@@ -295,7 +315,7 @@ describe('App audio import', () => {
 
     expect(await screen.findByDisplayValue('drums.wav')).toBeInTheDocument()
     const clipDetails = screen.getByRole('region', { name: 'Clip details' })
-    expect(within(clipDetails).getByText('Track 3')).toBeInTheDocument()
+    expect(within(clipDetails).getByText('Audio Track 2')).toBeInTheDocument()
     expect(
       within(screen.getByRole('region', { name: 'Audio clip details' })).getByText('Available')
     ).toBeInTheDocument()
@@ -305,13 +325,15 @@ describe('App audio import', () => {
   it('uses an armed audio track when the selected track is MIDI', async () => {
     render(<App />)
     addTrack('Add MIDI Track')
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    )
 
     await importAudio(new File([new Uint8Array([4, 5, 6])], 'bass.mp3', { type: 'audio/mpeg' }))
 
     expect(await screen.findByDisplayValue('bass.mp3')).toBeInTheDocument()
     const clipDetails = screen.getByRole('region', { name: 'Clip details' })
-    expect(within(clipDetails).getByText('Track 1')).toBeInTheDocument()
+    expect(within(clipDetails).getByText('Audio Track 1')).toBeInTheDocument()
   })
 
   it('shows a clear message when the selected file cannot decode', async () => {
@@ -441,7 +463,7 @@ describe('App audio import', () => {
 
     expect(await screen.findByDisplayValue('drop.wav')).toBeInTheDocument()
     const clipDetails = screen.getByRole('region', { name: 'Clip details' })
-    expect(within(clipDetails).getByText('Track 1')).toBeInTheDocument()
+    expect(within(clipDetails).getByText('Audio Track 1')).toBeInTheDocument()
   })
 })
 
@@ -906,7 +928,7 @@ describe('App undo and redo history', () => {
 
     fireEvent.contextMenu(document.querySelector('canvas')!, {
       clientX: 205,
-      clientY: 220,
+      clientY: 140,
     })
     const menu = screen.getByRole('menu', { name: 'Clip context menu' })
     fireEvent.click(within(menu).getByRole('button', { name: 'Rename' }))
@@ -959,11 +981,11 @@ describe('App undo and redo history', () => {
   it('renames a track inline from the timeline header and falls back on empty names', () => {
     render(<App />)
 
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Track 1' }))
-    fireEvent.change(screen.getByLabelText('Track name for Track 1'), {
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
+    fireEvent.change(screen.getByLabelText('Track name for Audio Track 1'), {
       target: { value: 'Drums' },
     })
-    fireEvent.keyDown(screen.getByLabelText('Track name for Track 1'), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByLabelText('Track name for Audio Track 1'), { key: 'Enter' })
 
     expect(screen.getByRole('button', { name: 'Rename track: Drums' })).toBeInTheDocument()
 
@@ -979,17 +1001,17 @@ describe('App undo and redo history', () => {
   it('undoes a track rename', () => {
     render(<App />)
 
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Track 1' }))
-    fireEvent.change(screen.getByLabelText('Track name for Track 1'), {
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
+    fireEvent.change(screen.getByLabelText('Track name for Audio Track 1'), {
       target: { value: 'Percussion' },
     })
-    fireEvent.keyDown(screen.getByLabelText('Track name for Track 1'), { key: 'Enter' })
+    fireEvent.keyDown(screen.getByLabelText('Track name for Audio Track 1'), { key: 'Enter' })
 
     expect(screen.getByRole('button', { name: 'Rename track: Percussion' })).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByRole('button', { name: 'Rename track: Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename track: Audio Track 1' })).toBeInTheDocument()
   })
 
   it('creates an undoable delete-time action from a timeline time selection', () => {
@@ -1015,22 +1037,22 @@ describe('App undo and redo history', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    let volume = screen.getByLabelText('Track 1 volume')
+    let volume = screen.getByLabelText('Audio Track 1 volume')
 
     fireEvent.pointerDown(volume)
     fireEvent.change(volume, { target: { value: '0.75' } })
     fireEvent.change(volume, { target: { value: '0.4' } })
     fireEvent.pointerUp(volume)
 
-    expect(screen.getByLabelText('Track 1 volume')).toHaveValue('0.4')
+    expect(screen.getByLabelText('Audio Track 1 volume')).toHaveValue('0.4')
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Track 1 volume')).toHaveValue('1')
+    expect(screen.getByLabelText('Audio Track 1 volume')).toHaveValue('1')
 
     fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
 
-    volume = screen.getByLabelText('Track 1 volume')
+    volume = screen.getByLabelText('Audio Track 1 volume')
     expect(volume).toHaveValue('0.4')
   })
 
@@ -1038,36 +1060,36 @@ describe('App undo and redo history', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    fireEvent.change(screen.getByLabelText('Track 1 pan'), { target: { value: '0.25' } })
-    fireEvent.change(screen.getByLabelText('Track 1 pan'), { target: { value: '0.5' } })
+    fireEvent.change(screen.getByLabelText('Audio Track 1 pan'), { target: { value: '0.25' } })
+    fireEvent.change(screen.getByLabelText('Audio Track 1 pan'), { target: { value: '0.5' } })
 
-    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0.5')
-
-    fireEvent.keyDown(window, { key: 'z', metaKey: true })
-
-    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0.25')
+    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0.5')
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Track 1 pan')).toHaveValue('0')
+    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0.25')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0')
   })
 
   it('groups EQ drags into one undo action', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    const eq = screen.getByLabelText('Track 1 mid EQ')
+    const eq = screen.getByLabelText('Audio Track 1 mid EQ')
 
     fireEvent.pointerDown(eq)
     fireEvent.change(eq, { target: { value: '3' } })
     fireEvent.change(eq, { target: { value: '6' } })
     fireEvent.pointerUp(eq)
 
-    expect(screen.getByLabelText('Track 1 mid EQ')).toHaveValue('6')
+    expect(screen.getByLabelText('Audio Track 1 mid EQ')).toHaveValue('6')
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Track 1 mid EQ')).toHaveValue('0')
+    expect(screen.getByLabelText('Audio Track 1 mid EQ')).toHaveValue('0')
   })
 
   it('opens marker navigation from the marker lane context menu', () => {
@@ -1251,8 +1273,8 @@ describe('App undo and redo history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 220 })
-    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 220 })
+    fireEvent.mouseDown(canvas, { clientX: 205, clientY: 140 })
+    fireEvent.mouseMove(canvas, { clientX: 255, clientY: 140 })
     fireEvent.mouseUp(canvas)
 
     await saveProject()
@@ -1580,6 +1602,28 @@ describe('App track menu actions', () => {
     })
   }
 
+  it('starts new projects with Audio, MIDI, and Drum tracks', async () => {
+    render(<App />)
+
+    expect(screen.getAllByText('Audio Track 1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('MIDI Track 1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Drum Track 1').length).toBeGreaterThan(0)
+
+    await saveProject()
+    const saved = getLastSavedProject()
+
+    expect(saved.timeline.tracks).toHaveLength(3)
+    expect(saved.timeline.tracks.map((track) => track.name)).toEqual([
+      'Audio Track 1',
+      'MIDI Track 1',
+      'Drum Track 1',
+    ])
+    expect(saved.timeline.tracks.map((track) => track.type)).toEqual(['audio', 'midi', 'midi'])
+    expect(saved.timeline.tracks[1].instrument?.kind).toBe('simple-synth')
+    expect(saved.timeline.tracks[2].instrument?.kind).toBe('drumKit')
+    expect(saved.mixerState.trackChannels).toHaveLength(3)
+  })
+
   it('adds audio and MIDI tracks with clear type labels and reconciled mixer channels', async () => {
     render(<App />)
 
@@ -1599,18 +1643,20 @@ describe('App track menu actions', () => {
 
     expect(saved.timeline.tracks.map((track) => track.type)).toEqual([
       'audio',
-      'audio',
+      'midi',
       'midi',
       'audio',
       'midi',
     ])
     expect(saved.timeline.tracks.map((track) => track.name)).toEqual([
-      'Track 1',
-      'Track 2',
+      'Audio Track 1',
       'MIDI Track 1',
-      'Track 3',
+      'Drum Track 1',
+      'Audio Track 2',
       'MIDI Track 2',
     ])
+    expect(saved.timeline.tracks[1].instrument?.kind).toBe('simple-synth')
+    expect(saved.timeline.tracks[2].instrument?.kind).toBe('drumKit')
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
 
@@ -1634,7 +1680,14 @@ describe('App track menu actions', () => {
       'workspace-tab--active'
     )
 
-    expect(screen.getAllByText('Drum Track 1').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Drum Track 2').length).toBeGreaterThan(0)
+
+    await saveProject()
+    const saved = getLastSavedProject()
+    const drumTrack = saved.timeline.tracks.find((track) => track.name === 'Drum Track 2')
+
+    expect(drumTrack?.type).toBe('midi')
+    expect(drumTrack?.instrument?.kind).toBe('drumKit')
   })
 
   it('adds a bus track before master and exposes send routing to it', async () => {
@@ -1663,7 +1716,7 @@ describe('App track menu actions', () => {
       busName!.compareDocumentPosition(masterName!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Track 1 send to Bus 1'), {
+    fireEvent.change(screen.getByLabelText('Audio Track 1 send to Bus 1'), {
       target: { value: '0.5' },
     })
 
@@ -1724,32 +1777,38 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
-    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Track 1->Master')
-    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Track 1->Bus 1')
+    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1->Master')
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Audio Track 1->Bus 1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete send to Delay' }))
     fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
     fireEvent.change(screen.getByLabelText('Send 2 level'), { target: { value: '0.65' } })
     fireEvent.change(screen.getByLabelText('Send 2 mode'), { target: { value: 'pre' } })
-    fireEvent.change(screen.getByLabelText('Track 1 output routing'), {
+    fireEvent.change(screen.getByLabelText('Audio Track 1 output routing'), {
       target: { value: 'aux-bus-1' },
     })
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     const mixerChannels = screen.getByLabelText('Mixer channels')
 
-    expect(within(mixerChannels).getByLabelText('Track 1 send to Bus 1')).toHaveValue('0.65')
-    expect(within(mixerChannels).getByLabelText('Track 1 Bus 1 send mode')).toHaveValue('pre')
-    expect(within(mixerChannels).getByLabelText('Track 1 output routing')).toHaveValue('aux-bus-1')
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Bus 1')).toHaveValue(
+      '0.65'
+    )
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 Bus 1 send mode')).toHaveValue(
+      'pre'
+    )
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 output routing')).toHaveValue(
+      'aux-bus-1'
+    )
   })
 
   it('undoes track inspector device changes', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'gain' } })
     expect(screen.getByRole('button', { name: 'Disable Gain' })).toBeInTheDocument()
@@ -1763,11 +1822,11 @@ describe('App track menu actions', () => {
   it('undoes and redoes adding an automation parameter lane', () => {
     render(<App />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'filter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
-    fireEvent.change(screen.getByLabelText('Add automation parameter for Track 1'), {
+    fireEvent.change(screen.getByLabelText('Add automation parameter for Audio Track 1'), {
       target: { value: 'effect-param:track-1:track-1-insert-1:cutoff' },
     })
 
@@ -1880,7 +1939,7 @@ describe('App track menu actions', () => {
     const saved = getLastSavedProject()
 
     expect(saved.timeline.tracks).toHaveLength(4)
-    expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(2)
+    expect(saved.timeline.tracks.filter((track) => track.type === 'midi')).toHaveLength(3)
     expect(saved.mixerState.trackChannels).toHaveLength(saved.timeline.tracks.length)
   })
 
@@ -1891,14 +1950,17 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Track' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Track' }))
 
-    expect(screen.queryByRole('button', { name: 'Rename track: Track 1' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('button', { name: 'Rename track: Audio Track 1' })
+    ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
 
     expect(
-      screen.getByText(
+      screen.queryByText(
         'Selected track is an audio track. Use Track > Convert to MIDI Track, or add/select a MIDI track.'
       )
-    ).toBeInTheDocument()
+    ).not.toBeInTheDocument()
+    expect(screen.getByDisplayValue('MIDI Clip')).toBeInTheDocument()
   })
 })

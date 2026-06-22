@@ -756,9 +756,6 @@ export const Timeline = ({
                         aria-hidden="true"
                       />
                       {track.name}
-                      {track.type === 'midi' && track.instrument?.kind === 'drumKit' ? (
-                        <span className="timeline-track-controls__drum-badge">DRUM</span>
-                      ) : null}
                       {isFolderTrack(track) ? (
                         <span className="timeline-track-controls__folder-count">
                           {getFolderChildTrackIds(timeline.tracks, track.id).length}

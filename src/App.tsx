@@ -206,53 +206,11 @@ const dedupeAutomationTargets = (targets: AutomationTarget[]): AutomationTarget[
   })
 }
 
-const initialTimeline: TimelineState = {
+const createInitialTimeline = (): TimelineState => ({
   tracks: [
-    {
-      id: 'track-1',
-      name: 'Track 1',
-      type: 'audio',
-      volume: 1,
-      pan: 0,
-      muted: false,
-      solo: false,
-      isArmed: false,
-      clips: [],
-      eqLow: 0,
-      eqMid: 0,
-      eqHigh: 0,
-      instrument: createDefaultInstrumentSettings(),
-    },
-    {
-      id: 'track-2',
-      name: 'Track 2',
-      type: 'audio',
-      volume: 1,
-      pan: 0,
-      muted: false,
-      solo: false,
-      isArmed: false,
-      clips: [],
-      eqLow: 0,
-      eqMid: 0,
-      eqHigh: 0,
-      instrument: createDefaultInstrumentSettings(),
-    },
-    {
-      id: 'track-4',
-      name: 'MIDI Track 1',
-      type: 'midi',
-      volume: 1,
-      pan: 0,
-      muted: false,
-      solo: false,
-      isArmed: false,
-      clips: [],
-      eqLow: 0,
-      eqMid: 0,
-      eqHigh: 0,
-      instrument: createDefaultInstrumentSettings(),
-    },
+    createTrack('track-1', 'Audio Track 1', 'audio'),
+    createTrack('track-2', 'MIDI Track 1', 'midi'),
+    createDrumTrack('track-3', 'Drum Track 1'),
   ],
   bpm: 120,
   timeSignature: [4, 4],
@@ -260,7 +218,9 @@ const initialTimeline: TimelineState = {
   loopEnabled: false,
   loopStart: { bars: 1, beats: 0, sixteenths: 0 },
   loopEnd: { bars: 5, beats: 0, sixteenths: 0 },
-}
+})
+
+const initialTimeline: TimelineState = createInitialTimeline()
 
 const JSON_AUDIO_ASSET_MESSAGE =
   'Project JSON files do not include recorded audio assets. Save the project in this browser to preserve recordings.'
@@ -2562,13 +2522,14 @@ function App() {
 
   const resetProjectState = useCallback(
     (nextProjectName = 'Untitled Project') => {
+      const nextTimeline = createInitialTimeline()
       stop()
       cancelRecording()
       removeRecordingPreviewClips()
       resetExport()
       revokeAllManagedObjectUrls()
-      setTimeline(initialTimeline)
-      setMixerState(createMixerStateFromTracks(initialTimeline.tracks))
+      setTimeline(nextTimeline)
+      setMixerState(createMixerStateFromTracks(nextTimeline.tracks))
       setSelectedTrackId(null)
       selectClip(null)
       setRecordingTargetTrackIds([])
@@ -2596,8 +2557,8 @@ function App() {
           genre: '',
           createdDate: now,
           lastModified: now,
-          bpm: initialTimeline.bpm,
-          timeSignature: initialTimeline.timeSignature,
+          bpm: nextTimeline.bpm,
+          timeSignature: nextTimeline.timeSignature,
         })
       )
       setLastSavedAt(null)
@@ -4597,13 +4558,17 @@ function App() {
       const trackNumber =
         workflow === 'drum'
           ? timeline.tracks.filter((track) => track.instrument?.kind === 'drumKit').length + 1
-          : timeline.tracks.filter((track) => (track.type ?? 'audio') === kind).length + 1
+          : timeline.tracks.filter(
+              (track) =>
+                (track.type ?? 'audio') === kind &&
+                (kind !== 'midi' || track.instrument?.kind !== 'drumKit')
+            ).length + 1
       const trackName =
         workflow === 'drum'
           ? `Drum Track ${trackNumber}`
           : kind === 'midi'
             ? `MIDI Track ${trackNumber}`
-            : `Track ${trackNumber}`
+            : `Audio Track ${trackNumber}`
       const selectedFolder = timeline.tracks.find(
         (item) => item.id === selectedTrackId && isFolderTrack(item)
       )

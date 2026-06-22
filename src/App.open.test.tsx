@@ -173,7 +173,9 @@ describe('App file menu open project', () => {
   }
 
   const makeProjectDirty = () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    )
   }
 
   it('asks for confirmation before opening the file picker when dirty', () => {

@@ -114,19 +114,16 @@ export const TrackControlButtons = ({
     }
 
   const isFolder = track.type === 'folder'
-  const isDrumTrack = track.type === 'midi' && track.instrument?.kind === 'drumKit'
   const trackTypeLabel = isFolder
     ? 'Folder'
-    : isDrumTrack
-      ? 'DRUM'
-      : track.type === 'midi'
-        ? 'MIDI'
-        : 'Audio'
+    : track.type === 'midi'
+      ? 'MIDI'
+      : 'Audio'
 
   return (
     <div className="track-strip__buttons">
       <span
-        className={`track-type-badge track-type-badge--${isDrumTrack ? 'drum' : (track.type ?? 'audio')}`}
+        className={`track-type-badge track-type-badge--${track.type ?? 'audio'}`}
         title={`${trackTypeLabel} track`}
         aria-label={`${trackTypeLabel} track`}
         onClick={(event) => event.stopPropagation()}
@@ -313,20 +310,14 @@ export const TrackList = memo(
               ) : null}
               <span className="track-strip__name-text">{track.name}</span>
               <span
-                className={`track-strip__type track-strip__type--${
-                  track.type === 'midi' && track.instrument?.kind === 'drumKit'
-                    ? 'drum'
-                    : (track.type ?? 'audio')
-                }`}
+                className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
                 onClick={(event) => event.stopPropagation()}
               >
                 {track.type === 'folder'
                   ? `${track.folderChildCount ?? 0} tracks`
-                  : track.type === 'midi' && track.instrument?.kind === 'drumKit'
-                    ? 'DRUM'
-                    : track.type === 'midi'
-                      ? 'MIDI'
-                      : 'Audio'}
+                  : track.type === 'midi'
+                    ? 'MIDI'
+                    : 'Audio'}
               </span>
               {track.frozen && (
                 <span

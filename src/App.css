@@ -2648,17 +2648,6 @@ button.mixer-slot {
   font-size: 0.62rem;
 }
 
-.timeline-track-controls__drum-badge {
-  flex: 0 0 auto;
-  margin-left: auto;
-  padding: 0.08rem 0.28rem;
-  border: 1px solid rgba(241, 190, 50, 0.58);
-  color: var(--accent-yellow, #f1be32);
-  background: rgba(10, 10, 35, 0.76);
-  font-size: 0.54rem;
-  line-height: 1.1;
-}
-
 .timeline-track-controls__name:hover,
 .timeline-track-controls__name:focus-visible,
 .timeline-track-controls__name-input:focus {
@@ -2698,10 +2687,6 @@ button.mixer-slot {
 
 .track-type-badge--midi {
   color: var(--accent-purple, #dbb8ff);
-}
-
-.track-type-badge--drum {
-  color: var(--accent-yellow, #f1be32);
 }
 
 .timeline-track-controls__row .track-btn {

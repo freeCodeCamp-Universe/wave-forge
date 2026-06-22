@@ -71,17 +71,19 @@ describe('TrackControlButtons', () => {
     expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
   })
 
-  it('shows a DRUM badge for drum kit MIDI tracks', () => {
+  it('keeps drum kit MIDI tracks labeled by type without a duplicate drum badge', () => {
     render(
       <TrackControlButtons
         track={createTrack({
+          name: 'Drum Track 1',
           type: 'midi',
           instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
         })}
       />
     )
 
-    expect(screen.getByLabelText('DRUM track')).toHaveTextContent('DRUM')
+    expect(screen.getByLabelText('MIDI track')).toHaveTextContent('MIDI')
+    expect(screen.queryByLabelText('DRUM track')).not.toBeInTheDocument()
   })
 
   it('uses collapse controls instead of recording arm controls for folder tracks', () => {
@@ -127,11 +129,12 @@ describe('TrackList', () => {
     )
   })
 
-  it('labels drum kit tracks as DRUM in the track list', () => {
+  it('does not render a special DRUM badge in the track list', () => {
     render(
       <TrackList
         tracks={[
           createTrack({
+            name: 'Drum Track 1',
             type: 'midi',
             instrument: { kind: 'drumKit', waveform: 'triangle', volume: 0.8 },
           }),
@@ -139,7 +142,9 @@ describe('TrackList', () => {
       />
     )
 
-    expect(screen.getAllByText('DRUM').length).toBeGreaterThan(0)
+    expect(screen.getByText('Drum Track 1')).toBeInTheDocument()
+    expect(screen.getAllByText('MIDI').length).toBeGreaterThan(0)
+    expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
   it('shows when a track is frozen', () => {
