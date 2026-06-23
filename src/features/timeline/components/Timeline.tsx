@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, useCallback, type DragEvent, type RefObject } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  useCallback,
+  type CSSProperties,
+  type DragEvent,
+  type RefObject,
+} from 'react'
 import { MapPin, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   TimelineCanvas,
@@ -690,7 +698,12 @@ export const Timeline = ({
               <div key={track.id}>
                 <div
                   className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
-                  style={{ top: trackTop }}
+                  style={
+                    {
+                      top: trackTop,
+                      '--track-color': track.color ?? 'var(--accent-blue)',
+                    } as CSSProperties
+                  }
                   draggable
                   onDragStart={(event) => handleTrackDragStart(event, track.id)}
                   onDragEnd={handleTrackDragEnd}
@@ -745,6 +758,7 @@ export const Timeline = ({
                       handleTrackSelect(track.id)
                     }}
                   >
+                    <span className="timeline-track-controls__color" aria-hidden="true" />
                     <span className="timeline-track-controls__name" title={track.name}>
                       <span
                         className="timeline-track-controls__indent"

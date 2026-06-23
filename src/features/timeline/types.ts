@@ -130,6 +130,7 @@ export interface Track {
   id: TrackId
   name: string
   type?: TrackType
+  color?: string
   parentFolderId?: TrackId | null
   folderCollapsed?: boolean
   volume: number
@@ -219,10 +220,16 @@ export const createDefaultInstrumentSettings = (): TrackInstrumentSettings => ({
   rootPitch: 60,
 })
 
-export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'): Track => ({
+export const createTrack = (
+  id: TrackId,
+  name: string,
+  type: TrackType = 'audio',
+  color = type === 'midi' ? '#dbb8ff' : '#99c9ff'
+): Track => ({
   id,
   name,
   type,
+  color,
   parentFolderId: null,
   folderCollapsed: false,
   volume: 1,
@@ -238,7 +245,7 @@ export const createTrack = (id: TrackId, name: string, type: TrackType = 'audio'
 })
 
 export const createDrumTrack = (id: TrackId, name: string): Track => ({
-  ...createTrack(id, name, 'midi'),
+  ...createTrack(id, name, 'midi', '#f1be32'),
   instrument: {
     ...createDefaultInstrumentSettings(),
     kind: 'drumKit',
@@ -246,7 +253,7 @@ export const createDrumTrack = (id: TrackId, name: string): Track => ({
 })
 
 export const createFolderTrack = (id: TrackId, name = 'Folder'): Track => ({
-  ...createTrack(id, name, 'folder'),
+  ...createTrack(id, name, 'folder', '#99c9ff'),
   clips: [],
   instrument: undefined,
 })

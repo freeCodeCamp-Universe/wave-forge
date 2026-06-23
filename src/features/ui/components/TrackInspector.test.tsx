@@ -6,6 +6,10 @@ import { createMixerInsertSlot, createMixerSend } from '../../mixer/types'
 const createInspectorTrack = () => ({
   id: 'track-1',
   name: 'Track 1',
+  type: 'midi' as const,
+  color: '#99c9ff',
+  volume: 0.8,
+  pan: 0,
   eqLow: 0,
   eqMid: 0,
   eqHigh: 0,
@@ -14,6 +18,64 @@ const createInspectorTrack = () => ({
 })
 
 describe('TrackInspector', () => {
+  it('shows an editable overview of core track settings', () => {
+    const onTrackNameChange = vi.fn()
+    const onTrackColorChange = vi.fn()
+    const onInstrumentChange = vi.fn()
+    const onVolumeChange = vi.fn()
+    const onPanChange = vi.fn()
+    const onOutputChange = vi.fn()
+
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          outputChannelId: 'master',
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false },
+          ],
+        }}
+        onTrackNameChange={onTrackNameChange}
+        onTrackColorChange={onTrackColorChange}
+        onInstrumentChange={onInstrumentChange}
+        onVolumeChange={onVolumeChange}
+        onPanChange={onPanChange}
+        onOutputChange={onOutputChange}
+      />
+    )
+
+    expect(screen.getByRole('region', { name: 'Track overview' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Track 1')
+    expect(
+      screen.getByText('Track Type').closest('.track-inspector-overview__field')
+    ).toHaveTextContent('MIDI')
+    expect(screen.getByLabelText('Overview instrument')).toHaveDisplayValue('Simple Synth')
+    expect(screen.getByLabelText('Blue')).toBeChecked()
+    expect(screen.getByLabelText('Track volume')).toHaveValue('0.8')
+    expect(screen.getByLabelText('Track pan')).toHaveValue('0')
+    expect(screen.getByLabelText('Overview output destination')).toHaveDisplayValue('Master')
+
+    fireEvent.change(screen.getByLabelText('Track name'), {
+      target: { value: 'Lead Synth' },
+    })
+    fireEvent.blur(screen.getByLabelText('Track name'))
+    fireEvent.change(screen.getByLabelText('Overview instrument'), { target: { value: 'drumKit' } })
+    fireEvent.click(screen.getByLabelText('Purple'))
+    fireEvent.change(screen.getByLabelText('Track volume'), { target: { value: '0.5' } })
+    fireEvent.change(screen.getByLabelText('Track pan'), { target: { value: '-0.25' } })
+    fireEvent.change(screen.getByLabelText('Overview output destination'), {
+      target: { value: 'aux-reverb' },
+    })
+
+    expect(onTrackNameChange).toHaveBeenCalledWith('Lead Synth')
+    expect(onTrackColorChange).toHaveBeenCalledWith('#dbb8ff')
+    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'drumKit' })
+    expect(onVolumeChange).toHaveBeenCalledWith(0.5)
+    expect(onPanChange).toHaveBeenCalledWith(-0.25)
+    expect(onOutputChange).toHaveBeenCalledWith('aux-reverb')
+  })
+
   it('keeps track name editing prominent and preserves Enter, Escape, and blur behavior', () => {
     const onTrackNameChange = vi.fn()
     const { rerender } = render(
@@ -67,7 +129,7 @@ describe('TrackInspector', () => {
 
     fireEvent.change(instrumentTypeSelect, { target: { value: 'sampler' } })
     fireEvent.change(screen.getByDisplayValue('square'), { target: { value: 'sawtooth' } })
-    fireEvent.change(screen.getByRole('slider'), { target: { value: '0.25' } })
+    fireEvent.change(screen.getByLabelText('Instrument volume'), { target: { value: '0.25' } })
 
     expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'sampler' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ waveform: 'sawtooth' })
@@ -111,7 +173,11 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.change(screen.getByRole('spinbutton'), { target: { value: '64' } })
+    expect(screen.getByLabelText('Sample waveform preview')).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: 'Sample' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByLabelText('Sampler attack')).not.toBeVisible()
+
+    fireEvent.change(screen.getByLabelText('Sampler root note'), { target: { value: '64' } })
     fireEvent.click(screen.getByRole('button', { name: 'Import Sample' }))
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 
@@ -122,7 +188,7 @@ describe('TrackInspector', () => {
     expect(onPreviewSample).toHaveBeenCalledTimes(1)
   })
 
-  it('edits sampler envelope and trim settings', () => {
+  it('edits sampler envelope and trim settings from tabs', () => {
     const onInstrumentChange = vi.fn()
 
     render(
@@ -142,10 +208,14 @@ describe('TrackInspector', () => {
       />
     )
 
+    fireEvent.click(screen.getByRole('tab', { name: 'Envelope' }))
+    expect(screen.getByRole('tab', { name: 'Envelope' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.change(screen.getByLabelText('Sampler attack'), { target: { value: '0.12' } })
     fireEvent.change(screen.getByLabelText('Sampler decay'), { target: { value: '0.2' } })
     fireEvent.change(screen.getByLabelText('Sampler sustain'), { target: { value: '0.55' } })
     fireEvent.change(screen.getByLabelText('Sampler release'), { target: { value: '0.6' } })
+    fireEvent.click(screen.getByRole('tab', { name: 'Trim' }))
+    expect(screen.getByRole('tab', { name: 'Trim' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.change(screen.getByLabelText('Sample start offset'), { target: { value: '0.25' } })
     fireEvent.change(screen.getByLabelText('Sample end offset'), { target: { value: '2.5' } })
 
@@ -157,8 +227,12 @@ describe('TrackInspector', () => {
     expect(onInstrumentChange).toHaveBeenCalledWith({ trimEndSeconds: 2.5 })
   })
 
-  it('edits EQ and insert devices from the device chain', () => {
+  it('opens EQ controls directly and edits insert devices from the device chain', () => {
     const onEqLowChange = vi.fn()
+    const onEqMidChange = vi.fn()
+    const onEqHighChange = vi.fn()
+    const onContinuousChangeStart = vi.fn()
+    const onContinuousChangeEnd = vi.fn()
     const onAddDevice = vi.fn()
     const onToggleDevice = vi.fn()
     const onRemoveDevice = vi.fn()
@@ -178,6 +252,10 @@ describe('TrackInspector', () => {
       <TrackInspector
         track={track}
         onEqLowChange={onEqLowChange}
+        onEqMidChange={onEqMidChange}
+        onEqHighChange={onEqHighChange}
+        onContinuousChangeStart={onContinuousChangeStart}
+        onContinuousChangeEnd={onContinuousChangeEnd}
         onAddDevice={onAddDevice}
         onToggleDevice={onToggleDevice}
         onRemoveDevice={onRemoveDevice}
@@ -186,14 +264,30 @@ describe('TrackInspector', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
-    fireEvent.change(screen.getByLabelText('EQ low gain'), { target: { value: '-3' } })
-    expect(onEqLowChange).toHaveBeenCalledWith(-3)
+    expect(screen.queryByRole('button', { name: 'Expand EQ device' })).not.toBeInTheDocument()
+    expect(screen.getByText('Three-band EQ')).toBeInTheDocument()
+    expect(screen.queryByLabelText('EQ values')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('EQ low gain')).toBeInTheDocument()
+    expect(screen.getByLabelText('EQ mid gain')).toBeInTheDocument()
+    expect(screen.getByLabelText('EQ high gain')).toBeInTheDocument()
+    expect(screen.getAllByText('0 dB')).toHaveLength(3)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
+    const lowEq = screen.getByLabelText('EQ low gain')
+    fireEvent.pointerDown(lowEq)
+    fireEvent.change(lowEq, { target: { value: '-3' } })
+    fireEvent.pointerUp(lowEq)
+    fireEvent.change(screen.getByLabelText('EQ mid gain'), { target: { value: '2' } })
+    fireEvent.change(screen.getByLabelText('EQ high gain'), { target: { value: '5' } })
+
+    expect(onEqLowChange).toHaveBeenCalledWith(-3)
+    expect(onEqMidChange).toHaveBeenCalledWith(2)
+    expect(onEqHighChange).toHaveBeenCalledWith(5)
+    expect(onContinuousChangeStart).toHaveBeenCalledTimes(1)
+    expect(onContinuousChangeEnd).toHaveBeenCalledTimes(1)
+
     fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
     fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Disable Delay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bypass Delay' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove Delay' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'reverb' } })
 
@@ -229,7 +323,6 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand Compressor device' }))
     fireEvent.click(screen.getByRole('button', { name: 'Expand Filter device' }))
 
@@ -258,8 +351,6 @@ describe('TrackInspector', () => {
   it('offers compressor and filter as addable insert devices', () => {
     render(<TrackInspector track={createInspectorTrack()} />)
 
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
-
     const options = Array.from(screen.getByLabelText('Add device').querySelectorAll('option')).map(
       (option) => option.textContent
     )
@@ -267,7 +358,7 @@ describe('TrackInspector', () => {
     expect(options).toEqual(expect.arrayContaining(['Compressor', 'Filter']))
   })
 
-  it('keeps device chain and add device reachable after opening the collapsed section', () => {
+  it('keeps device chain directly below overview with add device visible', () => {
     render(
       <TrackInspector
         track={{
@@ -284,53 +375,50 @@ describe('TrackInspector', () => {
       />
     )
 
-    expect(screen.getByLabelText('Sampler attack')).toBeInTheDocument()
-    const deviceChainSection = screen.getByRole('button', { name: 'Device Chain' })
-    expect(deviceChainSection).toHaveAttribute('aria-expanded', 'false')
-
-    fireEvent.click(deviceChainSection)
-
-    expect(deviceChainSection).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByLabelText('Sample waveform preview')).toBeInTheDocument()
+    expect(screen.getByLabelText('Sampler root note')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Device Chain' })).not.toBeInTheDocument()
+    expect(screen.getByText('Device Chain')).toBeInTheDocument()
     expect(screen.getByLabelText('Add device')).toBeInTheDocument()
+
+    const sectionOrder = Array.from(
+      screen.getByTestId('track-inspector-body').querySelectorAll('.inspector-section')
+    ).map((section) => section.textContent)
+    expect(sectionOrder[0]).toContain('Overview')
+    expect(sectionOrder[1]).toContain('Device Chain')
   })
 
-  it('opens track naming and instrument sampler settings by default', () => {
+  it('keeps common sections visible while technical sections stay collapsed', () => {
     render(<TrackInspector track={createInspectorTrack()} />)
 
-    expect(screen.getByRole('button', { name: 'Track Settings' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
-    expect(screen.getByRole('button', { name: 'Instrument / Sampler' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(screen.getByRole('region', { name: 'Track overview' })).toBeInTheDocument()
+    expect(screen.getByText('Instrument / Sampler')).toBeInTheDocument()
+    expect(screen.getByLabelText('Instrument Type')).toHaveDisplayValue('Simple Synth')
+    expect(screen.queryByRole('button', { name: 'Device Chain' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Add device')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'EQ' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByRole('button', { name: 'Device Chain' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
     expect(screen.getByRole('button', { name: 'Sends / Routing' })).toHaveAttribute(
       'aria-expanded',
       'false'
     )
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
-  it('collapses and expands inspector sections without removing section controls', () => {
-    const { container } = render(<TrackInspector track={createInspectorTrack()} />)
+  it('keeps instrument controls always visible and leaves technical controls collapsible', () => {
+    render(<TrackInspector track={createInspectorTrack()} />)
 
-    const instrumentSection = screen.getByRole('button', { name: 'Instrument / Sampler' })
-    expect(instrumentSection).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByDisplayValue('Simple Synth')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Instrument / Sampler' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Instrument Type')).toHaveDisplayValue('Simple Synth')
 
-    fireEvent.click(instrumentSection)
+    const eqSection = screen.getByRole('button', { name: 'EQ' })
+    expect(eqSection).toHaveAttribute('aria-expanded', 'false')
 
-    expect(instrumentSection).toHaveAttribute('aria-expanded', 'false')
-    expect(container.querySelector('select.instrument-control__select')).toBeInTheDocument()
+    fireEvent.click(eqSection)
 
-    fireEvent.click(instrumentSection)
-
-    expect(instrumentSection).toHaveAttribute('aria-expanded', 'true')
+    expect(eqSection).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('uses a scrollable inspector body for overflowing controls', () => {
@@ -353,9 +441,7 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
-
-    expect(screen.queryByLabelText('Add device')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Add device')).toBeDisabled()
     expect(screen.queryByText('Device chain full')).not.toBeInTheDocument()
   })
 
@@ -373,8 +459,6 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
-
     const options = screen
       .getAllByRole('option')
       .map((option) => option.textContent)
@@ -383,6 +467,72 @@ describe('TrackInspector', () => {
     expect(options).toContain('Reverb')
     expect(options).not.toContain('Gain')
     expect(options).not.toContain('Delay')
+  })
+
+  it('filters inspector devices, parameters, routing destinations, and sends', () => {
+    const track = {
+      ...createInspectorTrack(),
+      inserts: [
+        {
+          ...createMixerInsertSlot('track-1-insert-1', 'delay'),
+          params: { delayTime: 0.25, feedback: 0.3, wet: 0.5 },
+        },
+        {
+          ...createMixerInsertSlot('track-1-insert-2', 'compressor'),
+          params: { threshold: -24, ratio: 4 },
+        },
+      ],
+      sends: [
+        {
+          ...createMixerSend('send-1', 'aux-reverb'),
+          destinationName: 'Reverb',
+          destinationColor: '#dbb8ff',
+          level: 0.35,
+        },
+      ],
+      outputChannelId: 'aux-drum',
+      outputDestinations: [
+        { id: 'master', name: 'Master', disabled: false },
+        { id: 'aux-drum', name: 'Drum Bus', disabled: false, color: '#f1be32' },
+        { id: 'aux-reverb', name: 'Reverb', disabled: false, color: '#dbb8ff' },
+      ],
+      outputRoutingChain: [
+        { id: 'track-1', name: 'Track 1' },
+        { id: 'aux-drum', name: 'Drum Bus', color: '#f1be32' },
+        { id: 'master', name: 'Master' },
+      ],
+    }
+
+    render(<TrackInspector track={track} />)
+
+    const searchInput = screen.getByLabelText('Search inspector')
+
+    fireEvent.change(searchInput, { target: { value: 'delay' } })
+    expect(screen.getByText('Delay')).toBeInTheDocument()
+    expect(screen.queryByText('Compressor')).not.toBeInTheDocument()
+
+    fireEvent.change(searchInput, { target: { value: 'feedback' } })
+    expect(screen.getByLabelText('Delay feedback')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Delay time')).not.toBeInTheDocument()
+
+    fireEvent.change(searchInput, { target: { value: 'drum bus' } })
+    expect(screen.getByRole('button', { name: 'Sends / Routing' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Drum Bus')
+    expect(screen.getByLabelText('Routing graph')).not.toHaveTextContent('Master')
+
+    fireEvent.change(searchInput, { target: { value: 'reverb' } })
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Reverb')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear inspector search' }))
+    expect(searchInput).toHaveValue('')
+    expect(screen.getByText('Compressor')).toBeInTheDocument()
   })
 
   it('displays and edits sends and output routing', () => {
@@ -425,10 +575,14 @@ describe('TrackInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
     const routingGraph = screen.getByLabelText('Routing graph')
+    expect(routingGraph).toHaveTextContent('Track 1→Master')
+    expect(screen.getByLabelText('Track sends')).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+
     const trackSends = screen.getByLabelText('Track sends')
     const sendDestinationLabel = trackSends.querySelector('.routing-send__graph strong')
-    expect(routingGraph).toHaveTextContent('Track 1->Master')
-    expect(trackSends).toHaveTextContent('Track 1->Reverb')
+    expect(trackSends).toHaveTextContent('Track 1→Reverb')
     expect(sendDestinationLabel?.closest('.routing-send')).toHaveStyle({
       '--bus-color': '#dbb8ff',
     })
@@ -473,8 +627,14 @@ describe('TrackInspector', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
     const routingGraph = screen.getByLabelText('Routing graph')
+    const drumBusChip = within(routingGraph).getByText('Drum Bus')
 
-    expect(routingGraph).toHaveTextContent('Track 1->Drum Bus->Master')
-    expect(within(routingGraph).getByText('Drum Bus')).toHaveStyle({ color: '#f1be32' })
+    expect(routingGraph).toHaveTextContent('Track 1→Drum Bus→Master')
+    expect(drumBusChip).toHaveClass('routing-panel__chip')
+    expect(drumBusChip).toHaveStyle({ '--route-color': '#f1be32' })
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 })

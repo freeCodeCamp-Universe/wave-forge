@@ -191,9 +191,10 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
   ),
   tracks: sanitizeTrackFolderAssignments(
     timeline.tracks.map((track) => {
-      const { pianoRollEditorMode: _legacyEditorMode, ...trackWithoutEditorMode } = track as typeof track & {
-        pianoRollEditorMode?: unknown
-      }
+      const { pianoRollEditorMode: _legacyEditorMode, ...trackWithoutEditorMode } =
+        track as typeof track & {
+          pianoRollEditorMode?: unknown
+        }
       const trackType =
         track.type ??
         (track.clips.length > 0 &&
@@ -205,6 +206,9 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
       return {
         ...trackWithoutEditorMode,
         type: trackType,
+        color:
+          track.color ??
+          (trackType === 'midi' ? '#dbb8ff' : trackType === 'folder' ? '#99c9ff' : '#99c9ff'),
         parentFolderId: track.parentFolderId ?? null,
         folderCollapsed: Boolean(track.folderCollapsed),
         instrument:

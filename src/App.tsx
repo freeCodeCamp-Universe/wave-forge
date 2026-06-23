@@ -5258,6 +5258,24 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, updateTrackPan]
   )
 
+  const handleTrackColorChange = useCallback(
+    (trackId: string, color: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => (track.id === trackId ? { ...track, color } : track)),
+      }))
+      setMixerState((current) => ({
+        ...current,
+        trackChannels: current.trackChannels.map((channel) =>
+          channel.trackId === trackId ? { ...channel, color } : channel
+        ),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleToggleInsertEnabled = useCallback(
     (trackId: string, insertId: string) => {
       recordUndoSnapshot()
@@ -5975,6 +5993,10 @@ function App() {
               track={{
                 id: track.id,
                 name: track.name,
+                type: track.type,
+                color: track.color,
+                volume: track.volume,
+                pan: track.pan,
                 eqLow: track.eqLow,
                 eqMid: track.eqMid,
                 eqHigh: track.eqHigh,
@@ -6004,9 +6026,12 @@ function App() {
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
+              onTrackColorChange={(color) => handleTrackColorChange(track.id, color)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
               onImportSample={() => handleImportSampleForTrack(track.id)}
               onPreviewSample={() => handlePreviewSampleForTrack(track.id)}
+              onVolumeChange={(value) => handleVolumeChange(track.id, value)}
+              onPanChange={(value) => handlePanChange(track.id, value)}
               onEqLowChange={(value) => handleEqLowChange(track.id, value)}
               onEqMidChange={(value) => handleEqMidChange(track.id, value)}
               onEqHighChange={(value) => handleEqHighChange(track.id, value)}

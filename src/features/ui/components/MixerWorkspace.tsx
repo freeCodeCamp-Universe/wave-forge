@@ -187,6 +187,7 @@ const MixerWorkspace = memo(
             id: track.id,
             name: track.name,
             type: track.type,
+            color: track.color ?? mixerChannel?.color,
             volume: track.volume,
             volumeDb: mixerChannel?.volumeDb ?? 0,
             pan: track.pan,

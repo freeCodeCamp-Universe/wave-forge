@@ -49,6 +49,7 @@ export interface TrackListItem {
   id: string
   name: string
   type?: TrackType
+  color?: string
   volume: number
   volumeDb?: number
   pan: number
@@ -325,7 +326,9 @@ export const TrackList = memo(
               <div className="track-strip__name">
                 <div
                   className="track-strip__color-bar"
-                  style={{ backgroundColor: TRACK_COLORS[index % TRACK_COLORS.length] }}
+                  style={{
+                    backgroundColor: track.color ?? TRACK_COLORS[index % TRACK_COLORS.length],
+                  }}
                 />
                 <span
                   className="track-strip__folder-indent"

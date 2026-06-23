@@ -188,7 +188,7 @@ const resolvePresetOutputChannel = (
 
 export const createMixerStateFromTracks = (tracks: Track[]): MixerState => ({
   trackChannels: tracks.map((track) => ({
-    ...createMixerTrackChannel(track.id, track.id, track.name, DEFAULT_TRACK_COLOR),
+    ...createMixerTrackChannel(track.id, track.id, track.name, track.color ?? DEFAULT_TRACK_COLOR),
     pan: clamp(track.pan, MIN_PAN, MAX_PAN),
     muted: track.muted,
     soloed: track.solo,
@@ -286,6 +286,7 @@ export const reconcileMixerStateWithTracks = (
       id: defaultChannel.id,
       trackId: defaultChannel.trackId,
       name: defaultChannel.name,
+      color: defaultChannel.color,
       muted: defaultChannel.muted,
       soloed: defaultChannel.soloed,
       armed: defaultChannel.armed,

@@ -1172,6 +1172,37 @@ describe('App undo and redo history', () => {
     )
   })
 
+  it('updates track color across inspector, timeline, mixer, and saved project state', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+    fireEvent.click(screen.getByLabelText('Red'))
+
+    expect(screen.getByLabelText('Red')).toBeChecked()
+    expect(document.querySelector('.track-inspector__header')).toHaveStyle({
+      '--track-color': '#ffadad',
+    })
+    expect(screen.getByRole('button', { name: 'Select track: Audio Track 1' })).toHaveStyle({
+      '--track-color': '#ffadad',
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    const mixerChannels = screen.getByLabelText('Mixer channels')
+    const audioMixerStrip = within(mixerChannels).getByText('Audio Track 1').closest('.track-strip')
+    expect(audioMixerStrip?.querySelector('.track-strip__color-bar')).toHaveStyle({
+      backgroundColor: '#ffadad',
+    })
+
+    await saveProject()
+    const saved = getLastSavedProject()
+    expect(saved.timeline.tracks.find((track) => track.name === 'Audio Track 1')?.color).toBe(
+      '#ffadad'
+    )
+    expect(
+      saved.mixerState.trackChannels.find((channel) => channel.name === 'Audio Track 1')?.color
+    ).toBe('#ffadad')
+  })
+
   it('creates an undoable delete-time action from a timeline time selection', () => {
     render(<App />)
 
@@ -1248,6 +1279,25 @@ describe('App undo and redo history', () => {
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
     expect(screen.getByLabelText('Audio Track 1 mid EQ')).toHaveValue('0')
+  })
+
+  it('groups track inspector EQ drags into one undo action', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
+    const eq = screen.getByLabelText('EQ mid gain')
+
+    fireEvent.pointerDown(eq)
+    fireEvent.change(eq, { target: { value: '3' } })
+    fireEvent.change(eq, { target: { value: '6' } })
+    fireEvent.pointerUp(eq)
+
+    expect(screen.getByLabelText('EQ mid gain')).toHaveValue('6')
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true })
+
+    expect(screen.getByLabelText('EQ mid gain')).toHaveValue('0')
   })
 
   it('opens marker navigation from the marker lane context menu', () => {
@@ -2027,9 +2077,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select track: MIDI Track 1' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'EQ' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Expand EQ device' }))
     fireEvent.change(screen.getByLabelText('EQ mid gain'), { target: { value: '4' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'delay' } })
     fireEvent.click(screen.getByRole('button', { name: 'Expand Delay device' }))
     fireEvent.change(screen.getByLabelText('Delay time'), { target: { value: '0.5' } })
@@ -2064,8 +2112,9 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
 
-    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1->Master')
-    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Audio Track 1->Bus 1')
+    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1→Master')
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Audio Track 1→Bus 1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete send to Delay' }))
     fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
@@ -2120,21 +2169,19 @@ describe('App track menu actions', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'gain' } })
-    expect(screen.getByRole('button', { name: 'Disable Gain' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Bypass Gain' })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
 
-    expect(screen.queryByRole('button', { name: 'Disable Gain' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Bypass Gain' })).not.toBeInTheDocument()
   })
 
   it('undoes and redoes adding an automation parameter lane', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Device Chain' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'filter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
     fireEvent.change(screen.getByLabelText('Add automation parameter for Audio Track 1'), {
