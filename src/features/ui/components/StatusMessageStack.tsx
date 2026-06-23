@@ -1,0 +1,48 @@
+import { X } from 'lucide-react'
+import type { ReactNode } from 'react'
+
+export type StatusMessageCategory = 'transient' | 'persistent' | 'contextual'
+export type StatusMessageTone = 'info' | 'success' | 'error'
+
+export interface StatusMessage {
+  id: string
+  category: StatusMessageCategory
+  tone: StatusMessageTone
+  content: ReactNode
+  dismissLabel?: string
+  onDismiss?: () => void
+}
+
+interface StatusMessageStackProps {
+  messages: StatusMessage[]
+}
+
+export const StatusMessageStack = ({ messages }: StatusMessageStackProps) => {
+  if (messages.length === 0) return null
+
+  return (
+    <div className="status-stack" aria-label="Project status">
+      {messages.map((message) => (
+        <div
+          key={message.id}
+          className={`status-bar status-bar--${message.tone} status-bar--${message.category}`}
+          role={message.tone === 'error' ? 'alert' : 'status'}
+          data-status-category={message.category}
+        >
+          <span>{message.content}</span>
+          {message.onDismiss && (
+            <button
+              type="button"
+              className="status-bar__dismiss"
+              onClick={message.onDismiss}
+              title={message.dismissLabel ?? 'Dismiss'}
+              aria-label={message.dismissLabel ?? 'Dismiss'}
+            >
+              <X size={14} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ))}
+    </div>
+  )
+}

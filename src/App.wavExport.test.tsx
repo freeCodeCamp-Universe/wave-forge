@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   createClip,
   createMidiClip,
@@ -99,6 +99,10 @@ describe('App WAV export with MIDI rendering support', () => {
     exportMocks.cancelExport.mockReset()
   })
 
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   const clickExportWav = () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
     fireEvent.click(screen.getByRole('button', { name: 'Export WAV' }))
@@ -119,12 +123,48 @@ describe('App WAV export with MIDI rendering support', () => {
   })
 
   it('requires playable content before exporting WAV', () => {
+    vi.useFakeTimers()
     render(<App />)
 
     clickExportWav()
 
     expect(screen.getByText('Add a recording or MIDI notes to start playback.')).toBeInTheDocument()
     expect(exportMocks.exportWAV).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+
+    expect(
+      screen.queryByText('Add a recording or MIDI notes to start playback.')
+    ).not.toBeInTheDocument()
+  })
+
+  it('resets the playback warning timer when the same transient message repeats', () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    clickExportWav()
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+
+    clickExportWav()
+
+    act(() => {
+      vi.advanceTimersByTime(1000)
+    })
+
+    expect(screen.getByText('Add a recording or MIDI notes to start playback.')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+
+    expect(
+      screen.queryByText('Add a recording or MIDI notes to start playback.')
+    ).not.toBeInTheDocument()
   })
 
   it('exports mixed audio and MIDI timelines', async () => {
@@ -156,17 +196,28 @@ describe('App WAV export with MIDI rendering support', () => {
   })
 
   it('requires playable content before exporting stems', () => {
+    vi.useFakeTimers()
     render(<App />)
 
     clickExportStems()
 
     expect(screen.getByText('Add a recording or MIDI notes to start playback.')).toBeInTheDocument()
     expect(exportMocks.exportStems).not.toHaveBeenCalled()
+
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+
+    expect(
+      screen.queryByText('Add a recording or MIDI notes to start playback.')
+    ).not.toBeInTheDocument()
   })
 
   it('shows completed WAV export jobs in the Render Manager', async () => {
     exportMocks.exportWAV.mockImplementation(async (...args) => {
-      const onProgress = args[5] as ((progress: { phase: 'rendering' | 'complete'; progress: number }) => void) | undefined
+      const onProgress = args[5] as
+        | ((progress: { phase: 'rendering' | 'complete'; progress: number }) => void)
+        | undefined
       onProgress?.({ phase: 'rendering', progress: 0.5 })
       onProgress?.({ phase: 'complete', progress: 1 })
       return true
@@ -177,7 +228,9 @@ describe('App WAV export with MIDI rendering support', () => {
 
     clickExportWav()
 
-    await waitFor(() => expect(screen.getByRole('heading', { name: 'Render Manager' })).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Render Manager' })).toBeInTheDocument()
+    )
     expect(screen.getByText('WAV Export')).toBeInTheDocument()
     expect(screen.getByText('Export Untitled Project WAV')).toBeInTheDocument()
     expect(screen.getByText('0 active · 1 complete')).toBeInTheDocument()

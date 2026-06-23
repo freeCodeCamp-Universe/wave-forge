@@ -348,6 +348,12 @@ describe('App file menu save with playable project content', () => {
     expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1)
     expect(screen.getByText('Auto Saved')).toBeInTheDocument()
     expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+
+    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
   })
 
   it('does not auto-save clean projects', async () => {

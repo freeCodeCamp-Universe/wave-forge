@@ -1,6 +1,6 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileJson, Package, Trash2, X } from 'lucide-react'
+import { FileJson, Package, Trash2 } from 'lucide-react'
 import type {
   AutomationTarget,
   Clip,
@@ -178,6 +178,11 @@ import {
 import { debug, error as logError } from './features/logging/logger'
 import { analyzeProjectComplexity } from './features/project/complexity'
 import { ProjectComplexityStatus } from './features/ui/components/ProjectComplexityStatus'
+import {
+  StatusMessageStack,
+  type StatusMessage,
+  type StatusMessageTone,
+} from './features/ui/components/StatusMessageStack'
 
 const PianoRoll = lazy(() => import('./features/ui/components/PianoRoll'))
 const DrumEditor = lazy(() => import('./features/ui/components/DrumEditor'))
@@ -190,6 +195,30 @@ const MARKER_COLOR_CHOICES = [
   { id: 'purple', label: 'Purple', color: '#dbb8ff' },
   { id: 'red', label: 'Red', color: '#ffadad' },
 ] as const
+
+const TRANSIENT_STATUS_DURATION_MS = 4000
+
+interface StatusNotice {
+  id: string
+  text: string
+}
+
+const createStatusNotice = (text: string): StatusNotice => ({
+  id: `status-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+  text,
+})
+
+const isPersistentStatusText = (text: string): boolean =>
+  /\b(missing|unavailable|denied|failed|could not|error)\b/i.test(text)
+
+const isContextualTrackRenderStatus = (text: string): boolean => /^(Freezing|Bouncing)\b/.test(text)
+
+const getTransientStatusTone = (text: string): StatusMessageTone =>
+  /\b(saved|imported|added|frozen|bounced|complete|captured|created|loaded|removed|relinked|unfrozen)\b/i.test(
+    text
+  )
+    ? 'success'
+    : 'info'
 
 type AppContextMenuState =
   | { kind: 'clip'; x: number; y: number; clipId: string }
@@ -832,10 +861,30 @@ function App() {
   )
   const [pendingAudioImport, setPendingAudioImport] = useState<PendingAudioImport | null>(null)
   const [audioImportProgress, setAudioImportProgress] = useState<string | null>(null)
-  const [playbackMessage, setPlaybackMessage] = useState<string | null>(null)
-  const [trackRenderMessage, setTrackRenderMessage] = useState<string | null>(null)
+  const [playbackMessage, setPlaybackMessageState] = useState<StatusNotice | null>(null)
+  const [trackRenderMessage, setTrackRenderMessageState] = useState<StatusNotice | null>(null)
+  const [transientStatus, setTransientStatus] = useState<{
+    id: string
+    text: string
+    tone: StatusMessageTone
+  } | null>(null)
   const [renderJobs, setRenderJobs] = useState<RenderQueueJob[]>([])
+  const renderJobStatusRef = useRef<Record<string, RenderQueueJob['status']>>({})
   const [lastSaveSource, setLastSaveSource] = useState<LastSaveSource>(null)
+  const lastSavedStatusKeyRef = useRef<string | null>(null)
+  const showTransientStatus = useCallback((text: string, tone = getTransientStatusTone(text)) => {
+    setTransientStatus({
+      id: `transient-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+      text,
+      tone,
+    })
+  }, [])
+  const setPlaybackMessage = useCallback((text: string | null) => {
+    setPlaybackMessageState(text ? createStatusNotice(text) : null)
+  }, [])
+  const setTrackRenderMessage = useCallback((text: string | null) => {
+    setTrackRenderMessageState(text ? createStatusNotice(text) : null)
+  }, [])
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null)
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
@@ -6073,6 +6122,282 @@ function App() {
       },
     ])
   )
+  useEffect(() => {
+    if (!transientStatus) return
+
+    const timeoutId = window.setTimeout(() => {
+      setTransientStatus((current) => (current?.id === transientStatus.id ? null : current))
+    }, TRANSIENT_STATUS_DURATION_MS)
+
+    return () => window.clearTimeout(timeoutId)
+  }, [transientStatus])
+
+  useEffect(() => {
+    if (!playbackMessage || isPersistentStatusText(playbackMessage.text)) return
+
+    showTransientStatus(playbackMessage.text, getTransientStatusTone(playbackMessage.text))
+  }, [playbackMessage, showTransientStatus])
+
+  useEffect(() => {
+    if (
+      !trackRenderMessage ||
+      isPersistentStatusText(trackRenderMessage.text) ||
+      isContextualTrackRenderStatus(trackRenderMessage.text)
+    ) {
+      return
+    }
+
+    showTransientStatus(trackRenderMessage.text, getTransientStatusTone(trackRenderMessage.text))
+  }, [showTransientStatus, trackRenderMessage])
+
+  useEffect(() => {
+    if (storageStatus !== 'idle' || lastSavedAt === null || isDirty) return
+
+    const statusKey = `${lastSaveSource ?? 'unknown'}:${lastSavedAt}`
+    if (lastSavedStatusKeyRef.current === statusKey) return
+
+    lastSavedStatusKeyRef.current = statusKey
+    showTransientStatus(
+      lastSaveSource === 'auto'
+        ? 'Auto Saved'
+        : `Saved at ${new Date(lastSavedAt).toLocaleTimeString()}`,
+      'success'
+    )
+  }, [isDirty, lastSavedAt, lastSaveSource, showTransientStatus, storageStatus])
+
+  useEffect(() => {
+    renderJobs.forEach((job) => {
+      const previousStatus = renderJobStatusRef.current[job.id]
+
+      if (previousStatus !== job.status && job.status === 'complete') {
+        const message =
+          job.kind === 'freeze'
+            ? 'Track Frozen'
+            : job.kind === 'bounce'
+              ? 'Bounce Complete'
+              : 'Export Complete'
+        showTransientStatus(message, 'success')
+      }
+    })
+
+    renderJobStatusRef.current = Object.fromEntries(renderJobs.map((job) => [job.id, job.status]))
+  }, [renderJobs, showTransientStatus])
+
+  const activeRenderJob = renderJobs.find(
+    (job) =>
+      (job.status === 'queued' || job.status === 'rendering') &&
+      (exportStatus !== 'exporting' || (job.kind !== 'wav-export' && job.kind !== 'stem-export'))
+  )
+  const failedRenderJob = renderJobs.find((job) => job.status === 'error')
+  const statusMessages = useMemo<StatusMessage[]>(() => {
+    const messages: StatusMessage[] = []
+
+    if (recordingState === 'requesting-permission') {
+      messages.push({
+        id: 'recording-permission',
+        category: 'contextual',
+        tone: 'info',
+        content: 'Requesting microphone access...',
+      })
+    }
+
+    if (recordingState === 'stopping') {
+      messages.push({
+        id: 'recording-stopping',
+        category: 'contextual',
+        tone: 'info',
+        content: 'Stopping recording...',
+      })
+    }
+
+    if (effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null) {
+      messages.push({
+        id: 'recording-count-in',
+        category: 'contextual',
+        tone: 'info',
+        content: `Count-in: ${effectiveCountdownValue}`,
+      })
+    }
+
+    if (effectiveRecordingState === 'recording' && recordingTargetLabel) {
+      messages.push({
+        id: 'recording-target',
+        category: 'contextual',
+        tone: 'info',
+        content: `Recording to ${recordingTargetLabel}`,
+      })
+    }
+
+    if (audioImportProgress) {
+      messages.push({
+        id: 'audio-import',
+        category: 'contextual',
+        tone: 'info',
+        content: audioImportProgress,
+      })
+    }
+
+    if (storageStatus === 'saving') {
+      messages.push({
+        id: 'storage-saving',
+        category: 'contextual',
+        tone: 'info',
+        content: 'Saving project...',
+      })
+    }
+
+    if (trackRenderMessage && isContextualTrackRenderStatus(trackRenderMessage.text)) {
+      messages.push({
+        id: `track-render-contextual-${trackRenderMessage.id}`,
+        category: 'contextual',
+        tone: 'info',
+        content: trackRenderMessage.text,
+      })
+    }
+
+    if (activeRenderJob) {
+      messages.push({
+        id: `render-${activeRenderJob.id}`,
+        category: 'contextual',
+        tone: 'info',
+        content: (
+          <>
+            <span>
+              {activeRenderJob.phase === 'loading' && 'Loading audio...'}
+              {activeRenderJob.phase === 'rendering' && 'Rendering...'}
+              {activeRenderJob.phase === 'encoding' && 'Encoding WAV...'}
+              {activeRenderJob.phase === 'complete' && 'Done'}
+              {!activeRenderJob.phase && activeRenderJob.label}
+            </span>
+            <span className="status-bar__progress">
+              {Math.round(activeRenderJob.progress * 100)}%
+            </span>
+          </>
+        ),
+        onDismiss: activeRenderJob.cancellable
+          ? () => cancelRenderJob(activeRenderJob.id)
+          : undefined,
+        dismissLabel: 'Cancel render',
+      })
+    }
+
+    if (exportStatus === 'exporting') {
+      messages.push({
+        id: 'exporting',
+        category: 'contextual',
+        tone: 'info',
+        content: (
+          <>
+            <span>
+              {exportPhase === 'loading' && 'Loading audio...'}
+              {exportPhase === 'rendering' && 'Rendering...'}
+              {exportPhase === 'encoding' && 'Encoding WAV...'}
+              {exportPhase === 'complete' && 'Done'}
+            </span>
+            <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
+          </>
+        ),
+        onDismiss: cancelExport,
+        dismissLabel: 'Cancel export',
+      })
+    }
+
+    if (recordingError) {
+      messages.push({
+        id: 'recording-error',
+        category: 'persistent',
+        tone: 'error',
+        content: recordingError,
+        onDismiss: () => setRecordingError(null),
+      })
+    }
+
+    if (playbackMessage && isPersistentStatusText(playbackMessage.text)) {
+      messages.push({
+        id: `playback-persistent-${playbackMessage.id}`,
+        category: 'persistent',
+        tone: 'error',
+        content: playbackMessage.text,
+        onDismiss: () => setPlaybackMessage(null),
+      })
+    }
+
+    if (trackRenderMessage && isPersistentStatusText(trackRenderMessage.text)) {
+      messages.push({
+        id: `track-render-persistent-${trackRenderMessage.id}`,
+        category: 'persistent',
+        tone: 'error',
+        content: trackRenderMessage.text,
+        onDismiss: () => setTrackRenderMessage(null),
+      })
+    }
+
+    if (storageError) {
+      messages.push({
+        id: 'storage-error',
+        category: 'persistent',
+        tone: 'error',
+        content: storageError,
+        onDismiss: clearStorageError,
+      })
+    }
+
+    if (exportError) {
+      messages.push({
+        id: 'export-error',
+        category: 'persistent',
+        tone: 'error',
+        content: exportError,
+        onDismiss: clearExportError,
+      })
+    }
+
+    if (failedRenderJob) {
+      messages.push({
+        id: `failed-render-${failedRenderJob.id}`,
+        category: 'persistent',
+        tone: 'error',
+        content: failedRenderJob.error ?? `${failedRenderJob.label} failed`,
+        onDismiss: clearCompletedRenderJobs,
+      })
+    }
+
+    if (transientStatus) {
+      messages.push({
+        id: transientStatus.id,
+        category: 'transient',
+        tone: transientStatus.tone,
+        content: transientStatus.text,
+      })
+    }
+
+    return messages
+  }, [
+    activeRenderJob,
+    audioImportProgress,
+    cancelExport,
+    cancelRenderJob,
+    clearCompletedRenderJobs,
+    clearExportError,
+    clearStorageError,
+    effectiveCountdownValue,
+    effectiveRecordingState,
+    exportError,
+    exportPhase,
+    exportProgress,
+    exportStatus,
+    failedRenderJob,
+    playbackMessage,
+    recordingError,
+    recordingState,
+    recordingTargetLabel,
+    setPlaybackMessage,
+    setTrackRenderMessage,
+    storageError,
+    storageStatus,
+    trackRenderMessage,
+    transientStatus,
+  ])
   const timelineWorkspace = (
     <TimelineContainer
       timeline={timeline}
@@ -7780,125 +8105,7 @@ function App() {
               </div>
             </div>
           )}
-          {recordingError && (
-            <div className="status-bar status-bar--error" role="alert">
-              <span>{recordingError}</span>
-              <button
-                type="button"
-                className="status-bar__dismiss"
-                onClick={() => setRecordingError(null)}
-                title="Dismiss"
-                aria-label="Dismiss"
-              >
-                <X size={14} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {recordingState === 'requesting-permission' && (
-            <div className="status-bar status-bar--info" role="status">
-              Requesting microphone access…
-            </div>
-          )}
-          {recordingState === 'stopping' && (
-            <div className="status-bar status-bar--info" role="status">
-              Stopping recording…
-            </div>
-          )}
-          {effectiveRecordingState === 'recording' && recordingTargetLabel && (
-            <div className="status-bar status-bar--info" role="status">
-              Recording to {recordingTargetLabel}
-            </div>
-          )}
-          {playbackMessage && (
-            <div className="status-bar status-bar--info" role="status">
-              {playbackMessage}
-            </div>
-          )}
-          {trackRenderMessage && (
-            <div className="status-bar status-bar--info" role="status">
-              {trackRenderMessage}
-              <button
-                type="button"
-                className="status-bar__dismiss"
-                onClick={() => setTrackRenderMessage(null)}
-                title="Dismiss"
-                aria-label="Dismiss"
-              >
-                <X size={14} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {storageError && (
-            <div className="status-bar status-bar--error" role="alert">
-              {storageError}
-              <button
-                type="button"
-                className="status-bar__dismiss"
-                onClick={clearStorageError}
-                title="Dismiss"
-                aria-label="Dismiss"
-              >
-                <X size={14} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {audioImportProgress && (
-            <div className="status-bar status-bar--info" role="status">
-              {audioImportProgress}
-            </div>
-          )}
-          {storageStatus === 'saving' && (
-            <div className="status-bar status-bar--info" role="status">
-              Saving project…
-            </div>
-          )}
-          {storageStatus === 'idle' &&
-            lastSavedAt !== null &&
-            lastSaveSource === 'auto' &&
-            !isDirty && (
-              <div className="status-bar status-bar--success status-bar--subtle" role="status">
-                Auto Saved
-              </div>
-            )}
-          {storageStatus === 'idle' && lastSavedAt !== null && lastSaveSource !== 'auto' && (
-            <div className="status-bar status-bar--success" role="status">
-              Saved at {new Date(lastSavedAt).toLocaleTimeString()}
-            </div>
-          )}
-          {exportError && (
-            <div className="status-bar status-bar--error" role="alert">
-              {exportError}
-              <button
-                type="button"
-                className="status-bar__dismiss"
-                onClick={clearExportError}
-                title="Dismiss"
-                aria-label="Dismiss"
-              >
-                <X size={14} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {exportStatus === 'exporting' && (
-            <div className="status-bar status-bar--info" role="status">
-              <span>
-                {exportPhase === 'loading' && 'Loading audio…'}
-                {exportPhase === 'rendering' && 'Rendering…'}
-                {exportPhase === 'encoding' && 'Encoding WAV…'}
-                {exportPhase === 'complete' && 'Done'}
-              </span>
-              <span className="status-bar__progress">{Math.round(exportProgress * 100)}%</span>
-              <button
-                type="button"
-                className="status-bar__dismiss"
-                onClick={cancelExport}
-                title="Cancel export"
-                aria-label="Cancel export"
-              >
-                <X size={14} strokeWidth={2.4} aria-hidden="true" />
-              </button>
-            </div>
-          )}
+          <StatusMessageStack messages={statusMessages} />
           <RenderManager
             jobs={renderJobs}
             onCancelJob={cancelRenderJob}

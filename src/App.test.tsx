@@ -368,7 +368,9 @@ describe('App audio import', () => {
     })
 
     if (confirm) {
-      expect(await screen.findByRole('dialog', { name: 'Preview Audio Import' })).toBeInTheDocument()
+      expect(
+        await screen.findByRole('dialog', { name: 'Preview Audio Import' })
+      ).toBeInTheDocument()
       expect(screen.getByText(file.name)).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Create Clips' }))
     }
@@ -584,6 +586,10 @@ describe('App MIDI recording countdown', () => {
     expect(countdownDialog).toBeInTheDocument()
     expect(countdownDialog).toHaveTextContent('4')
     expect(countdownDialog).toHaveTextContent('Target: MIDI Track 1')
+    expect(screen.getByText('Count-in: 4').closest('.status-bar')).toHaveAttribute(
+      'data-status-category',
+      'contextual'
+    )
 
     act(() => {
       vi.advanceTimersByTime(1000)
@@ -594,13 +600,16 @@ describe('App MIDI recording countdown', () => {
       vi.advanceTimersByTime(2000)
     })
     expect(screen.queryByRole('dialog', { name: 'Recording starts in' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Count-in:/)).not.toBeInTheDocument()
     expect(screen.getByTitle('Recording')).toBeInTheDocument()
   })
 
   it('shows the arm-track hint only after recording without an armed track', () => {
     render(<App />)
 
-    expect(screen.queryByText('No track armed. Click R on a track to arm it.')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText('No track armed. Click R on a track to arm it.')
+    ).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByTitle('Record'))
 
@@ -608,6 +617,14 @@ describe('App MIDI recording countdown', () => {
       screen.getByText('No track armed for recording. Click R on a track to arm it.')
     ).toBeInTheDocument()
     expect(screen.getByRole('alert')).toHaveClass('status-bar')
+
+    act(() => {
+      vi.advanceTimersByTime(4000)
+    })
+
+    expect(
+      screen.getByText('No track armed for recording. Click R on a track to arm it.')
+    ).toBeInTheDocument()
   })
 })
 
@@ -628,12 +645,7 @@ describe('App Project Browser', () => {
     const track = {
       ...createTrack(`track-${id}`, 'Track 1', 'audio'),
       clips: [
-        createClip(
-          `clip-${id}`,
-          'Clip',
-          createTimePosition(1, 0, 0),
-          createTimePosition(0, 2, 0)
-        ),
+        createClip(`clip-${id}`, 'Clip', createTimePosition(1, 0, 0), createTimePosition(0, 2, 0)),
       ],
     }
 
@@ -654,7 +666,9 @@ describe('App Project Browser', () => {
   const openProjectBrowser = async () => {
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
-    await waitFor(() => expect(screen.getByRole('dialog', { name: 'Projects' })).toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole('dialog', { name: 'Projects' })).toBeInTheDocument()
+    )
   }
 
   it('shows saved project metadata, recent projects, search, and sorting', async () => {
@@ -726,7 +740,9 @@ describe('App Project Browser', () => {
 
   it('opens, renames, duplicates, and deletes saved projects from the browser', async () => {
     const alpha = createSavedProject('alpha', 'Alpha Session', 1000)
-    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([createProjectListItem(alpha)])
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([
+      createProjectListItem(alpha),
+    ])
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(alpha)
 
     render(<App />)
@@ -921,9 +937,7 @@ describe('App undo and redo history', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getAllByRole('button', { name: 'Drum Editor' })[0])
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
-      'workspace-tab--active'
-    )
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getAllByRole('button', { name: 'Timeline' })[0])
@@ -974,15 +988,11 @@ describe('App undo and redo history', () => {
     expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Drum Editor' }))
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
-      'workspace-tab--active'
-    )
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
     expect(screen.getByText('Select a Drum Kit track to use Drum Editor.')).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: '1', altKey: true })
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
-      'workspace-tab--active'
-    )
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
   })
 
   it('edits selected clip metadata from the clip inspector', async () => {
@@ -1814,9 +1824,7 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add Drum Track' }))
 
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
-      'workspace-tab--active'
-    )
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
     await waitFor(() =>
       expect(screen.getByText('Select a MIDI clip to edit notes')).toBeInTheDocument()
     )
@@ -1824,9 +1832,7 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
     expect(screen.getByText('This track uses Drum Kit. Open Drum Editor?')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open Drum Editor' }))
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass(
-      'workspace-tab--active'
-    )
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
 
     expect(screen.getAllByText('Drum Track 2').length).toBeGreaterThan(0)
 
@@ -1899,7 +1905,9 @@ describe('App track menu actions', () => {
     await saveProject()
 
     const saved = getLastSavedProject()
-    const reverbBuses = saved.mixerState.auxBusChannels.filter((channel) => channel.name === 'Reverb')
+    const reverbBuses = saved.mixerState.auxBusChannels.filter(
+      (channel) => channel.name === 'Reverb'
+    )
     const templatedReverb = reverbBuses[reverbBuses.length - 1]
 
     expect(templatedReverb).toBeTruthy()
@@ -2064,12 +2072,8 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     const mixerChannels = screen.getByLabelText('Mixer channels')
 
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Bus 1')).toHaveValue(
-      '0.65'
-    )
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 Bus 1 send mode')).toHaveValue(
-      'pre'
-    )
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Bus 1')).toHaveValue('0.65')
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 Bus 1 send mode')).toHaveValue('pre')
     expect(within(mixerChannels).getByLabelText('Audio Track 1 output routing')).toHaveValue(
       'aux-bus-1'
     )

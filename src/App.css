@@ -3441,6 +3441,14 @@ button.mixer-slot {
   }
 }
 
+.status-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.35rem;
+  margin: 0.35rem 1rem 0;
+}
+
 /* Unified status bar — replaces .recording-error for new messages */
 .status-bar {
   display: flex;
@@ -3449,15 +3457,18 @@ button.mixer-slot {
   gap: 0.45rem;
   width: fit-content;
   max-width: calc(100% - 2rem);
-  margin: 0.35rem 1rem 0;
+  margin: 0;
   padding: 0.3rem 1rem;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   border: 1px solid transparent;
   border-radius: 4px;
+  animation: status-bar-fade-in 160ms ease-out both;
 }
 
 .status-bar--error {
+  background: rgba(255, 173, 173, 0.08);
+  border-color: rgba(255, 173, 173, 0.24);
   color: #ffadad;
 }
 
@@ -3477,6 +3488,18 @@ button.mixer-slot {
   background: rgba(172, 209, 87, 0.05);
   border-color: rgba(172, 209, 87, 0.14);
   color: var(--secondary-color);
+}
+
+.status-bar--transient {
+  animation: status-bar-transient 4000ms ease-in-out both;
+}
+
+.status-bar--contextual {
+  border-style: solid;
+}
+
+.status-bar--persistent {
+  border-style: solid;
 }
 
 .status-bar span {
@@ -3517,6 +3540,43 @@ button.mixer-slot {
   font-variant-numeric: tabular-nums;
   color: inherit;
   opacity: 0.8;
+}
+
+@keyframes status-bar-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes status-bar-transient {
+  0% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+
+  6%,
+  82% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .status-bar,
+  .status-bar--transient {
+    animation: none;
+  }
 }
 
 .project-complexity {
