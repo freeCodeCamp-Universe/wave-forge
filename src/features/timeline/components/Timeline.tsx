@@ -695,6 +695,7 @@ export const Timeline = ({
                   onDragStart={(event) => handleTrackDragStart(event, track.id)}
                   onDragEnd={handleTrackDragEnd}
                   onClick={() => handleTrackSelect(track.id)}
+                  onDoubleClick={() => handleTrackSelect(track.id)}
                   onContextMenu={(event) => {
                     event.preventDefault()
                     event.stopPropagation()
@@ -703,6 +704,8 @@ export const Timeline = ({
                   }}
                   role="button"
                   tabIndex={0}
+                  aria-label={`Select track: ${track.name}`}
+                  aria-pressed={selectedTrackId === track.id}
                   onDragOver={(event) => {
                     if (trackDragState?.sourceTrackId) {
                       handleTrackDragOver(event, index)
@@ -735,21 +738,14 @@ export const Timeline = ({
                     }
                   }}
                 >
-                  <div className="timeline-track-controls__top">
-                    <button
-                      type="button"
-                      className="timeline-track-controls__name"
-                      aria-label={`Select track: ${track.name}`}
-                      aria-pressed={selectedTrackId === track.id}
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        handleTrackSelect(track.id)
-                      }}
-                      onDoubleClick={(event) => {
-                        event.stopPropagation()
-                        handleTrackSelect(track.id)
-                      }}
-                    >
+                  <div
+                    className="timeline-track-controls__top"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      handleTrackSelect(track.id)
+                    }}
+                  >
+                    <span className="timeline-track-controls__name" title={track.name}>
                       <span
                         className="timeline-track-controls__indent"
                         style={{ width: `${depth * 12}px` }}
@@ -773,7 +769,7 @@ export const Timeline = ({
                           {getFolderChildTrackIds(timeline.tracks, track.id).length}
                         </span>
                       ) : null}
-                    </button>
+                    </span>
                     {!isFolderTrack(track) && quickSendDestinations.length > 0 ? (
                       <button
                         type="button"

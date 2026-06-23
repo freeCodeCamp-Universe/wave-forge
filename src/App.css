@@ -2829,6 +2829,15 @@ button.mixer-slot {
   cursor: pointer;
 }
 
+.timeline-track-controls__row:hover {
+  background: rgba(153, 201, 255, 0.08);
+}
+
+.timeline-track-controls__row:focus-visible {
+  outline: 2px solid var(--focus-color, #198eee);
+  outline-offset: -2px;
+}
+
 .timeline-track-controls__row--folder {
   background: rgba(153, 201, 255, 0.055);
 }
@@ -2862,6 +2871,8 @@ button.mixer-slot {
   gap: 4px;
   width: 100%;
   min-height: 30px;
+  border-radius: 4px;
+  cursor: pointer;
 }
 
 .timeline-track-controls__name {
@@ -2869,16 +2880,17 @@ button.mixer-slot {
   width: auto;
   min-width: 0;
   min-height: 30px;
-  padding: 5px 7px;
-  border: 1px solid transparent;
+  padding: 5px 0;
+  border: 0;
   border-radius: 4px;
   color: var(--primary-color, #ffffff);
-  background: rgba(10, 10, 35, 0.82);
+  background: transparent;
   font-family: var(--font-mono);
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.2;
   text-align: left;
+  user-select: none;
 }
 
 .timeline-track-controls__name {
@@ -3017,12 +3029,6 @@ button.mixer-slot {
   opacity: 0.55;
 }
 
-.timeline-track-controls__name:hover,
-.timeline-track-controls__name:focus-visible {
-  border-color: rgba(153, 201, 255, 0.7);
-  outline: none;
-}
-
 .timeline-track-controls__row .track-strip__buttons {
   width: 100%;
   box-sizing: border-box;
@@ -3086,8 +3092,7 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--selected .timeline-track-controls__name {
-  border-color: rgba(153, 201, 255, 0.72);
-  background: rgba(153, 201, 255, 0.14);
+  color: var(--highlight-color, #99c9ff);
 }
 
 .timeline-track-controls__automation-lane {

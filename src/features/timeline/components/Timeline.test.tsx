@@ -198,12 +198,21 @@ describe('Timeline track controls', () => {
       />
     )
 
-    const trackNameButton = screen.getByRole('button', { name: 'Select track: Track 1' })
+    const trackHeader = screen.getByRole('button', { name: 'Select track: Track 1' })
+    const trackName = within(trackHeader).getByText('Track 1')
+    const trackTop = trackHeader.querySelector('.timeline-track-controls__top')
 
-    fireEvent.click(trackNameButton)
+    expect(trackName).toBeInTheDocument()
+    expect(trackName.tagName).toBe('SPAN')
+    expect(within(trackHeader).queryByRole('textbox')).not.toBeInTheDocument()
+
+    fireEvent.click(trackName)
     expect(onSelectTrack).toHaveBeenCalledWith('track-1')
 
-    fireEvent.doubleClick(trackNameButton)
+    fireEvent.click(trackTop as HTMLElement)
+    expect(onSelectTrack).toHaveBeenCalledWith('track-1')
+
+    fireEvent.doubleClick(trackHeader)
     expect(onSelectTrack).toHaveBeenCalledWith('track-1')
     expect(screen.queryByLabelText('Track name for Track 1')).not.toBeInTheDocument()
   })
