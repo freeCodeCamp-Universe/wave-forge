@@ -1830,9 +1830,15 @@ describe('App track menu actions', () => {
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
-    expect(screen.getByText('This track uses Drum Kit. Open Drum Editor?')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Open Drum Editor' }))
-    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
+    const drumKitMessage = screen.getByText('This track uses Drum Kit.')
+    expect(drumKitMessage).toBeInTheDocument()
+    expect(drumKitMessage).toHaveClass('piano-roll__empty')
+    expect(screen.queryByText('Kit')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open Drum Editor' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    expect(screen.getByText('This track uses Drum Kit.')).toBeInTheDocument()
 
     expect(screen.getAllByText('Drum Track 2').length).toBeGreaterThan(0)
 

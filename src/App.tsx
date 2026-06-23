@@ -8150,15 +8150,8 @@ function App() {
             ) : activeTab === 'piano' ? (
               isSelectedEditorTrackDrumKit ? (
                 <div className="piano-roll">
-                  <div className="piano-roll__empty">
-                    <p>This track uses Drum Kit. Open Drum Editor?</p>
-                    <button
-                      type="button"
-                      className="piano-roll__tool-btn"
-                      onClick={showDrumEditorTab}
-                    >
-                      Open Drum Editor
-                    </button>
+                  <div className="piano-roll__empty" role="status">
+                    This track uses Drum Kit.
                   </div>
                 </div>
               ) : (
