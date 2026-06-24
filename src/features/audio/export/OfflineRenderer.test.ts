@@ -1121,6 +1121,61 @@ describe('OfflineRenderer', () => {
     expect(automatedGain?.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.75, 2)
   })
 
+  it('samples shaped volume automation during offline rendering', async () => {
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.tracks = [
+      {
+        id: 'track-1',
+        name: 'Track 1',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        automationLanes: [
+          {
+            id: 'track-volume:track-1',
+            target: { type: 'track-volume', trackId: 'track-1' },
+            points: [
+              { id: 'point-a', beat: 0, value: 0, curveType: 'ease-in' },
+              { id: 'point-b', beat: 4, value: 1 },
+            ],
+          },
+        ],
+        clips: [
+          {
+            id: 'clip-a',
+            name: 'A',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#99c9ff',
+            audioBufferId: 'audio-a',
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    await renderer.render(
+      timeline,
+      new Map<string, Blob>([['audio-a', new Blob(['a'])]]),
+      createConfig()
+    )
+
+    const automatedGain = createdGainNodes.find((node) =>
+      node.gain.setValueAtTime.mock.calls.some((call) => call[0] === 0 && call[1] === 0)
+    )
+    const rampCalls = automatedGain?.gain.linearRampToValueAtTime.mock.calls ?? []
+
+    expect(rampCalls.length).toBeGreaterThan(2)
+    expect(rampCalls.some((call) => call[0] > 0 && call[0] < 1 && call[1] > 0 && call[1] < 2)).toBe(
+      true
+    )
+  })
+
   it('does not schedule clips for muted tracks', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()

@@ -3,8 +3,10 @@ import { createTimePosition } from '../../timeline/types'
 import {
   findAutomationLane,
   interpolateAutomationValue,
+  sampleAutomationPoints,
   sortAutomationPoints,
 } from '../../timeline/automation'
+import type { AutomationPoint } from '../../timeline/types'
 import { durationTimePositionToBeats, timePositionToSeconds } from '../../timeline/operations'
 import { getEffectiveTrackControls, isFolderTrack } from '../../timeline/trackFolders'
 import type { MixerInsertSlot } from '../../mixer/types'
@@ -695,24 +697,21 @@ export class OfflineRenderer {
     timeline: TimelineState,
     config: RenderConfig,
     audioParam: AudioParam,
-    points: Array<{ beat: number; value: number }> | undefined,
+    points: AutomationPoint[] | undefined,
     defaultValue: number
   ): void {
-    const sortedPoints = [...(points ?? [])].sort((a, b) => a.beat - b.beat)
+    const sortedPoints = sortAutomationPoints(points ?? [])
     if (sortedPoints.length === 0) return
 
     const startBeat = (config.startTime * timeline.bpm) / 60
     const endBeat = ((config.startTime + config.duration) * timeline.bpm) / 60
+    const sampledPoints = sampleAutomationPoints(sortedPoints, startBeat, endBeat, defaultValue)
     audioParam.setValueAtTime(
-      interpolateAutomationValue(
-        sortedPoints as Array<{ id: string; beat: number; value: number }>,
-        startBeat,
-        defaultValue
-      ),
+      interpolateAutomationValue(sortedPoints, startBeat, defaultValue),
       context.currentTime
     )
 
-    sortedPoints
+    sampledPoints
       .filter((point) => point.beat >= startBeat && point.beat <= endBeat)
       .forEach((point) => {
         const time = Math.max(0, ((point.beat - startBeat) * 60) / timeline.bpm)
@@ -886,10 +885,11 @@ export class OfflineRenderer {
     const startBeat = (config.startTime * timeline.bpm) / 60
     const endBeat = ((config.startTime + config.duration) * timeline.bpm) / 60
     const startValue = baseGain * interpolateAutomationValue(points, startBeat, track.volume)
+    const sampledPoints = sampleAutomationPoints(points, startBeat, endBeat, track.volume)
 
     audioParam.setValueAtTime(startValue, 0)
 
-    points
+    sampledPoints
       .filter((point) => point.beat >= startBeat && point.beat <= endBeat)
       .forEach((point) => {
         const time = Math.max(0, ((point.beat - startBeat) * 60) / timeline.bpm)

@@ -358,6 +358,37 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     engine.dispose()
   })
 
+  it('applies shaped automation curves to live playback interpolation', () => {
+    let timeline = createTimeline()
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-a',
+        beat: 0,
+        value: 0,
+        curveType: 'ease-in',
+      }
+    )
+    timeline = setAutomationPoint(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      {
+        id: 'volume-b',
+        beat: 4,
+        value: 1,
+      }
+    )
+
+    const engine = new MultiTrackPlaybackEngine()
+    engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+    engine.applyAutomation(timeline, 2)
+
+    expect(engine.getTrackChain('track-1')?.gain.gain.value).toBeLessThan(0.5)
+
+    engine.dispose()
+  })
+
   it('applies EQ and insert parameter automation to live effects', () => {
     let timeline = createTimeline()
     let mixerState = createMixerStateFromTracks(timeline.tracks)

@@ -40,7 +40,13 @@ export interface AutomationPoint {
   id: string
   beat: number
   value: number
+  curveAmount?: number
+  curveType?: AutomationCurveType
 }
+
+export type AutomationDisplayMode = 'overlay' | 'lane'
+
+export type AutomationCurveType = 'linear' | 'ease-in' | 'ease-out' | 'exponential' | 'logarithmic'
 
 export interface TempoEvent {
   id: string
@@ -74,6 +80,7 @@ export interface AutomationLane {
   target: AutomationTarget
   points: AutomationPoint[]
   collapsed?: boolean
+  displayMode?: AutomationDisplayMode
 }
 
 export type TrackInstrumentWaveform = 'sine' | 'triangle' | 'square' | 'sawtooth'

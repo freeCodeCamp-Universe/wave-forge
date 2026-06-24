@@ -7,7 +7,7 @@ import {
   type DragEvent,
   type RefObject,
 } from 'react'
-import { MapPin, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
+import { ChevronDown, MapPin, Search, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
 import {
   TimelineCanvas,
   TRACK_HEIGHT,
@@ -17,6 +17,7 @@ import {
   MARKER_TAB_MAX_WIDTH,
   getAutomationLaneHeight,
   getAutomationLaneLabel,
+  getAutomationLaneColor,
   getAutomationLaneTargetKey,
   getAutomationTargetsForTrack,
   useTimelineScroll,
@@ -26,7 +27,14 @@ import {
   getTrackTop,
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
-import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../types'
+import type {
+  AutomationDisplayMode,
+  AutomationTarget,
+  Clip,
+  TimelineState,
+  TimePosition,
+} from '../types'
+import { findAutomationLane, getAutomationDisplayMode } from '../automation'
 import {
   getMeasureBeatLength,
   beatsToTimePosition,
@@ -83,6 +91,113 @@ type TimelineQuickSendControls = {
   destinations: TimelineQuickSendDestination[]
 }
 
+type AutomationPickerGroupName =
+  | 'Track'
+  | 'EQ'
+  | 'Delay'
+  | 'Filter'
+  | 'Compressor'
+  | 'Send Levels'
+  | 'Other'
+
+type AutomationPickerOption = {
+  target: AutomationTarget
+  key: string
+  group: AutomationPickerGroupName
+  label: string
+  searchText: string
+  isActive: boolean
+}
+
+const AUTOMATION_PICKER_GROUPS: AutomationPickerGroupName[] = [
+  'Track',
+  'EQ',
+  'Delay',
+  'Filter',
+  'Compressor',
+  'Send Levels',
+  'Other',
+]
+
+const getAutomationPickerGroup = (target: AutomationTarget): AutomationPickerGroupName => {
+  if (target.type === 'track-volume' || target.type === 'track-pan') return 'Track'
+  if (target.type === 'eq-band') return 'EQ'
+  if (target.type === 'send-level') return 'Send Levels'
+  if (target.type === 'effect-param') {
+    if (target.effectName === 'delay') return 'Delay'
+    if (target.effectName === 'filter') return 'Filter'
+    if (target.effectName === 'compressor') return 'Compressor'
+  }
+  return 'Other'
+}
+
+const getAutomationPickerLabel = (target: AutomationTarget): string => {
+  if (target.type === 'track-volume') return 'Volume'
+  if (target.type === 'track-pan') return 'Pan'
+  if (target.type === 'eq-band') {
+    if (target.band === 'low') return 'Low'
+    if (target.band === 'mid') return 'Mid'
+    return 'High'
+  }
+  if (target.type === 'send-level') return target.sendName ?? 'Send'
+  if (target.type === 'effect-param') {
+    if (target.parameterId === 'delayTime') return 'Time'
+    return target.parameterName ?? getAutomationLaneLabel(target).replace(/^(Delay|Filter|Compressor)\s+/, '')
+  }
+  return getAutomationLaneLabel(target)
+}
+
+const getAutomationPickerOptions = (
+  track: TimelineState['tracks'][number],
+  automationLaneTargets: AutomationTarget[] = [],
+  automationParameterTargets: AutomationTarget[] = []
+): AutomationPickerOption[] => {
+  const activeKeys = new Set(
+    getAutomationTargetsForTrack(track, automationLaneTargets).map((target) =>
+      getAutomationLaneTargetKey(target)
+    )
+  )
+  const availableTargets = [
+    { type: 'track-volume' as const, trackId: track.id },
+    { type: 'track-pan' as const, trackId: track.id },
+    ...automationParameterTargets,
+    ...automationLaneTargets.filter((target) => target.type === 'send-level'),
+  ]
+  const seenKeys = new Set<string>()
+
+  return availableTargets
+    .map((target) => {
+      const key = getAutomationLaneTargetKey(target)
+      const group = getAutomationPickerGroup(target)
+      const label = getAutomationPickerLabel(target)
+
+      return {
+        target,
+        key,
+        group,
+        label,
+        searchText: `${group} ${label} ${getAutomationLaneLabel(target)} ${key}`.toLowerCase(),
+        isActive: activeKeys.has(key),
+      }
+    })
+    .filter((option) => {
+      if (seenKeys.has(option.key)) return false
+      seenKeys.add(option.key)
+      return true
+    })
+}
+
+const getAutomationLaneColorStyle = (target: AutomationTarget): CSSProperties => {
+  const color = getAutomationLaneColor(target)
+
+  return {
+    '--automation-color': color.accent,
+    '--automation-color-line': color.line,
+    '--automation-color-fill': color.fill,
+    '--automation-color-border': color.border,
+  } as CSSProperties
+}
+
 interface TimelineProps {
   timeline: TimelineState
   playheadBeat?: number
@@ -92,6 +207,11 @@ interface TimelineProps {
   onSelectedClipIdsChange?: (clipIds: string[]) => void
   onClipContextMenu?: (event: React.MouseEvent, clipId: string) => void
   onMarkerContextMenu?: (event: React.MouseEvent, markerId: string) => void
+  onAutomationPointContextMenu?: (
+    event: { clientX: number; clientY: number; preventDefault: () => void },
+    target: AutomationTarget,
+    pointId: string
+  ) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onTimelineChange?: (timeline: TimelineState) => void
   onTimeSelectionChange?: (timeline: TimelineState) => void
@@ -126,6 +246,10 @@ interface TimelineProps {
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
+  onAutomationLaneDisplayModeChange?: (
+    target: AutomationTarget,
+    displayMode: AutomationDisplayMode
+  ) => void
   onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
   onAudioFilesDrop?: (files: File[], drop: { trackId: string | null; beat: number }) => void
@@ -141,6 +265,7 @@ export const Timeline = ({
   onSelectedClipIdsChange,
   onClipContextMenu,
   onMarkerContextMenu,
+  onAutomationPointContextMenu,
   onClipChange,
   onTimelineChange,
   onTimeSelectionChange,
@@ -175,6 +300,7 @@ export const Timeline = ({
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
+  onAutomationLaneDisplayModeChange,
   onAutomationTargetAdd,
   onSampleDrop,
   onAudioFilesDrop,
@@ -194,12 +320,19 @@ export const Timeline = ({
     trackId: string
     destinationChannelId: string
   } | null>(null)
+  const [automationPickerTrackId, setAutomationPickerTrackId] = useState<string | null>(null)
+  const [automationPickerSearch, setAutomationPickerSearch] = useState('')
   const canvasAreaRef = useRef<HTMLDivElement>(null)
   const handledViewCommandIdRef = useRef<number | null>(null)
   const handledMarkerCommandIdRef = useRef<number | null>(null)
   const selectedTrackId = externalSelectedTrackId ?? localSelectedTrackId
   const renamingMarker = (timeline.markers ?? []).find((marker) => marker.id === renamingMarkerId)
   const visibleTracks = getVisibleTracks(timeline)
+
+  const closeAutomationPicker = useCallback(() => {
+    setAutomationPickerTrackId(null)
+    setAutomationPickerSearch('')
+  }, [])
 
   const handleZoomIn = useCallback(() => {
     setZoom(viewport.zoom * 1.25)
@@ -240,6 +373,27 @@ export const Timeline = ({
 
     setViewport({ ...viewport, beatsPerBar, timeSignature: timeline.timeSignature })
   }, [setViewport, timeline.timeSignature, viewport])
+
+  useEffect(() => {
+    if (!automationPickerTrackId) return
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (target?.closest('.timeline-track-controls__automation-picker-wrap')) return
+      closeAutomationPicker()
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeAutomationPicker()
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [automationPickerTrackId, closeAutomationPicker])
 
   useEffect(() => {
     setScrollX(0)
@@ -689,6 +843,28 @@ export const Timeline = ({
               track,
               automationLaneTargetsByTrack[track.id]
             )
+            const overlayTargets = targets.filter(
+              (target) =>
+                getAutomationDisplayMode(findAutomationLane(timeline, target), target) === 'overlay'
+            )
+            const laneTargets = targets.filter(
+              (target) =>
+                getAutomationDisplayMode(findAutomationLane(timeline, target), target) === 'lane'
+            )
+            const automationPickerOptions = getAutomationPickerOptions(
+              track,
+              automationLaneTargetsByTrack[track.id],
+              automationParameterTargetsByTrack[track.id]
+            )
+            const automationPickerQuery = automationPickerSearch.trim().toLowerCase()
+            const automationPickerGroups = AUTOMATION_PICKER_GROUPS.map((group) => ({
+              group,
+              options: automationPickerOptions.filter(
+                (option) =>
+                  option.group === group &&
+                  (!automationPickerQuery || option.searchText.includes(automationPickerQuery))
+              ),
+            })).filter(({ options }) => options.length > 0)
             const dropBefore =
               trackDragState?.sourceTrackId !== track.id && trackDragState?.dropIndex === index
             const dropAfter =
@@ -697,7 +873,7 @@ export const Timeline = ({
             return (
               <div key={track.id}>
                 <div
-                  className={`timeline-track-controls__row${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
+                  className={`timeline-track-controls__row${automationVisible && !isFolderTrack(track) ? ' timeline-track-controls__row--automation-visible' : ''}${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
                   style={
                     {
                       top: trackTop,
@@ -906,62 +1082,171 @@ export const Timeline = ({
                     </div>
                   ) : null}
                   {automationVisible && !isFolderTrack(track) ? (
-                    <select
-                      className="timeline-track-controls__automation-picker"
-                      aria-label={`Add automation parameter for ${track.name}`}
-                      value=""
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => {
-                        event.stopPropagation()
-                        const target = automationParameterTargetsByTrack[track.id]?.find(
-                          (item) => getAutomationLaneTargetKey(item) === event.target.value
-                        )
-                        if (target) {
-                          onAutomationTargetAdd?.(target)
-                        }
-                        event.currentTarget.value = ''
-                      }}
-                    >
-                      <option value="">Param...</option>
-                      {(automationParameterTargetsByTrack[track.id] ?? [])
-                        .filter(
-                          (target) =>
-                            !targets.some(
-                              (activeTarget) =>
-                                getAutomationLaneTargetKey(activeTarget) ===
-                                getAutomationLaneTargetKey(target)
+                    <>
+                      <div
+                        className="timeline-track-controls__automation-picker-wrap"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          className="timeline-track-controls__automation-picker"
+                          aria-label={`Add automation parameter for ${track.name}`}
+                          aria-expanded={automationPickerTrackId === track.id}
+                          aria-haspopup="dialog"
+                          onClick={() => {
+                            setAutomationPickerTrackId((current) =>
+                              current === track.id ? null : track.id
                             )
-                        )
-                        .map((target) => (
-                          <option
-                            key={getAutomationLaneTargetKey(target)}
-                            value={getAutomationLaneTargetKey(target)}
+                            setAutomationPickerSearch('')
+                          }}
+                        >
+                          <span>Param</span>
+                          <ChevronDown size={12} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                        {automationPickerTrackId === track.id ? (
+                          <div
+                            className="timeline-automation-picker"
+                            role="dialog"
+                            aria-label={`Automation parameter picker for ${track.name}`}
+                            onKeyDown={(event) => {
+                              if (event.key === 'Escape') {
+                                event.stopPropagation()
+                                closeAutomationPicker()
+                              }
+                            }}
                           >
-                            {getAutomationLaneLabel(target)}
-                          </option>
-                        ))}
-                    </select>
+                            <label className="timeline-automation-picker__search">
+                              <Search size={12} strokeWidth={2.2} aria-hidden="true" />
+                              <input
+                                type="search"
+                                value={automationPickerSearch}
+                                aria-label={`Search automation parameters for ${track.name}`}
+                                placeholder="Search"
+                                autoFocus
+                                onChange={(event) => setAutomationPickerSearch(event.target.value)}
+                              />
+                            </label>
+                            <div className="timeline-automation-picker__groups">
+                              {automationPickerGroups.length > 0 ? (
+                                automationPickerGroups.map(({ group, options }) => (
+                                  <section
+                                    key={group}
+                                    className="timeline-automation-picker__group"
+                                    role="region"
+                                    aria-label={group}
+                                  >
+                                    <h4>{group}</h4>
+                                    <div className="timeline-automation-picker__options">
+                                      {options.map((option) => (
+                                        <button
+                                          key={option.key}
+                                          type="button"
+                                          className={
+                                            option.isActive
+                                              ? 'timeline-automation-picker__option timeline-automation-picker__option--active'
+                                              : 'timeline-automation-picker__option'
+                                          }
+                                          style={getAutomationLaneColorStyle(option.target)}
+                                          disabled={option.isActive}
+                                          aria-label={
+                                            option.isActive
+                                              ? `${option.label} automation already added for ${track.name}`
+                                              : `Add ${getAutomationLaneLabel(option.target)} automation for ${track.name}`
+                                          }
+                                          onClick={() => {
+                                            onAutomationTargetAdd?.(option.target)
+                                            closeAutomationPicker()
+                                          }}
+                                        >
+                                          <span>{option.label}</span>
+                                          {option.isActive ? <em>Added</em> : null}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  </section>
+                                ))
+                              ) : (
+                                <p className="timeline-automation-picker__empty">No parameters</p>
+                              )}
+                            </div>
+                          </div>
+                        ) : null}
+                      </div>
+                      {overlayTargets.length > 0 ? (
+                        <div className="timeline-track-controls__automation-overlays">
+                          {overlayTargets.map((target) => (
+                            <label
+                              key={getAutomationLaneTargetKey(target)}
+                              className="timeline-track-controls__automation-mode"
+                              style={getAutomationLaneColorStyle(target)}
+                            >
+                              <span>{getAutomationLaneLabel(target)}</span>
+                              <select
+                                aria-label={`${getAutomationLaneLabel(target)} automation display mode for ${track.name}`}
+                                value="overlay"
+                                onClick={(event) => event.stopPropagation()}
+                                onChange={(event) => {
+                                  event.stopPropagation()
+                                  onAutomationLaneDisplayModeChange?.(
+                                    target,
+                                    event.target.value as AutomationDisplayMode
+                                  )
+                                }}
+                              >
+                                <option value="overlay">Overlay</option>
+                                <option value="lane">Lane</option>
+                              </select>
+                            </label>
+                          ))}
+                        </div>
+                      ) : null}
+                    </>
                   ) : null}
                 </div>
                 {automationVisible
-                  ? targets.map((target) => {
-                      const height = getAutomationLaneHeight(timeline, target)
+                  ? laneTargets.map((target, laneIndex) => {
+                      const height = getAutomationLaneHeight(timeline, target, laneIndex)
                       const top = laneTop
                       laneTop += height
                       return (
-                        <button
+                        <div
                           key={`${track.id}:${getAutomationLaneLabel(target)}:${top}`}
-                          type="button"
-                          className="timeline-track-controls__automation-lane"
-                          style={{ top, height }}
-                          onClick={(event) => {
-                            event.stopPropagation()
-                            onAutomationLaneCollapseToggle?.(target)
-                          }}
+                          className={`timeline-track-controls__automation-lane${
+                            height < 30 ? ' timeline-track-controls__automation-lane--compact' : ''
+                          }`}
+                          style={{ top, height, ...getAutomationLaneColorStyle(target) }}
                         >
-                          <span aria-hidden="true">{height < 30 ? '▸' : '▾'}</span>
-                          {getAutomationLaneLabel(target)}
-                        </button>
+                          <button
+                            type="button"
+                            className="timeline-track-controls__automation-lane-toggle"
+                            aria-expanded={height >= 30}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              onAutomationLaneCollapseToggle?.(target)
+                            }}
+                          >
+                            <span aria-hidden="true">{height < 30 ? '▸' : '▾'}</span>
+                            <span className="timeline-track-controls__automation-lane-label">
+                              {getAutomationLaneLabel(target)}
+                            </span>
+                          </button>
+                          <select
+                            className="timeline-track-controls__automation-lane-mode"
+                            aria-label={`${getAutomationLaneLabel(target)} automation display mode for ${track.name}`}
+                            value="lane"
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={(event) => {
+                              event.stopPropagation()
+                              onAutomationLaneDisplayModeChange?.(
+                                target,
+                                event.target.value as AutomationDisplayMode
+                              )
+                            }}
+                          >
+                            <option value="overlay">Overlay</option>
+                            <option value="lane">Lane</option>
+                          </select>
+                        </div>
                       )
                     })
                   : null}
@@ -984,6 +1269,7 @@ export const Timeline = ({
           onClipResize={handleClipResize}
           onClipChange={onClipChange}
           onClipContextMenu={onClipContextMenu}
+          onAutomationPointContextMenu={onAutomationPointContextMenu}
           onSeek={handleSeek}
           onAddMarker={handleAddMarker}
           onMarkerMove={handleMarkerMove}

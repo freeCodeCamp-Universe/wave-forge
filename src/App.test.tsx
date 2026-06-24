@@ -1047,6 +1047,39 @@ describe('App undo and redo history', () => {
     expect(getFirstSavedClip().name).toBe('Verse Pattern')
   })
 
+  it('opens automation point context menu actions from the timeline', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.mouseUp(canvas)
+    fireEvent.contextMenu(canvas, { clientX: 280, clientY: 82 })
+
+    const menu = screen.getByRole('menu', { name: 'Automation point context menu' })
+    expect(within(menu).getByRole('button', { name: 'Delete Point Delete' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Reset Value' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Convert To Curve' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Insert Shape' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Fade In' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Sidechain Duck' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Copy Value' })).toBeInTheDocument()
+    expect(within(menu).getByRole('button', { name: 'Paste Value' })).toBeInTheDocument()
+
+    fireEvent.click(within(menu).getByRole('button', { name: 'Fade In' }))
+    fireEvent.contextMenu(canvas, { clientX: 480, clientY: 50 })
+    expect(screen.getByRole('menu', { name: 'Automation point context menu' })).toBeInTheDocument()
+
+    fireEvent.keyDown(window, { key: 'Escape' })
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
+    fireEvent.contextMenu(canvas, { clientX: 480, clientY: 50 })
+
+    expect(
+      screen.queryByRole('menu', { name: 'Automation point context menu' })
+    ).not.toBeInTheDocument()
+  })
+
   it('renames a track from the inspector and syncs mixer and recording labels', async () => {
     render(<App />)
 
@@ -2184,19 +2217,25 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     fireEvent.change(screen.getByLabelText('Add device'), { target: { value: 'filter' } })
     fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
-    fireEvent.change(screen.getByLabelText('Add automation parameter for Audio Track 1'), {
-      target: { value: 'effect-param:track-1:track-1-insert-1:cutoff' },
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add automation parameter for Audio Track 1' })
+    )
+    fireEvent.change(screen.getByLabelText('Search automation parameters for Audio Track 1'), {
+      target: { value: 'cutoff' },
     })
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add Filter Cutoff automation for Audio Track 1' })
+    )
 
-    expect(screen.getByRole('button', { name: /filter Cutoff/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Filter Cutoff/ })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
-    expect(screen.queryByRole('button', { name: /filter Cutoff/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Filter Cutoff/ })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
     fireEvent.click(screen.getByRole('button', { name: 'Redo ⌘⇧Z' }))
-    expect(screen.getByRole('button', { name: /filter Cutoff/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Filter Cutoff/ })).toBeInTheDocument()
   })
 
   it('creates MIDI clips on MIDI tracks and not audio tracks', async () => {

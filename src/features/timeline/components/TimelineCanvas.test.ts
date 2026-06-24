@@ -3,9 +3,15 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   TRACK_HEADER_WIDTH,
   getAutomationLaneRects,
+  getAutomationLaneColor,
   getAutomationLaneLabel,
+  getAutomationLaneTargetKey,
+  getAutomationOverlayRects,
   getAutomationLaneValueRange,
+  getAutomationPreviewSamples,
   getAutomationTargetsForTrack,
+  formatAutomationValueLabel,
+  getTrackRowHeight,
   getAutomationValueFromY,
   getAutomationYFromValue,
   clampTimelineScrollLeft,
@@ -28,6 +34,7 @@ import {
 import type { Clip } from '../types'
 import { createClip, createTimelineState, createTrack } from '../types'
 import { getMarkerDisplayColor, getMarkerSectionRegions } from '../markers'
+import { setAutomationLaneCollapsed, setAutomationLaneDisplayMode } from '../automation'
 
 describe('marker section regions', () => {
   it('derives compact song section regions from consecutive markers', () => {
@@ -231,9 +238,7 @@ describe('timeline grid coordinates', () => {
       [8, '3'],
     ])
     expect(
-      ticks
-        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
-        .map((tick) => tick.beat)
+      ticks.filter((tick) => tick.type === 'beat' && tick.bar === 1).map((tick) => tick.beat)
     ).toEqual([1, 2, 3])
   })
 
@@ -247,9 +252,7 @@ describe('timeline grid coordinates', () => {
         .slice(0, 4)
     ).toEqual([0, 3, 6, 9])
     expect(
-      ticks
-        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
-        .map((tick) => tick.beat)
+      ticks.filter((tick) => tick.type === 'beat' && tick.bar === 1).map((tick) => tick.beat)
     ).toEqual([1, 2])
   })
 
@@ -292,9 +295,7 @@ describe('timeline grid coordinates', () => {
         .slice(0, 3)
     ).toEqual([0, 5, 10])
     expect(
-      ticks
-        .filter((tick) => tick.type === 'beat' && tick.bar === 1)
-        .map((tick) => tick.beat)
+      ticks.filter((tick) => tick.type === 'beat' && tick.bar === 1).map((tick) => tick.beat)
     ).toEqual([1, 2, 3, 4])
   })
 })
@@ -380,21 +381,84 @@ describe('audio clip fade handle interaction geometry', () => {
 })
 
 describe('automation lane geometry', () => {
-  it('renders volume and pan lane rects beneath the track row', () => {
+  it('defaults volume automation to overlay while pan uses lane space', () => {
     const timeline = createTimelineState()
     timeline.tracks = [createTrack('track-1', 'Track 1')]
 
     const rects = getAutomationLaneRects(timeline, true)
+    const overlays = getAutomationOverlayRects(timeline, true)
 
-    expect(rects).toHaveLength(2)
+    expect(overlays).toHaveLength(1)
+    expect(overlays[0]).toEqual(
+      expect.objectContaining({
+        trackId: 'track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        top: 42,
+        height: 80,
+        displayMode: 'overlay',
+      })
+    )
+    expect(rects).toHaveLength(1)
     expect(rects[0]).toEqual(
       expect.objectContaining({
         trackId: 'track-1',
+        target: { type: 'track-pan', trackId: 'track-1' },
         top: 122,
         height: 42,
+        displayMode: 'lane',
       })
     )
+    expect(getTrackRowHeight(timeline, timeline.tracks[0], true)).toBe(122)
+  })
+
+  it('can promote volume automation to lane mode', () => {
+    let timeline = createTimelineState()
+    timeline.tracks = [createTrack('track-1', 'Track 1')]
+    timeline = setAutomationLaneDisplayMode(
+      timeline,
+      { type: 'track-volume', trackId: 'track-1' },
+      'lane'
+    )
+
+    const rects = getAutomationLaneRects(timeline, true)
+    const overlays = getAutomationOverlayRects(timeline, true)
+
+    expect(overlays).toHaveLength(0)
+    expect(rects.map((rect) => rect.target.type)).toEqual(['track-volume', 'track-pan'])
+    expect(rects.map((rect) => rect.height)).toEqual([42, 22])
+    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true])
     expect(rects[1].top).toBe(rects[0].bottom)
+    expect(getTrackRowHeight(timeline, timeline.tracks[0], true)).toBe(144)
+  })
+
+  it('keeps only the first lane expanded by default and honors explicit expansion', () => {
+    let timeline = createTimelineState()
+    timeline.tracks = [createTrack('track-1', 'Track 1')]
+    const targets = [
+      { type: 'eq-band' as const, trackId: 'track-1', band: 'mid' as const, label: 'EQ Mid' },
+      {
+        type: 'effect-param' as const,
+        trackId: 'track-1',
+        effectId: 'insert-filter',
+        effectName: 'filter',
+        parameterId: 'cutoff',
+        parameterName: 'Cutoff',
+      },
+    ]
+
+    let rects = getAutomationLaneRects(timeline, true, { 'track-1': targets })
+
+    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 22])
+    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, true])
+    expect(getTrackRowHeight(timeline, timeline.tracks[0], true, { 'track-1': targets })).toBe(
+      166
+    )
+
+    timeline = setAutomationLaneCollapsed(timeline, targets[1], false)
+    rects = getAutomationLaneRects(timeline, true, { 'track-1': targets })
+
+    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 42])
+    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, false])
   })
 
   it('maps automation values vertically with pan centered at zero', () => {
@@ -412,6 +476,61 @@ describe('automation lane geometry', () => {
 
     expect(centerY).toBeCloseTo(131)
     expect(getAutomationValueFromY(centerY, rect)).toBeCloseTo(0)
+  })
+
+  it('samples collapsed automation previews only where automation exists', () => {
+    const rect = {
+      laneId: 'track-volume:track-1',
+      trackId: 'track-1',
+      target: { type: 'track-volume' as const, trackId: 'track-1' },
+      top: 110,
+      bottom: 132,
+      height: 22,
+      collapsed: true,
+    }
+    const samples = getAutomationPreviewSamples(
+      [
+        { id: 'point-1', beat: 2, value: 0.25 },
+        { id: 'point-2', beat: 6, value: 0.85 },
+      ],
+      rect,
+      getDefaultViewport(),
+      0,
+      8,
+      1
+    )
+
+    expect(samples[0].beat).toBe(2)
+    expect(samples[samples.length - 1].beat).toBe(6)
+    expect(samples.every((sample) => sample.y >= rect.top + 4 && sample.y <= rect.bottom - 4)).toBe(
+      true
+    )
+  })
+
+  it('caps collapsed automation preview samples for dense projects', () => {
+    const rect = {
+      laneId: 'track-pan:track-1',
+      trackId: 'track-1',
+      target: { type: 'track-pan' as const, trackId: 'track-1' },
+      top: 110,
+      bottom: 132,
+      height: 22,
+      collapsed: true,
+    }
+    const samples = getAutomationPreviewSamples(
+      [
+        { id: 'point-1', beat: 0, value: -1 },
+        { id: 'point-2', beat: 128, value: 1 },
+      ],
+      rect,
+      getDefaultViewport(),
+      0,
+      128,
+      0,
+      24
+    )
+
+    expect(samples).toHaveLength(24)
   })
 
   it('includes send-level targets after the default track lanes', () => {
@@ -432,6 +551,33 @@ describe('automation lane geometry', () => {
     ])
   })
 
+  it('formats automation values for point tooltips', () => {
+    expect(formatAutomationValueLabel({ type: 'track-volume', trackId: 'track-1' }, 0.69)).toBe(
+      'Volume: -3.2 dB'
+    )
+    expect(formatAutomationValueLabel({ type: 'track-pan', trackId: 'track-1' }, -0.2)).toBe(
+      'Pan: L 20%'
+    )
+    expect(
+      formatAutomationValueLabel(
+        {
+          type: 'effect-param',
+          trackId: 'track-1',
+          effectId: 'filter',
+          effectName: 'filter',
+          parameterId: 'cutoff',
+        },
+        1200
+      )
+    ).toBe('Cutoff: 1200 Hz')
+    expect(
+      formatAutomationValueLabel(
+        { type: 'send-level', trackId: 'track-1', sendId: 'send-a', sendName: 'Send' },
+        0.45
+      )
+    ).toBe('Send: 45%')
+  })
+
   it('includes compact EQ and effect automation targets with parameter ranges', () => {
     const track = createTrack('track-1', 'Track 1')
     const targets = getAutomationTargetsForTrack(track, [
@@ -444,20 +590,89 @@ describe('automation lane geometry', () => {
         parameterId: 'cutoff',
         parameterName: 'Cutoff',
       },
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'insert-delay',
+        effectName: 'delay',
+        parameterId: 'feedback',
+        parameterName: 'Feedback',
+      },
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'insert-reverb',
+        effectName: 'reverb',
+        parameterId: 'wet',
+        parameterName: 'Mix',
+      },
+      {
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectId: 'insert-compressor',
+        effectName: 'compressor',
+        parameterId: 'threshold',
+        parameterName: 'Threshold',
+      },
     ])
 
     expect(targets.map(getAutomationLaneLabel)).toEqual([
       'Volume',
       'Pan',
       'EQ Mid',
-      'filter Cutoff',
+      'Filter Cutoff',
+      'Delay Feedback',
+      'Reverb Mix',
+      'Compressor Threshold',
     ])
+    expect(targets.map(getAutomationLaneTargetKey)).toContain(
+      'effect-param:track-1:insert-filter:cutoff'
+    )
     expect(getAutomationLaneValueRange(targets[2])).toEqual({ min: -12, max: 12, defaultValue: 0 })
     expect(getAutomationLaneValueRange(targets[3])).toEqual({
       min: 20,
       max: 20000,
       defaultValue: 1200,
     })
+  })
+
+  it('assigns subtle semantic colors to automation target families', () => {
+    expect(getAutomationLaneColor({ type: 'track-volume', trackId: 'track-1' }).accent).toBe(
+      '#acd157'
+    )
+    expect(getAutomationLaneColor({ type: 'track-pan', trackId: 'track-1' }).accent).toBe(
+      '#dbb8ff'
+    )
+    expect(
+      getAutomationLaneColor({ type: 'eq-band', trackId: 'track-1', band: 'low' }).accent
+    ).toBe('#ffb86c')
+    expect(
+      getAutomationLaneColor({
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectName: 'filter',
+        parameterId: 'cutoff',
+      }).accent
+    ).toBe('#f1be32')
+    expect(
+      getAutomationLaneColor({
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectName: 'delay',
+        parameterId: 'feedback',
+      }).accent
+    ).toBe('#99c9ff')
+    expect(
+      getAutomationLaneColor({
+        type: 'effect-param',
+        trackId: 'track-1',
+        effectName: 'compressor',
+        parameterId: 'threshold',
+      }).accent
+    ).toBe('#ffadad')
+    expect(
+      getAutomationLaneColor({ type: 'send-level', trackId: 'track-1', sendId: 'send-1' }).accent
+    ).toBe('#7de6e8')
   })
 })
 

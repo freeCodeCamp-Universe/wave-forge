@@ -787,8 +787,9 @@ describe('Timeline track controls', () => {
     )
   })
 
-  it('renders compact automation lane labels and delegates collapse toggles', () => {
+  it('renders overlay mode controls and delegates lane collapse toggles', () => {
     const onAutomationLaneCollapseToggle = vi.fn()
+    const onAutomationLaneDisplayModeChange = vi.fn()
 
     render(
       <Timeline
@@ -797,16 +798,114 @@ describe('Timeline track controls', () => {
         onSelectedClipChange={vi.fn()}
         automationVisible={true}
         onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
+        onAutomationLaneDisplayModeChange={onAutomationLaneDisplayModeChange}
       />
     )
 
-    fireEvent.click(screen.getAllByRole('button', { name: /Volume/ })[0])
+    fireEvent.change(screen.getByLabelText('Volume automation display mode for Track 1'), {
+      target: { value: 'lane' },
+    })
+    fireEvent.click(screen.getAllByRole('button', { name: /Pan/ })[0])
 
-    expect(screen.getAllByRole('button', { name: /Pan/ }).length).toBeGreaterThan(0)
+    expect(onAutomationLaneDisplayModeChange).toHaveBeenCalledWith(
+      { type: 'track-volume', trackId: 'track-1' },
+      'lane'
+    )
     expect(onAutomationLaneCollapseToggle).toHaveBeenCalledWith({
-      type: 'track-volume',
+      type: 'track-pan',
       trackId: 'track-1',
     })
+  })
+
+  it('groups and searches automation parameter picker targets', () => {
+    const onAutomationTargetAdd = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        automationParameterTargetsByTrack={{
+          'track-1': [
+            { type: 'eq-band', trackId: 'track-1', band: 'low', label: 'EQ Low' },
+            {
+              type: 'effect-param',
+              trackId: 'track-1',
+              effectId: 'track-1-insert-1',
+              effectName: 'delay',
+              parameterId: 'feedback',
+              parameterName: 'Feedback',
+            },
+            {
+              type: 'effect-param',
+              trackId: 'track-1',
+              effectId: 'track-1-insert-2',
+              effectName: 'filter',
+              parameterId: 'cutoff',
+              parameterName: 'Cutoff',
+            },
+            {
+              type: 'effect-param',
+              trackId: 'track-1',
+              effectId: 'track-1-insert-3',
+              effectName: 'compressor',
+              parameterId: 'ratio',
+              parameterName: 'Ratio',
+            },
+          ],
+        }}
+        automationLaneTargetsByTrack={{
+          'track-1': [
+            {
+              type: 'send-level',
+              trackId: 'track-1',
+              sendId: 'send-1',
+              sendName: 'Send 1',
+            },
+          ],
+        }}
+        onAutomationTargetAdd={onAutomationTargetAdd}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add automation parameter for Track 1' }))
+
+    const picker = screen.getByRole('dialog', {
+      name: 'Automation parameter picker for Track 1',
+    })
+    expect(within(picker).getByRole('region', { name: 'Track' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'EQ' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'Delay' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'Filter' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'Compressor' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'Send Levels' })).toBeInTheDocument()
+    expect(
+      within(picker).getByRole('button', {
+        name: 'Volume automation already added for Track 1',
+      })
+    ).toBeDisabled()
+
+    fireEvent.change(within(picker).getByLabelText('Search automation parameters for Track 1'), {
+      target: { value: 'cutoff' },
+    })
+
+    expect(within(picker).queryByRole('region', { name: 'Delay' })).not.toBeInTheDocument()
+    fireEvent.click(
+      within(picker).getByRole('button', { name: 'Add Filter Cutoff automation for Track 1' })
+    )
+
+    expect(onAutomationTargetAdd).toHaveBeenCalledWith({
+      type: 'effect-param',
+      trackId: 'track-1',
+      effectId: 'track-1-insert-2',
+      effectName: 'filter',
+      parameterId: 'cutoff',
+      parameterName: 'Cutoff',
+    })
+    expect(
+      screen.queryByRole('dialog', { name: 'Automation parameter picker for Track 1' })
+    ).not.toBeInTheDocument()
   })
 
   it('creates, moves, and deletes automation points from the lane canvas', () => {
@@ -843,6 +942,131 @@ describe('Timeline track controls', () => {
     expect(deletedTimeline.tracks[0].automationLanes?.[0].points).toEqual([])
     expect(onAutomationEditStart).toHaveBeenCalled()
     expect(onAutomationEditEnd).toHaveBeenCalled()
+  })
+
+  it('creates editable volume automation points in overlay mode', () => {
+    const onAutomationChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationChange={onAutomationChange}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, { clientX: 280, clientY: 80 })
+
+    const createdTimeline = onAutomationChange.mock.calls[0]?.[0] as TimelineState
+    const lane = createdTimeline.tracks[0].automationLanes?.find(
+      (item) => item.target.type === 'track-volume'
+    )
+
+    expect(lane?.points).toHaveLength(1)
+  })
+
+  it('drags automation curve handles between points', () => {
+    const onAutomationChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-volume:track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        points: [
+          { id: 'volume-a', beat: 0, value: 0 },
+          { id: 'volume-b', beat: 4, value: 1 },
+        ],
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationChange={onAutomationChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 60 })
+    fireEvent.mouseUp(canvas)
+
+    const curvedTimeline = onAutomationChange.mock.calls[
+      onAutomationChange.mock.calls.length - 1
+    ]?.[0] as TimelineState
+    const point = curvedTimeline.tracks[0].automationLanes?.[0].points[0]
+
+    expect(point?.curveAmount).toBeGreaterThan(0)
+    expect(point?.curveType).toBeDefined()
+  })
+
+  it('shows and hides automation value tooltips when hovering points', () => {
+    const timeline = createTimeline()
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-volume:track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        points: [{ id: 'volume-a', beat: 2, value: 0.69 }],
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 70 })
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Volume: -3.2 dB')
+    expect(screen.getByRole('tooltip')).toHaveAttribute('aria-hidden', 'false')
+
+    fireEvent.mouseLeave(canvas)
+
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('')
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveAttribute('aria-hidden', 'true')
+  })
+
+  it('updates automation value tooltip while dragging points and hides on release', () => {
+    const timeline = createTimeline()
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-pan:track-1',
+        target: { type: 'track-pan', trackId: 'track-1' },
+        points: [{ id: 'pan-a', beat: 2, value: -0.2 }],
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationChange={vi.fn()}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 146 })
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 146 })
+
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Pan: L 23%')
+    expect(screen.getByRole('tooltip')).toHaveClass('timeline-automation-tooltip--dragging')
+
+    fireEvent.mouseUp(canvas)
+
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveTextContent('')
+    expect(screen.getByRole('tooltip', { hidden: true })).toHaveAttribute('aria-hidden', 'true')
   })
 
   it('does not expose a playhead follow toggle', () => {
@@ -914,6 +1138,72 @@ describe('Timeline track controls', () => {
 
     expect(onSelectedClipIdsChange).toHaveBeenCalledWith(['clip-1'])
     expect(onClipContextMenu).toHaveBeenCalledWith(expect.any(Object), 'clip-1')
+  })
+
+  it('delegates automation point context menu requests from the canvas', () => {
+    const onAutomationPointContextMenu = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-volume:track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        points: [{ id: 'volume-a', beat: 2, value: 0.5 }],
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationPointContextMenu={onAutomationPointContextMenu}
+      />
+    )
+
+    fireEvent.contextMenu(document.querySelector('canvas')!, {
+      clientX: 280,
+      clientY: 82,
+    })
+
+    expect(onAutomationPointContextMenu).toHaveBeenCalledWith(
+      expect.any(Object),
+      { type: 'track-volume', trackId: 'track-1' },
+      'volume-a'
+    )
+  })
+
+  it('opens the automation point context menu from the keyboard', () => {
+    const onAutomationPointContextMenu = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-volume:track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        points: [{ id: 'volume-a', beat: 2, value: 0.5 }],
+      },
+    ]
+
+    render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationPointContextMenu={onAutomationPointContextMenu}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.mouseUp(canvas)
+    fireEvent.keyDown(canvas, { key: 'F10', shiftKey: true })
+
+    expect(onAutomationPointContextMenu).toHaveBeenCalledWith(
+      expect.any(Object),
+      { type: 'track-volume', trackId: 'track-1' },
+      'volume-a'
+    )
   })
 
   it('delegates track context menu requests from track controls', () => {

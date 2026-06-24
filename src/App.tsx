@@ -2,6 +2,8 @@ import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FileJson, Package, Trash2 } from 'lucide-react'
 import type {
+  AutomationDisplayMode,
+  AutomationPoint,
   AutomationTarget,
   Clip,
   MidiNote,
@@ -136,10 +138,22 @@ import type {
 } from './features/timeline/components'
 import { isEditableTransportShortcutTarget } from './features/ui/transportShortcuts'
 import {
+  AUTOMATION_SHAPE_PRESETS,
+  deleteAutomationPoint,
   findAutomationLane,
+  getAutomationDisplayMode,
+  insertAutomationShapePreset,
   setAutomationLaneCollapsed,
+  setAutomationLaneDisplayMode,
+  updateAutomationPoint,
+  updateAutomationPointCurve,
   updateAutomationLane,
+  type AutomationShapePresetId,
 } from './features/timeline/automation'
+import {
+  getAutomationLaneValueRange,
+  getAutomationTargetsForTrack,
+} from './features/timeline/components/TimelineCanvas'
 import {
   SONG_SECTION_MARKER_NAMES,
   getMarkerDisplayColor,
@@ -224,17 +238,31 @@ type AppContextMenuState =
   | { kind: 'clip'; x: number; y: number; clipId: string }
   | { kind: 'track'; x: number; y: number; trackId: string }
   | { kind: 'marker'; x: number; y: number; markerId: string }
+  | {
+      kind: 'automation-point'
+      x: number
+      y: number
+      target: AutomationTarget
+      pointId: string
+    }
 
 const AUTOMATABLE_INSERT_PARAMS: Partial<
   Record<EffectType, Array<{ parameterId: string; parameterName: string }>>
 > = {
-  filter: [{ parameterId: 'cutoff', parameterName: 'Cutoff' }],
+  filter: [
+    { parameterId: 'cutoff', parameterName: 'Cutoff' },
+    { parameterId: 'resonance', parameterName: 'Resonance' },
+  ],
   reverb: [{ parameterId: 'wet', parameterName: 'Mix' }],
   delay: [
     { parameterId: 'delayTime', parameterName: 'Time' },
     { parameterId: 'feedback', parameterName: 'Feedback' },
+    { parameterId: 'wet', parameterName: 'Mix' },
   ],
-  compressor: [{ parameterId: 'threshold', parameterName: 'Threshold' }],
+  compressor: [
+    { parameterId: 'threshold', parameterName: 'Threshold' },
+    { parameterId: 'ratio', parameterName: 'Ratio' },
+  ],
 }
 
 const getAutomationTargetKey = (target: AutomationTarget): string => {
@@ -889,6 +917,7 @@ function App() {
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null)
   const [selectedClipIds, setSelectedClipIds] = useState<string[]>([])
   const [contextMenu, setContextMenu] = useState<AppContextMenuState | null>(null)
+  const [automationValueClipboard, setAutomationValueClipboard] = useState<number | null>(null)
   const [pendingRenameClipId, setPendingRenameClipId] = useState<string | null>(null)
   const [renameClipName, setRenameClipName] = useState('')
   const [renameClipError, setRenameClipError] = useState<string | null>(null)
@@ -3842,9 +3871,60 @@ function App() {
     (target: AutomationTarget) => {
       recordUndoSnapshot()
       markProjectDirty()
-      setTimeline((current) =>
-        setAutomationLaneCollapsed(current, target, !findAutomationLane(current, target)?.collapsed)
-      )
+      setTimeline((current) => {
+        const trackId = 'trackId' in target ? target.trackId : undefined
+        if (!trackId) {
+          return setAutomationLaneCollapsed(
+            current,
+            target,
+            !(findAutomationLane(current, target)?.collapsed ?? false)
+          )
+        }
+
+        const track = current.tracks.find((item) => item.id === trackId)
+        if (!track) return current
+
+        const laneTargets = getAutomationTargetsForTrack(
+          track,
+          dedupeAutomationTargets([
+            ...(automationLaneTargetsByTrack[trackId] ?? []),
+            ...(track.automationLanes ?? []).map((lane) => lane.target),
+          ])
+        ).filter(
+          (item) => getAutomationDisplayMode(findAutomationLane(current, item), item) === 'lane'
+        )
+        const targetIndex = Math.max(
+          0,
+          laneTargets.findIndex(
+            (item) => getAutomationTargetKey(item) === getAutomationTargetKey(target)
+          )
+        )
+        const isCompact = findAutomationLane(current, target)?.collapsed ?? targetIndex > 0
+        const nextCollapsed = !isCompact
+
+        if (nextCollapsed) {
+          return setAutomationLaneCollapsed(current, target, true)
+        }
+
+        return laneTargets.reduce(
+          (nextTimeline, item) =>
+            setAutomationLaneCollapsed(
+              nextTimeline,
+              item,
+              getAutomationTargetKey(item) !== getAutomationTargetKey(target)
+            ),
+          current
+        )
+      })
+    },
+    [automationLaneTargetsByTrack, markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleAutomationLaneDisplayModeChange = useCallback(
+    (target: AutomationTarget, displayMode: AutomationDisplayMode) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => setAutomationLaneDisplayMode(current, target, displayMode))
     },
     [markProjectDirty, recordUndoSnapshot]
   )
@@ -5570,6 +5650,147 @@ function App() {
     setContextMenu({ kind: 'marker', x: event.clientX, y: event.clientY, markerId })
   }, [])
 
+  const handleAutomationPointContextMenu = useCallback(
+    (
+      event: { clientX: number; clientY: number; preventDefault: () => void },
+      target: AutomationTarget,
+      pointId: string
+    ) => {
+      event.preventDefault()
+      setContextMenu({
+        kind: 'automation-point',
+        x: event.clientX,
+        y: event.clientY,
+        target,
+        pointId,
+      })
+    },
+    []
+  )
+
+  const getAutomationPointDefaultValue = useCallback(
+    (target: AutomationTarget): number => {
+      if (target.type === 'track-volume' && target.trackId) {
+        return timeline.tracks.find((track) => track.id === target.trackId)?.volume ?? 1
+      }
+      if (target.type === 'track-pan' && target.trackId) {
+        return timeline.tracks.find((track) => track.id === target.trackId)?.pan ?? 0
+      }
+      if (target.type === 'eq-band' && target.trackId) {
+        const track = timeline.tracks.find((item) => item.id === target.trackId)
+        if (target.band === 'low') return track?.eqLow ?? 0
+        if (target.band === 'mid') return track?.eqMid ?? 0
+        return track?.eqHigh ?? 0
+      }
+      if (target.type === 'send-level' && target.trackId) {
+        return (
+          mixerState.trackChannels
+            .find((channel) => channel.trackId === target.trackId)
+            ?.sends.find((send) => send.id === target.sendId)?.level ?? 0
+        )
+      }
+      if (target.type === 'effect-param') {
+        if (target.parameterId === 'cutoff') return 1200
+        if (target.parameterId === 'feedback') return 0.3
+        if (target.parameterId === 'delayTime') return 0.25
+        if (target.parameterId === 'threshold') return -24
+        return 0.5
+      }
+      return target.type === 'track-pan' ? 0 : 1
+    },
+    [mixerState.trackChannels, timeline.tracks]
+  )
+
+  const findAutomationPointById = useCallback(
+    (target: AutomationTarget, pointId: string): AutomationPoint | null =>
+      findAutomationLane(timeline, target)?.points.find((point) => point.id === pointId) ?? null,
+    [timeline]
+  )
+
+  const handleDeleteAutomationPoint = useCallback(
+    (target: AutomationTarget, pointId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => deleteAutomationPoint(current, target, pointId))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleResetAutomationPointValue = useCallback(
+    (target: AutomationTarget, pointId: string) => {
+      const point = findAutomationPointById(target, pointId)
+      if (!point) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        updateAutomationPoint(
+          current,
+          target,
+          pointId,
+          point.beat,
+          getAutomationPointDefaultValue(target)
+        )
+      )
+    },
+    [findAutomationPointById, getAutomationPointDefaultValue, markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleConvertAutomationPointToCurve = useCallback(
+    (target: AutomationTarget, pointId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => updateAutomationPointCurve(current, target, pointId, 0.35))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleCopyAutomationPointValue = useCallback(
+    (target: AutomationTarget, pointId: string) => {
+      const point = findAutomationPointById(target, pointId)
+      if (point) {
+        setAutomationValueClipboard(point.value)
+      }
+    },
+    [findAutomationPointById]
+  )
+
+  const handlePasteAutomationPointValue = useCallback(
+    (target: AutomationTarget, pointId: string) => {
+      if (automationValueClipboard === null) return
+
+      const point = findAutomationPointById(target, pointId)
+      if (!point) return
+
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        updateAutomationPoint(current, target, pointId, point.beat, automationValueClipboard)
+      )
+    },
+    [automationValueClipboard, findAutomationPointById, markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleInsertAutomationShapePreset = useCallback(
+    (target: AutomationTarget, pointId: string, presetId: AutomationShapePresetId) => {
+      const point = findAutomationPointById(target, pointId)
+      if (!point) return
+
+      const range = getAutomationLaneValueRange(target)
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) =>
+        insertAutomationShapePreset(current, target, presetId, {
+          startBeat: point.beat,
+          minValue: range.min,
+          maxValue: range.max,
+          durationBeats: 4,
+        })
+      )
+    },
+    [findAutomationPointById, markProjectDirty, recordUndoSnapshot]
+  )
+
   const renameClipById = useCallback(
     (clipId: string) => {
       const clip = timeline.tracks
@@ -5871,6 +6092,62 @@ function App() {
       ]
     }
 
+    if (contextMenu.kind === 'automation-point') {
+      const point = findAutomationPointById(contextMenu.target, contextMenu.pointId)
+
+      return [
+        {
+          id: 'delete-automation-point',
+          label: 'Delete Point',
+          shortcut: 'Delete',
+          danger: true,
+          disabled: !point,
+          onSelect: () => handleDeleteAutomationPoint(contextMenu.target, contextMenu.pointId),
+        },
+        {
+          id: 'reset-automation-value',
+          label: 'Reset Value',
+          disabled: !point,
+          onSelect: () => handleResetAutomationPointValue(contextMenu.target, contextMenu.pointId),
+        },
+        {
+          id: 'convert-automation-curve',
+          label: 'Convert To Curve',
+          disabled: !point,
+          onSelect: () =>
+            handleConvertAutomationPointToCurve(contextMenu.target, contextMenu.pointId),
+        },
+        {
+          id: 'insert-automation-shape',
+          label: 'Insert Shape',
+          disabled: !point,
+          children: AUTOMATION_SHAPE_PRESETS.map((preset) => ({
+            id: `insert-automation-shape-${preset.id}`,
+            label: preset.label,
+            onSelect: () =>
+              handleInsertAutomationShapePreset(
+                contextMenu.target,
+                contextMenu.pointId,
+                preset.id
+              ),
+          })),
+        },
+        {
+          id: 'copy-automation-value',
+          label: 'Copy Value',
+          separatorBefore: true,
+          disabled: !point,
+          onSelect: () => handleCopyAutomationPointValue(contextMenu.target, contextMenu.pointId),
+        },
+        {
+          id: 'paste-automation-value',
+          label: 'Paste Value',
+          disabled: !point || automationValueClipboard === null,
+          onSelect: () => handlePasteAutomationPointValue(contextMenu.target, contextMenu.pointId),
+        },
+      ]
+    }
+
     const track = timeline.tracks.find((item) => item.id === contextMenu.trackId)
     const frozen = Boolean(track?.frozen)
 
@@ -5916,17 +6193,25 @@ function App() {
     duplicateMarkerById,
     handleBounceSelectedTrackInPlace,
     handleConvertSelectedTrackType,
+    handleConvertAutomationPointToCurve,
     handleCopyClips,
+    handleCopyAutomationPointValue,
     handleCutClips,
+    handleDeleteAutomationPoint,
     handleDeleteSelectedClips,
     handleDeleteSelectedTrack,
     handleDuplicateSelectedClips,
     handleDuplicateSelectedTrack,
     handleFreezeSelectedTrack,
+    handleInsertAutomationShapePreset,
     handleSeek,
     handlePasteClips,
+    handlePasteAutomationPointValue,
+    handleResetAutomationPointValue,
     handleSplitSelectedClip,
     handleUnfreezeSelectedTrack,
+    findAutomationPointById,
+    automationValueClipboard,
     nameMarkerSectionById,
     renameClipById,
     renameMarkerById,
@@ -6434,6 +6719,7 @@ function App() {
       onSelectedClipIdsChange={selectClips}
       onClipContextMenu={handleClipContextMenu}
       onMarkerContextMenu={handleMarkerContextMenu}
+      onAutomationPointContextMenu={handleAutomationPointContextMenu}
       onClipChange={handleTimelineClipChange}
       onTimeSelectionChange={handleTimeSelectionChange}
       onCreateMidiClip={handleCreateMidiClip}
@@ -6466,6 +6752,7 @@ function App() {
       onAutomationEditStart={handleAutomationEditStart}
       onAutomationEditEnd={handleAutomationEditEnd}
       onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
+      onAutomationLaneDisplayModeChange={handleAutomationLaneDisplayModeChange}
       onAutomationTargetAdd={handleAutomationTargetAdd}
       onSampleDrop={assignSampleFileToTrack}
       onAudioFilesDrop={handleTimelineAudioFilesDrop}
@@ -8274,7 +8561,7 @@ function App() {
           x={contextMenu.x}
           y={contextMenu.y}
           onClose={closeContextMenu}
-          ariaLabel={`${contextMenu.kind === 'clip' ? 'Clip' : contextMenu.kind === 'track' ? 'Track' : 'Marker'} context menu`}
+          ariaLabel={`${contextMenu.kind === 'clip' ? 'Clip' : contextMenu.kind === 'track' ? 'Track' : contextMenu.kind === 'automation-point' ? 'Automation point' : 'Marker'} context menu`}
         />
       ) : null}
     </div>

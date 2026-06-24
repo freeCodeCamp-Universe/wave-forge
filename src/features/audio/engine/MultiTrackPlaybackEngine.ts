@@ -8,7 +8,12 @@ import {
   getPlayheadPosition,
   midiClipToScheduledNotes,
 } from '../scheduler'
-import { findAutomationLane, interpolateAutomationValue } from '../../timeline/automation'
+import {
+  findAutomationLane,
+  interpolateAutomationValue,
+  sampleAutomationPoints,
+} from '../../timeline/automation'
+import type { AutomationPoint } from '../../timeline/types'
 import { EffectsChain } from '../effects/EffectsChain'
 import { DrumKitInstrument, SamplerInstrument, SimpleSynth } from '../synth'
 import { error as logError } from '../../logging/logger'
@@ -297,6 +302,7 @@ export class MultiTrackPlaybackEngine {
         playheadBeat,
         endBeat,
         timeline.bpm,
+        track.volume,
         (value, audioTime, rampDuration) => {
           const baseGain = this.getTrackGainValue(track, mixerChannel)
           this.rampParamAtTime(
@@ -313,6 +319,7 @@ export class MultiTrackPlaybackEngine {
         playheadBeat,
         endBeat,
         timeline.bpm,
+        mixerChannel?.pan ?? track.pan,
         (value, audioTime, rampDuration) => {
           this.rampParamAtTime(
             chain.panner.pan,
@@ -337,6 +344,7 @@ export class MultiTrackPlaybackEngine {
           playheadBeat,
           endBeat,
           timeline.bpm,
+          send.level,
           (value, audioTime, rampDuration) => {
             this.rampParamAtTime(
               sendGain.gain,
@@ -355,6 +363,7 @@ export class MultiTrackPlaybackEngine {
           playheadBeat,
           endBeat,
           timeline.bpm,
+          this.getAutomationTargetDefaultValue(track, lane.target),
           (value) => {
             this.applyTrackAutomationTarget(chain, lane.target, value)
           }
@@ -1091,14 +1100,15 @@ export class MultiTrackPlaybackEngine {
   }
 
   private scheduleAutomationLane(
-    points: Array<{ beat: number; value: number }>,
+    points: AutomationPoint[],
     playheadBeat: number,
     endBeat: number | undefined,
     bpm: number,
+    defaultValue: number,
     applyValue: (value: number, audioTime: number, rampDuration: number) => void
   ): number {
     let scheduledCount = 0
-    const sortedPoints = [...points].sort((a, b) => a.beat - b.beat)
+    const sortedPoints = sampleAutomationPoints(points, playheadBeat, endBeat, defaultValue)
 
     for (const [index, point] of sortedPoints.entries()) {
       if (point.beat < playheadBeat) continue
