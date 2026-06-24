@@ -6453,6 +6453,7 @@ function App() {
         })()}
       </div>
     ) : null
+  const shouldShowWorkspaceInspector = activeTab !== 'mixer'
 
   const busManagerRows = mixerState.auxBusChannels.map((bus) => {
     const activeSends = mixerState.trackChannels.flatMap((channel) =>
@@ -8549,7 +8550,9 @@ function App() {
               </button>
             </div>
           </div>
-          <div className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer' : ''}`}>
+          <div
+            className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer daw-workspace--full-width' : ''}`}
+          >
             {activeTab === 'arrangement' ? (
               timelineWorkspace
             ) : activeTab === 'piano' ? (
@@ -8646,7 +8649,7 @@ function App() {
                 />
               </Suspense>
             )}
-            {workspaceInspector}
+            {shouldShowWorkspaceInspector ? workspaceInspector : null}
           </div>
         </div>
       </main>

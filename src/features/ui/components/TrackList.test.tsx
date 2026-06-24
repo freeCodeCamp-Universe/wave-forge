@@ -339,6 +339,10 @@ describe('TrackList', () => {
     expect(bodySections[1]).toContain('track-strip__section--meter')
     expect(bodySections[2]).toContain('track-strip__section--fader')
     expect(bodySections[3]).toContain('track-strip__section--pan')
+    expect(container.querySelector('.track-strip--compact .track-strip__section--fader')).not.toBeNull()
+    expect(
+      container.querySelector('.track-strip--compact .track-strip__section--fader .mixer-fader')
+    ).not.toBeNull()
 
     expect(screen.queryByRole('button', { name: 'Expand Delay insert on Track 1' })).toBeNull()
     expect(screen.queryByLabelText('Track 1 send to Reverb')).toBeNull()

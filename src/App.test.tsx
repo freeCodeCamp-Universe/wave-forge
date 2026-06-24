@@ -1108,10 +1108,41 @@ describe('App undo and redo history', () => {
     ).toHaveClass('timeline-track-controls__row--selected')
   })
 
+  it('hides the inspector by default in the mixer and keeps it in editor workspaces', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+    await waitFor(() => expect(document.querySelector('.piano-roll')).toBeInTheDocument())
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Drum Editor' }))
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+    await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
+    expect(document.querySelector('.daw-workspace')).toHaveClass('daw-workspace--full-width')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+  })
+
   it('edits selected clip metadata from the clip inspector', async () => {
     render(<App />)
     await createMidiClipWithNote()
-    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
     expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
     expect(screen.getAllByText('MIDI Track 1').length).toBeGreaterThan(0)
@@ -1316,7 +1347,7 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Select track: Audio Track 1' })).toBeInTheDocument()
   })
 
-  it('syncs selected track state between the timeline, inspector, and mixer', () => {
+  it('syncs selected track state between the timeline, inspector, and mixer', async () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Select track: MIDI Track 1' }))
@@ -1330,16 +1361,22 @@ describe('App undo and redo history', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
+    await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
     const mixerChannels = screen.getByLabelText('Mixer channels')
     const midiMixerStrip = within(mixerChannels).getByText('MIDI Track 1').closest('.track-strip')
     expect(midiMixerStrip).toHaveClass('track-strip--selected')
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
 
     fireEvent.click(within(mixerChannels).getByText('Drum Track 1').closest('.track-strip')!)
 
-    expect(screen.getByLabelText('Track name')).toHaveValue('Drum Track 1')
     expect(within(mixerChannels).getByText('Drum Track 1').closest('.track-strip')).toHaveClass(
       'track-strip--selected'
     )
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+
+    expect(screen.getByLabelText('Track name')).toHaveValue('Drum Track 1')
   })
 
   it('creates an undoable delete-time action from a timeline time selection', () => {

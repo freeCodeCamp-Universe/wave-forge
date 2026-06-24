@@ -165,7 +165,7 @@ describe('MasterStrip send visualization', () => {
   })
 
   it('renders compact bus strips with meter, volume, mute, and solo only', () => {
-    render(
+    const { container } = render(
       <MasterStrip
         name="Room"
         busId="aux-room"
@@ -186,6 +186,10 @@ describe('MasterStrip send visualization', () => {
     expect(screen.getByLabelText('Room volume')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mute Room' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Solo Room' })).toBeInTheDocument()
+    expect(container.querySelector('.master-strip--compact .master-strip__control')).not.toBeNull()
+    expect(
+      container.querySelector('.master-strip--compact .master-strip__control .mixer-fader')
+    ).not.toBeNull()
     expect(screen.queryByRole('button', { name: /Arm track for recording/i })).toBeNull()
 
     expect(screen.queryByRole('button', { name: 'Expand Verb insert on Room' })).toBeNull()
