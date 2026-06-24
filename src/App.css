@@ -1717,51 +1717,6 @@
   text-overflow: ellipsis;
 }
 
-.master-strip__badge {
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 2px 5px;
-  border: 1px solid
-    color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 68%, transparent);
-  border-radius: 3px;
-  background: color-mix(
-    in srgb,
-    var(--bus-color, var(--accent-blue, #99c9ff)) 18%,
-    rgba(10, 10, 35, 0.86)
-  );
-  color: var(--primary-color, #ffffff);
-  font-size: 0.52rem;
-  font-weight: 800;
-  letter-spacing: 0.06em;
-  line-height: 1;
-}
-
-.master-strip__route {
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  color: var(--muted-color, #858591);
-  font-size: 0.58rem;
-  font-weight: 600;
-  letter-spacing: 0;
-  text-transform: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.master-strip__route svg {
-  flex: 0 0 auto;
-}
-
-.master-strip__route-line {
-  flex: 0 0 14px;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.72;
-}
-
 .track-strip__send-amount,
 .master-strip__send-amount {
   flex: 0 0 auto;
@@ -1875,7 +1830,7 @@
 }
 
 .master-meter__clip-reset:disabled {
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .master-meter__clip-reset:not(:disabled):hover,
@@ -1885,19 +1840,6 @@
   box-shadow:
     0 0 0 2px rgba(10, 10, 35, 0.92),
     0 0 0 4px rgba(255, 107, 107, 0.44);
-}
-
-.master-meter__label {
-  max-width: 74px;
-  overflow: hidden;
-  color: rgba(142, 142, 142, 0.9);
-  font-family: var(--font-mono);
-  font-size: 0.5rem;
-  letter-spacing: 0;
-  text-align: center;
-  text-overflow: ellipsis;
-  text-transform: uppercase;
-  white-space: nowrap;
 }
 
 .master-strip__control {
@@ -2499,13 +2441,30 @@
 .track-strip__section--advanced,
 .track-strip__section--eq {
   padding: 0.3rem;
-  background: rgba(10, 10, 35, 0.26);
-  opacity: 0.82;
+  border: 1px solid rgba(153, 201, 255, 0.16);
+  background: rgba(10, 10, 35, 0.72);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 246, 247, 0.04),
+    inset 0 0 0 1px rgba(10, 10, 35, 0.5);
 }
 
 .track-strip__section--routing,
 .track-strip__section--pan {
-  background: rgba(27, 27, 50, 0.66);
+  border: 1px solid rgba(153, 201, 255, 0.18);
+  background: rgba(10, 10, 35, 0.74);
+  box-shadow:
+    inset 0 1px 0 rgba(245, 246, 247, 0.04),
+    inset 0 0 0 1px rgba(10, 10, 35, 0.52);
+}
+
+.track-strip__section--advanced:hover,
+.track-strip__section--advanced:focus-within,
+.track-strip__section--routing:hover,
+.track-strip__section--routing:focus-within,
+.track-strip__section--pan:hover,
+.track-strip__section--pan:focus-within {
+  border-color: rgba(153, 201, 255, 0.34);
+  background: rgba(10, 10, 35, 0.82);
 }
 
 .track-strip__section--fader {
@@ -2535,7 +2494,7 @@
   justify-content: space-between;
   gap: 0.35rem;
   margin: -0.05rem 0 0.4rem;
-  color: var(--muted-color, #858591);
+  color: var(--secondary-color, #dfdfe2);
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: 0.68rem;
@@ -2546,12 +2505,18 @@
   text-transform: uppercase;
 }
 
+.track-strip__section-header:hover,
+.track-strip__section-header:focus-visible {
+  color: var(--primary-color, #ffffff);
+  outline: none;
+}
+
 .track-strip__section-header::-webkit-details-marker {
   display: none;
 }
 
 .track-strip__section-header::after {
-  color: rgba(133, 133, 145, 0.9);
+  color: rgba(153, 201, 255, 0.9);
   content: '▾';
   font-size: 0.72rem;
   line-height: 1;
@@ -2692,6 +2657,12 @@
   font-weight: 600;
 }
 
+.track-strip__section--pan .track-strip__label,
+.track-strip__section--routing .track-strip__label,
+.track-strip__section--advanced .track-strip__label {
+  color: var(--secondary-color, #dfdfe2);
+}
+
 .track-strip__section--fader .track-strip__label,
 .master-strip__control .track-strip__label {
   color: var(--secondary-color, #dfdfe2);
@@ -2735,7 +2706,7 @@
 .track-pan-labels {
   display: flex;
   justify-content: space-between;
-  color: var(--muted-color, #858591);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.62rem;
   line-height: 1;
@@ -2866,10 +2837,10 @@
   width: 100%;
   min-height: 22px;
   padding: 3px 6px;
-  border: 1px solid rgba(153, 201, 255, 0.14);
+  border: 1px solid rgba(153, 201, 255, 0.26);
   border-radius: 4px;
-  background: rgba(42, 42, 64, 0.42);
-  color: var(--muted-color, #858591);
+  background: rgba(27, 27, 50, 0.92);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   line-height: 1.15;
@@ -2892,6 +2863,18 @@
 
 button.mixer-slot {
   cursor: pointer;
+}
+
+button.mixer-slot:hover,
+button.mixer-slot:focus-visible,
+.mixer-slot-row select.mixer-slot:hover,
+.mixer-slot-row select.mixer-slot:focus-visible,
+.mixer-slot-add .mixer-slot:hover,
+.mixer-slot-add .mixer-slot:focus-visible {
+  border-color: rgba(153, 201, 255, 0.56);
+  background: rgba(42, 42, 64, 0.98);
+  color: var(--primary-color, #ffffff);
+  outline: none;
 }
 
 .mixer-slot-row + .mixer-slot-row,
@@ -2935,7 +2918,7 @@ button.mixer-slot {
 .mixer-slot-add svg {
   position: absolute;
   left: 0.42rem;
-  color: var(--muted-color, #858591);
+  color: var(--highlight-color, #99c9ff);
   pointer-events: none;
   z-index: 1;
 }
@@ -2945,9 +2928,9 @@ button.mixer-slot {
 }
 
 .mixer-slot--active {
-  color: var(--secondary-color, #dfdfe2);
-  background: rgba(153, 201, 255, 0.1);
-  border-color: rgba(153, 201, 255, 0.36);
+  color: var(--primary-color, #ffffff);
+  background: rgba(153, 201, 255, 0.14);
+  border-color: rgba(153, 201, 255, 0.48);
   box-shadow: inset 2px 0 0 rgba(153, 201, 255, 0.68);
 }
 
@@ -2973,10 +2956,10 @@ button.mixer-slot {
   width: 100%;
   min-height: 22px;
   padding: 3px 7px;
-  border: 1px solid rgba(153, 201, 255, 0.14);
+  border: 1px solid rgba(153, 201, 255, 0.3);
   border-radius: 4px;
-  background: rgba(42, 42, 64, 0.36);
-  color: rgba(223, 223, 226, 0.76);
+  background: rgba(27, 27, 50, 0.9);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.6rem;
   font-weight: 700;
@@ -2987,14 +2970,16 @@ button.mixer-slot {
 
 .mixer-insert-pill:hover,
 .mixer-insert-pill:focus-visible {
-  border-color: rgba(153, 201, 255, 0.34);
-  background: rgba(153, 201, 255, 0.1);
-  color: var(--secondary-color, #dfdfe2);
+  border-color: rgba(153, 201, 255, 0.6);
+  background: rgba(42, 42, 64, 0.98);
+  color: var(--primary-color, #ffffff);
   outline: none;
 }
 
 .mixer-insert-pill--active {
-  border-color: rgba(153, 201, 255, 0.3);
+  border-color: rgba(153, 201, 255, 0.52);
+  color: var(--primary-color, #ffffff);
+  background: rgba(153, 201, 255, 0.14);
   box-shadow: inset 2px 0 0 rgba(153, 201, 255, 0.62);
 }
 
@@ -3003,9 +2988,9 @@ button.mixer-slot {
   flex-direction: column;
   gap: 4px;
   padding: 5px;
-  border: 1px solid rgba(59, 59, 79, 0.55);
+  border: 1px solid rgba(153, 201, 255, 0.2);
   border-radius: 4px;
-  background: rgba(10, 10, 35, 0.36);
+  background: rgba(10, 10, 35, 0.72);
 }
 
 .mixer-insert-controls__header {
@@ -3024,7 +3009,7 @@ button.mixer-slot {
   grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
   gap: 4px;
-  color: var(--muted-color, #858591);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.58rem;
 }
@@ -3037,12 +3022,19 @@ button.mixer-slot {
 
 .mixer-insert-param select {
   min-height: 22px;
-  border: 1px solid rgba(153, 201, 255, 0.16);
+  border: 1px solid rgba(153, 201, 255, 0.28);
   border-radius: 4px;
-  background: rgba(10, 10, 35, 0.52);
-  color: var(--muted-color);
+  background: rgba(10, 10, 35, 0.82);
+  color: var(--primary-color, #ffffff);
   font-family: var(--font-mono);
   font-size: 0.6rem;
+}
+
+.mixer-insert-param select:hover,
+.mixer-insert-param select:focus-visible {
+  border-color: rgba(153, 201, 255, 0.58);
+  background: rgba(27, 27, 50, 0.96);
+  outline: none;
 }
 
 .mixer-send {
@@ -3050,11 +3042,18 @@ button.mixer-slot {
   grid-template-columns: minmax(0, 1fr) 48px;
   gap: 4px;
   padding: 0.28rem;
+  border: 1px solid rgba(153, 201, 255, 0.22);
   border-radius: 4px;
-  background: rgba(42, 42, 64, 0.28);
-  color: var(--muted-color, #858591);
+  background: rgba(27, 27, 50, 0.88);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.6rem;
+}
+
+.mixer-send:hover,
+.mixer-send:focus-within {
+  border-color: rgba(153, 201, 255, 0.48);
+  background: rgba(42, 42, 64, 0.94);
 }
 
 .mixer-send span {
@@ -3066,7 +3065,7 @@ button.mixer-slot {
 }
 
 .mixer-send em {
-  color: rgba(172, 209, 87, 0.72);
+  color: var(--success-color, #acd157);
   font-style: normal;
 }
 
@@ -3079,12 +3078,22 @@ button.mixer-slot {
 .mixer-routing-select {
   width: 100%;
   min-height: 22px;
-  border: 1px solid rgba(153, 201, 255, 0.16);
+  border: 1px solid rgba(153, 201, 255, 0.32);
   border-radius: 4px;
-  background: rgba(10, 10, 35, 0.52);
-  color: var(--muted-color);
+  background: rgba(10, 10, 35, 0.86);
+  color: var(--primary-color, #ffffff);
+  cursor: pointer;
   font-family: var(--font-mono);
   font-size: 0.6rem;
+}
+
+.mixer-send__mode:hover,
+.mixer-send__mode:focus-visible,
+.mixer-routing-select:hover,
+.mixer-routing-select:focus-visible {
+  border-color: rgba(153, 201, 255, 0.62);
+  background: rgba(27, 27, 50, 0.98);
+  outline: none;
 }
 
 .mixer-send__mode {
@@ -3095,7 +3104,7 @@ button.mixer-slot {
 .mixer-routing-block {
   margin-top: 0.32rem;
   padding-top: 0.32rem;
-  border-top: 1px solid rgba(59, 59, 79, 0.42);
+  border-top: 1px solid rgba(153, 201, 255, 0.18);
 }
 
 .mixer-routing-block__label {
@@ -3103,7 +3112,7 @@ button.mixer-slot {
   align-items: center;
   gap: 0.3rem;
   margin-bottom: 0.24rem;
-  color: rgba(133, 133, 145, 0.76);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.58rem;
   font-weight: 700;
@@ -3113,32 +3122,21 @@ button.mixer-slot {
 
 .mixer-routing-row {
   display: block;
-  color: var(--muted-color);
+  color: var(--secondary-color, #dfdfe2);
   font-family: var(--font-mono);
   font-size: 0.6rem;
-}
-
-.mixer-routing-indicator {
-  margin-top: 0.24rem;
-  color: rgba(153, 201, 255, 0.72);
-  font-family: var(--font-mono);
-  font-size: 0.6rem;
-  font-weight: 700;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .master-strip--aux .master-strip__routing {
   border: 1px solid
-    color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 22%, transparent);
+    color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 36%, transparent);
   background:
     linear-gradient(
       90deg,
-      color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 14%, transparent),
-      rgba(10, 10, 35, 0.38)
+      color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 18%, transparent),
+      rgba(10, 10, 35, 0.64)
     ),
-    rgba(10, 10, 35, 0.42);
+    rgba(10, 10, 35, 0.76);
 }
 
 .master-strip--aux .master-strip__routing .mixer-routing-block__label {
@@ -3150,27 +3148,13 @@ button.mixer-slot {
 }
 
 .master-strip--aux .master-strip__routing .mixer-routing-select {
-  border-color: color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 32%, transparent);
-  background: rgba(10, 10, 35, 0.72);
+  border-color: color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 42%, transparent);
+  background: rgba(10, 10, 35, 0.86);
 }
 
-.master-strip--aux .master-strip__routing .mixer-routing-indicator {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: var(--primary-color, #ffffff);
-}
-
-.master-strip--aux .master-strip__routing .mixer-routing-indicator::before {
-  content: '';
-  flex: 1 1 12px;
-  height: 2px;
-  min-width: 10px;
-  background: linear-gradient(
-    90deg,
-    var(--bus-color, var(--accent-blue, #99c9ff)),
-    color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 38%, transparent)
-  );
+.master-strip--aux .master-strip__routing .mixer-routing-select:hover,
+.master-strip--aux .master-strip__routing .mixer-routing-select:focus-visible {
+  border-color: color-mix(in srgb, var(--bus-color, var(--accent-blue, #99c9ff)) 68%, transparent);
 }
 
 .track-strip__slots {
@@ -5244,13 +5228,23 @@ button.mixer-slot {
   border-radius: 6px;
   -webkit-appearance: none;
   -moz-appearance: none;
-  border: 1px solid rgba(86, 86, 86, 0.38);
+  border: 1px solid rgba(153, 201, 255, 0.32);
   background-image: linear-gradient(
     90deg,
-    rgba(110, 140, 195, 0.8) var(--pan-percent, 50%),
+    rgba(153, 201, 255, 0.88) var(--pan-percent, 50%),
     rgba(10, 10, 35, 0.92) var(--pan-percent, 50%)
   );
-  transition: all 0.3s linear;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
+}
+
+.track-pan-slider:hover,
+.track-pan-slider:focus-visible {
+  border-color: rgba(153, 201, 255, 0.64);
+  box-shadow: 0 0 0 2px rgba(153, 201, 255, 0.14);
+  outline: none;
 }
 
 .track-pan-slider::-webkit-slider-thumb {
@@ -5258,18 +5252,22 @@ button.mixer-slot {
   width: 11px;
   height: 11px;
   border-radius: 50%;
-  background: #6e8cc3;
+  background: var(--highlight-color, #99c9ff);
   cursor: pointer;
   border: 2px solid rgba(10, 10, 35, 0.8);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(153, 201, 255, 0.28);
   transition:
     transform 0.15s ease,
     box-shadow 0.15s ease;
-  visibility: hidden;
+  visibility: visible;
 }
 
-.track-pan-slider:hover::-webkit-slider-thumb {
+.track-pan-slider:hover::-webkit-slider-thumb,
+.track-pan-slider:focus-visible::-webkit-slider-thumb {
   visibility: visible;
+  transform: scale(1.08);
 }
 
 /* Firefox slider styles */
@@ -5289,10 +5287,12 @@ button.mixer-slot {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #6e8cc3;
+  background: var(--highlight-color, #99c9ff);
   cursor: pointer;
   border: 2px solid rgba(10, 10, 35, 0.8);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  box-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.3),
+    0 0 0 1px rgba(153, 201, 255, 0.28);
 }
 
 .track-volume-slider::-moz-range-track,
@@ -7853,7 +7853,6 @@ button.mixer-slot {
 .mixer-routing-select,
 .mixer-routing-block__label,
 .mixer-routing-row,
-.mixer-routing-indicator,
 .track-inspector__name-control,
 .instrument-control__select,
 .clip-inspector__control input[type='text'],

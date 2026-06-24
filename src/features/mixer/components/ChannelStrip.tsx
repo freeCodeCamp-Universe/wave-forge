@@ -230,13 +230,6 @@ export const ChannelStrip = memo(
               </option>
             ))}
           </select>
-          <span className="mixer-routing-indicator">
-            {
-              getMixerOutputDestinations(mixerState, channel.id).find(
-                (destination) => destination.id === channel.outputChannelId
-              )?.name
-            }
-          </span>
         </label>
 
         <div className="mixer-channel__fader-section">

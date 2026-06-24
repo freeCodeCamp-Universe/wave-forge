@@ -83,7 +83,7 @@ describe('MasterStrip send visualization', () => {
     expect(onHoverChange).toHaveBeenNthCalledWith(2, false)
   })
 
-  it('gives aux bus strips distinct identity and route treatment', () => {
+  it('gives aux bus strips distinct identity and keeps routing in the routing controls', () => {
     const { container } = render(
       <MasterStrip
         name="Room"
@@ -101,13 +101,12 @@ describe('MasterStrip send visualization', () => {
 
     expect(strip).toHaveClass('master-strip--aux')
     expect(strip).toHaveStyle({ '--bus-color': '#dbb8ff' })
-    expect(screen.getByText('Aux Bus')).toBeInTheDocument()
-    expect(screen.getByLabelText('Output: Master')).toHaveTextContent('Master')
-    expect(container.querySelector('.master-strip__route-line')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Output: Master')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Room output routing')).toHaveDisplayValue('Master')
     expect(container.querySelector('.master-strip__routing')).toBeInTheDocument()
   })
 
-  it('does not render aux bus identity on the master strip', () => {
+  it('does not render an aux bus badge on the master strip', () => {
     render(
       <MasterStrip name="Master" variant="master" level={0} volume={1} onVolumeChange={vi.fn()} />
     )

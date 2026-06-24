@@ -100,20 +100,7 @@ export function MasterStrip({
       onMouseLeave={() => onHoverChange?.(false)}
     >
       <div className="master-strip__name">
-        {variant === 'aux' ? <span className="master-strip__badge">Aux Bus</span> : null}
         <span className="master-strip__name-text">{name}</span>
-        {!isCompact && outputDestination && variant === 'aux' ? (
-          <span
-            className="master-strip__route"
-            style={outputDestination.color ? { color: outputDestination.color } : undefined}
-            title={`Output: ${outputDestination.name}`}
-            aria-label={`Output: ${outputDestination.name}`}
-          >
-            <Route size={11} strokeWidth={2.2} aria-hidden="true" />
-            <span className="master-strip__route-line" aria-hidden="true" />
-            <span aria-hidden="true">&rarr; {outputDestination.name}</span>
-          </span>
-        ) : null}
         {!isCompact && sendVisualization ? (
           <span
             className="master-strip__send-amount"
@@ -172,18 +159,6 @@ export function MasterStrip({
                 ))}
               </select>
             </label>
-            <div
-              className="mixer-routing-indicator"
-              style={
-                outputDestination?.color
-                  ? {
-                      color: outputDestination.color,
-                    }
-                  : undefined
-              }
-            >
-              {outputDestination?.name}
-            </div>
           </div>
         )}
         <div className="track-strip__section track-strip__section--fader master-strip__control">

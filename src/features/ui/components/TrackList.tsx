@@ -539,26 +539,6 @@ export const TrackList = memo(
                           ))}
                         </select>
                       </label>
-                      <div
-                        className="mixer-routing-indicator"
-                        style={
-                          (track.outputDestinations ?? []).find(
-                            (destination) => destination.id === track.outputChannelId
-                          )?.color
-                            ? {
-                                color: (track.outputDestinations ?? []).find(
-                                  (destination) => destination.id === track.outputChannelId
-                                )?.color,
-                              }
-                            : undefined
-                        }
-                      >
-                        {
-                          (track.outputDestinations ?? []).find(
-                            (destination) => destination.id === track.outputChannelId
-                          )?.name
-                        }
-                      </div>
                     </div>
                   </details>
                 ) : null}

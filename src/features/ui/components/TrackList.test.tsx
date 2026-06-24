@@ -216,13 +216,8 @@ describe('TrackList', () => {
 
     expect(header).not.toHaveTextContent('\u2192 Drum Bus')
     expect(routeSelect).toHaveValue('aux-drum')
-    expect(
-      routeSelect
-        .closest('.mixer-routing-block')
-        ?.querySelector('.mixer-routing-indicator')
-    ).toHaveStyle({
-      color: '#f1be32',
-    })
+    expect(routeSelect).toHaveDisplayValue('Drum Bus')
+    expect(routeSelect.closest('.mixer-routing-block')).not.toHaveTextContent('→ Drum Bus')
   })
 
   it('highlights the selected mixer strip without changing track state controls', () => {

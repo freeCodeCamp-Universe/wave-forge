@@ -159,7 +159,6 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
       >
         {isClipped ? clipLabel : 'Peak'}
       </button>
-      <div className="master-meter__label">{label}</div>
     </div>
   )
 }
