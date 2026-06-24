@@ -3,13 +3,12 @@ import {
   ChevronDown,
   ChevronRight,
   Folder,
-  Plus,
   Route,
-  SendHorizontal,
   Snowflake,
 } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
 import { MixerInsertSlots, type MixerInsertEffectOption } from './MixerInsertSlots'
+import { MixerFader } from './MixerFader'
 import type {
   MixerInsertParams,
   MixerInsertSlot,
@@ -35,8 +34,6 @@ const TRACK_COLORS = [
   'var(--accent-yellow)',
   'var(--accent-red)',
 ]
-
-const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 
 type TrackListSend = MixerSend & {
   destinationName?: string
@@ -76,7 +73,6 @@ export interface TrackListItem {
   sends?: TrackListSend[]
   outputChannelId?: string
   outputDestinations?: Array<{ id: string; name: string; disabled: boolean; color?: string }>
-  availableSendDestinations?: Array<{ id: string; name: string; color?: string }>
 }
 
 export interface TrackListProps {
@@ -105,7 +101,6 @@ export interface TrackListProps {
   onRemoveInsertEffect?: (trackId: string, insertId: string) => void
   onSendLevelChange?: (trackId: string, sendId: string, level: number) => void
   onSendModeChange?: (trackId: string, sendId: string, mode: MixerSendMode) => void
-  onCreateSend?: (trackId: string, destinationChannelId: string) => void
   onChannelOutputChange?: (channelId: string, destinationChannelId: string) => void
 }
 
@@ -225,16 +220,10 @@ export const TrackList = memo(
     onRemoveInsertEffect,
     onSendLevelChange,
     onSendModeChange,
-    onCreateSend,
     onChannelOutputChange,
   }: TrackListProps) => {
     const isCompact = displayMode === 'compact'
     const trimmedSearchQuery = searchQuery.trim()
-
-    const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-      const volume = parseFloat(e.target.value)
-      onVolumeChange?.(trackId, volume)
-    }
 
     const handlePanChange = useCallback(
       (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -259,7 +248,6 @@ export const TrackList = memo(
       onEqHighChange?.(trackId, value)
     }
 
-    const getVolumePercent = (volume: number) => `${volume * 100}%`
     const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
     const renderTrackName = (name: string) => {
       if (!trimmedSearchQuery) return name
@@ -359,6 +347,16 @@ export const TrackList = memo(
               </div>
 
               <div className="track-strip__body">
+                <div className="track-strip__section track-strip__section--utilities">
+                  <TrackControlButtons
+                    track={track}
+                    onToggleArm={onToggleArm}
+                    onToggleMute={onToggleMute}
+                    onToggleSolo={onToggleSolo}
+                    onToggleFolderCollapse={onToggleFolderCollapse}
+                  />
+                </div>
+
                 {isFolder ? (
                   <button
                     className="track-strip__section track-strip__folder-summary"
@@ -392,6 +390,48 @@ export const TrackList = memo(
                     <TrackMeter level={levels[track.id] ?? 0} />
                   </div>
                 )}
+
+                {!isFolder ? (
+                  <div className="track-strip__section track-strip__section--fader">
+                    <MixerFader
+                      label={track.name}
+                      value={track.volume}
+                      volumeDb={track.volumeDb}
+                      onChange={(volume) => onVolumeChange?.(track.id, volume)}
+                      onContinuousChangeStart={onContinuousChangeStart}
+                      onContinuousChangeEnd={onContinuousChangeEnd}
+                    />
+                  </div>
+                ) : null}
+
+                {!isFolder ? (
+                  <div className="track-strip__section track-strip__section--pan">
+                    <div className="track-strip__control-header">
+                      <label className="track-strip__label">Pan</label>
+                    </div>
+                    <input
+                      type="range"
+                      min="-1"
+                      max="1"
+                      step="0.01"
+                      value={track.pan}
+                      title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
+                      aria-label={`${track.name} pan`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
+                      onChange={handlePanChange(track.id)}
+                      className="track-pan-slider"
+                      style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+                    />
+                    <div className="track-pan-labels" aria-hidden="true">
+                      <span>L</span>
+                      <span>C</span>
+                      <span>R</span>
+                    </div>
+                  </div>
+                ) : null}
 
                 {!isCompact && !isFolder ? (
                   <details className="track-strip__section track-strip__section--advanced" open>
@@ -428,7 +468,6 @@ export const TrackList = memo(
                       onClick={(event) => event.stopPropagation()}
                     >
                       <span>Sends</span>
-                      <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
                     </summary>
                     {track.sends && track.sends.length > 0 ? (
                       track.sends.map((send) => {
@@ -441,7 +480,6 @@ export const TrackList = memo(
                           <label className="mixer-send" key={send.id}>
                             <span style={destinationStyle}>
                               {destinationLabel}
-                              <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
                             </span>
                             <input
                               type="range"
@@ -484,29 +522,6 @@ export const TrackList = memo(
                     ) : (
                       <div className="mixer-slot mixer-slot--placeholder">None</div>
                     )}
-                    <div className="mixer-slot-add">
-                      <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
-                      <select
-                        className="mixer-slot mixer-slot--placeholder"
-                        value=""
-                        title="Add send"
-                        aria-label={`Create send on ${track.name}`}
-                        onClick={(event) => event.stopPropagation()}
-                        onChange={(event) => {
-                          event.stopPropagation()
-                          if (event.target.value) {
-                            onCreateSend?.(track.id, event.target.value)
-                          }
-                        }}
-                      >
-                        <option value="">Add send...</option>
-                        {(track.availableSendDestinations ?? []).map((destination) => (
-                          <option key={destination.id} value={destination.id}>
-                            {destination.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
                     <div className="mixer-routing-block">
                       <div className="mixer-routing-block__label">
                         <Route size={13} strokeWidth={2.1} aria-hidden="true" />
@@ -609,79 +624,6 @@ export const TrackList = memo(
                     </div>
                   </details>
                 ) : null}
-
-                {!isFolder ? (
-                  <div className="track-strip__section track-strip__section--pan">
-                    <div className="track-strip__control-header">
-                      <label className="track-strip__label">Pan</label>
-                    </div>
-                    <input
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.01"
-                      value={track.pan}
-                      title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
-                      aria-label={`${track.name} pan`}
-                      onPointerDown={() => onContinuousChangeStart?.()}
-                      onPointerUp={() => onContinuousChangeEnd?.()}
-                      onPointerCancel={() => onContinuousChangeEnd?.()}
-                      onBlur={() => onContinuousChangeEnd?.()}
-                      onChange={handlePanChange(track.id)}
-                      className="track-pan-slider"
-                      style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
-                    />
-                    <div className="track-pan-labels" aria-hidden="true">
-                      <span>L</span>
-                      <span>C</span>
-                      <span>R</span>
-                    </div>
-                  </div>
-                ) : null}
-
-                {!isFolder ? (
-                  <div className="track-strip__section track-strip__section--fader">
-                    <div className="track-strip__control-header">
-                      <label className="track-strip__label">Vol</label>
-                      <span className="track-strip__value">
-                        {formatVolumeDb(track.volumeDb ?? 0)}
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min="0"
-                      max="1"
-                      step="0.01"
-                      value={track.volume}
-                      title={`Volume: ${Math.round(track.volume * 100)}%`}
-                      aria-label={`${track.name} volume`}
-                      onPointerDown={() => onContinuousChangeStart?.()}
-                      onPointerUp={() => onContinuousChangeEnd?.()}
-                      onPointerCancel={() => onContinuousChangeEnd?.()}
-                      onBlur={() => onContinuousChangeEnd?.()}
-                      onChange={handleVolumeChange(track.id)}
-                      className="track-volume-slider"
-                      style={
-                        {
-                          '--volume-percent': getVolumePercent(track.volume),
-                        } as React.CSSProperties
-                      }
-                    />
-                    <span className="track-strip__value track-strip__value--center">
-                      {formatVolumeDb(track.volumeDb ?? 0)}
-                    </span>
-                  </div>
-                ) : null}
-
-                <div className="track-strip__section track-strip__section--utilities">
-                  <TrackControlButtons
-                    track={track}
-                    onToggleArm={onToggleArm}
-                    onToggleMute={onToggleMute}
-                    onToggleSolo={onToggleSolo}
-                    onToggleFolderCollapse={onToggleFolderCollapse}
-                  />
-                </div>
               </div>
             </div>
           )

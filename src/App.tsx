@@ -8627,7 +8627,6 @@ function App() {
                   onRemoveInsertEffect={handleRemoveInsertEffect}
                   onSendLevelChange={handleSendLevelChange}
                   onSendModeChange={handleSendModeChange}
-                  onCreateSend={handleCreateSend}
                   onChannelOutputChange={handleChannelOutputChange}
                   getOutputDestinations={(channelId) =>
                     getMixerOutputDestinations(mixerState, channelId)

@@ -143,6 +143,25 @@ describe('MasterStrip send visualization', () => {
 
     expect(onToggleMute).toHaveBeenCalledTimes(1)
     expect(onToggleSolo).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: /Arm track for recording/i })).toBeNull()
+  })
+
+  it('renders master mute and solo controls without record arm', () => {
+    render(
+      <MasterStrip
+        name="Master"
+        variant="master"
+        level={0}
+        volume={1}
+        onToggleMute={vi.fn()}
+        onToggleSolo={vi.fn()}
+        onVolumeChange={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Mute Master' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Solo Master' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Arm track for recording/i })).toBeNull()
   })
 
   it('renders compact bus strips with meter, volume, mute, and solo only', () => {
@@ -167,6 +186,7 @@ describe('MasterStrip send visualization', () => {
     expect(screen.getByLabelText('Room volume')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mute Room' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Solo Room' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Arm track for recording/i })).toBeNull()
 
     expect(screen.queryByRole('button', { name: 'Expand Verb insert on Room' })).toBeNull()
     expect(screen.queryByLabelText('Room output routing')).toBeNull()

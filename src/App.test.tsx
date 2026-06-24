@@ -1225,6 +1225,11 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Select track: Lead Synth' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Arm track for recording: Lead Synth' }))
     expect(screen.getByText('Ready to record: Lead Synth')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    expect(
+      screen.getByRole('button', { name: 'Arm track for recording: Lead Synth' })
+    ).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
 
     fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
     fireEvent.click(screen.getByRole('button', { name: 'Piano Roll' }))
@@ -1360,23 +1365,39 @@ describe('App undo and redo history', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    let volume = screen.getByLabelText('Audio Track 1 volume')
+    let volume = screen.getByRole('slider', { name: 'Audio Track 1 volume' })
+    vi.spyOn(volume, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 64,
+      bottom: 100,
+      width: 64,
+      height: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
 
-    fireEvent.pointerDown(volume)
-    fireEvent.change(volume, { target: { value: '0.75' } })
-    fireEvent.change(volume, { target: { value: '0.4' } })
-    fireEvent.pointerUp(volume)
+    fireEvent(volume, new MouseEvent('pointerdown', { bubbles: true, clientY: 25 }))
+    fireEvent(volume, new MouseEvent('pointermove', { bubbles: true, clientY: 60 }))
+    fireEvent(volume, new MouseEvent('pointerup', { bubbles: true }))
 
-    expect(screen.getByLabelText('Audio Track 1 volume')).toHaveValue('0.4')
+    expect(screen.getByRole('slider', { name: 'Audio Track 1 volume' })).toHaveAttribute(
+      'aria-valuenow',
+      '0.4'
+    )
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Audio Track 1 volume')).toHaveValue('1')
+    expect(screen.getByRole('slider', { name: 'Audio Track 1 volume' })).toHaveAttribute(
+      'aria-valuenow',
+      '1'
+    )
 
     fireEvent.keyDown(window, { key: 'Z', metaKey: true, shiftKey: true })
 
-    volume = screen.getByLabelText('Audio Track 1 volume')
-    expect(volume).toHaveValue('0.4')
+    volume = screen.getByRole('slider', { name: 'Audio Track 1 volume' })
+    expect(volume).toHaveAttribute('aria-valuenow', '0.4')
   })
 
   it('keeps keyboard pan adjustments as individual undo actions', () => {

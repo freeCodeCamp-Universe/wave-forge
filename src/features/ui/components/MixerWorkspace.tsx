@@ -38,7 +38,6 @@ export interface MixerWorkspaceProps {
   onRemoveInsertEffect: (trackId: string, insertId: string) => void
   onSendLevelChange: (trackId: string, sendId: string, level: number) => void
   onSendModeChange: (trackId: string, sendId: string, mode: MixerSendMode) => void
-  onCreateSend: (trackId: string, destinationChannelId: string) => void
   onChannelOutputChange: (channelId: string, destinationChannelId: string) => void
   getOutputDestinations: (
     channelId: string
@@ -92,7 +91,6 @@ const MixerWorkspace = memo(
     onRemoveInsertEffect,
     onSendLevelChange,
     onSendModeChange,
-    onCreateSend,
     onChannelOutputChange,
     getOutputDestinations,
     onAuxVolumeChange,
@@ -219,15 +217,9 @@ const MixerWorkspace = memo(
                 ...send,
                 destinationName: auxBusNames.get(send.destinationChannelId),
                 destinationColor: auxBusColors.get(send.destinationChannelId),
-              })) ?? [],
+            })) ?? [],
             outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
             outputDestinations: mixerChannel ? getOutputDestinations(mixerChannel.id) : [],
-            availableSendDestinations: mixerState.auxBusChannels
-              .filter(
-                (bus) =>
-                  !(mixerChannel?.sends ?? []).some((send) => send.destinationChannelId === bus.id)
-              )
-              .map((bus) => ({ id: bus.id, name: bus.name, color: bus.color })),
           }
         }),
       [auxBusColors, auxBusNames, getOutputDestinations, mixerState, tracks, visibleTracks]
@@ -319,7 +311,6 @@ const MixerWorkspace = memo(
             onRemoveInsertEffect={onRemoveInsertEffect}
             onSendLevelChange={onSendLevelChange}
             onSendModeChange={onSendModeChange}
-            onCreateSend={onCreateSend}
             onChannelOutputChange={onChannelOutputChange}
           />
           {mixerState.auxBusChannels.map((auxBus) => (

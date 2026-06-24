@@ -299,7 +299,7 @@ describe('TrackList', () => {
   })
 
   it('renders compact mixer strips with only core controls', () => {
-    render(
+    const { container } = render(
       <TrackList
         displayMode="compact"
         tracks={[
@@ -331,10 +331,60 @@ describe('TrackList', () => {
     expect(screen.getByRole('button', { name: 'Mute Track 1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
 
+    const bodySections = Array.from(
+      container.querySelector('.track-strip__body')?.children ?? []
+    ).map((element) => element.className)
+
+    expect(bodySections[0]).toContain('track-strip__section--utilities')
+    expect(bodySections[1]).toContain('track-strip__section--meter')
+    expect(bodySections[2]).toContain('track-strip__section--fader')
+    expect(bodySections[3]).toContain('track-strip__section--pan')
+
     expect(screen.queryByRole('button', { name: 'Expand Delay insert on Track 1' })).toBeNull()
     expect(screen.queryByLabelText('Track 1 send to Reverb')).toBeNull()
     expect(screen.queryByLabelText('Track 1 output routing')).toBeNull()
     expect(screen.queryByLabelText('Track 1 low EQ')).toBeNull()
+  })
+
+  it('updates volume from the mixer fader without selecting the strip', () => {
+    const onVolumeChange = vi.fn()
+    const onSelectTrack = vi.fn()
+    const onContinuousChangeStart = vi.fn()
+    const onContinuousChangeEnd = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[createTrack({ volume: 0.5, volumeDb: -6.02 })]}
+        onVolumeChange={onVolumeChange}
+        onSelectTrack={onSelectTrack}
+        onContinuousChangeStart={onContinuousChangeStart}
+        onContinuousChangeEnd={onContinuousChangeEnd}
+      />
+    )
+
+    const fader = screen.getByRole('slider', { name: 'Track 1 volume' })
+    vi.spyOn(fader, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 64,
+      bottom: 100,
+      width: 64,
+      height: 100,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+
+    expect(fader).toHaveAttribute('aria-valuetext', '-6.0 dB')
+
+    fireEvent(fader, new MouseEvent('pointerdown', { bubbles: true, clientY: 25 }))
+    fireEvent(fader, new MouseEvent('pointerup', { bubbles: true }))
+    fireEvent.click(fader)
+
+    expect(onVolumeChange).toHaveBeenCalledWith('track-1', 0.75)
+    expect(onContinuousChangeStart).toHaveBeenCalledTimes(1)
+    expect(onContinuousChangeEnd).toHaveBeenCalledTimes(1)
+    expect(onSelectTrack).not.toHaveBeenCalled()
   })
 
   it('keeps expanded mixer EQ controls collapsed until opened', () => {

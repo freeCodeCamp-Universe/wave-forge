@@ -2,6 +2,7 @@ import { type CSSProperties } from 'react'
 import { Route } from 'lucide-react'
 import { MasterMeter } from './MasterMeter'
 import { MixerInsertSlots, type MixerInsertEffectOption } from './MixerInsertSlots'
+import { MixerFader } from './MixerFader'
 import type { EffectType } from '../../audio/effects/types'
 import type { MeterLevel } from '../../audio/hooks/meterLevel'
 import type { MixerInsertParams, MixerInsertSlot } from '../../mixer/types'
@@ -41,8 +42,6 @@ const INSERT_EFFECT_OPTIONS: MixerInsertEffectOption[] = [
   { value: 'reverb', label: 'ReverbEffect' },
 ]
 
-const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
-
 export function MasterStrip({
   name = 'Master',
   busId,
@@ -71,10 +70,6 @@ export function MasterStrip({
   onOutputChange,
 }: MasterStripProps) {
   const isCompact = displayMode === 'compact'
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const vol = parseFloat(e.target.value)
-    onVolumeChange(vol)
-  }
   const outputDestination = outputDestinations.find(
     (destination) => destination.id === outputChannelId
   )
@@ -162,29 +157,16 @@ export function MasterStrip({
           </div>
         )}
         <div className="track-strip__section track-strip__section--fader master-strip__control">
-          <div className="track-strip__control-header">
-            <label className="track-strip__label">Vol</label>
-            <span className="track-strip__value">{formatVolumeDb(volumeDb)}</span>
-          </div>
-          <input
-            type="range"
-            min="0"
-            max="2"
-            step="0.01"
+          <MixerFader
+            label={name}
             value={volume}
-            title={`${name} volume: ${formatVolumeDb(volumeDb)}`}
-            aria-label={`${name} volume`}
-            onPointerDown={() => onContinuousChangeStart?.()}
-            onPointerUp={() => onContinuousChangeEnd?.()}
-            onPointerCancel={() => onContinuousChangeEnd?.()}
-            onBlur={() => onContinuousChangeEnd?.()}
-            onChange={handleChange}
-            className="master-volume-slider"
-            style={{ '--volume-percent': `${volume * 50}%` } as React.CSSProperties}
+            volumeDb={volumeDb}
+            max={2}
+            variant={variant === 'master' ? 'master' : 'bus'}
+            onChange={onVolumeChange}
+            onContinuousChangeStart={onContinuousChangeStart}
+            onContinuousChangeEnd={onContinuousChangeEnd}
           />
-          <span className="track-strip__value track-strip__value--center">
-            {formatVolumeDb(volumeDb)}
-          </span>
         </div>
         {onToggleMute && (
           <div className="track-strip__section track-strip__section--utilities">
