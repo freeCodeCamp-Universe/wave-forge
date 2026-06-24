@@ -407,7 +407,7 @@ describe('TrackInspector', () => {
     expect(screen.getByLabelText('Add device')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'EQ' })).toHaveAttribute('aria-expanded', 'false')
     expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
       'aria-expanded',
       'false'
     )
@@ -523,19 +523,25 @@ describe('TrackInspector', () => {
 
     fireEvent.change(searchInput, { target: { value: 'drum bus' } })
     expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
-    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Drum Bus')
-    expect(screen.getByLabelText('Routing graph')).not.toHaveTextContent('Master')
+    expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Track 1 output routing')).toHaveDisplayValue('Drum Bus')
 
     fireEvent.change(searchInput, { target: { value: 'reverb' } })
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
     expect(screen.getByLabelText('Track sends')).toHaveTextContent('Reverb')
+
+    fireEvent.change(searchInput, { target: { value: 'advanced' } })
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear inspector search' }))
     expect(searchInput).toHaveValue('')
@@ -579,17 +585,30 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
 
-    const routingGraph = screen.getByLabelText('Routing graph')
-    expect(routingGraph).toHaveTextContent('Track 1→Master')
+    expect(screen.queryByLabelText('Signal flow')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
     const trackSends = screen.getByLabelText('Track sends')
-    const sendDestinationLabel = trackSends.querySelector('.routing-send__graph strong')
-    expect(trackSends).toHaveTextContent('Track 1→Reverb')
-    expect(sendDestinationLabel?.closest('.routing-send')).toHaveStyle({
+    const outputControl = screen.getByLabelText('Track 1 output routing').closest('.routing-panel__output')
+    expect(outputControl).toHaveTextContent('Output:')
+    expect(
+      outputControl?.compareDocumentPosition(trackSends) ?? 0
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    const sendDestinationLabel = within(trackSends).getByText('Reverb')
+    expect(trackSends).toHaveTextContent('Reverb35%')
+    expect(sendDestinationLabel.closest('.routing-send')).toHaveStyle({
       '--bus-color': '#dbb8ff',
     })
     expect(sendDestinationLabel).toHaveStyle({ color: '#dbb8ff' })
+    expect(screen.queryByLabelText('Send 1 target')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Reverb\s+35%/ }))
+    expect(screen.getByLabelText('Send 1 target')).toBeInTheDocument()
+    expect(screen.getByText('Send Level')).toBeInTheDocument()
+    expect(screen.getByLabelText('Send 1 level')).toHaveClass('routing-send__level-slider')
+    expect(screen.getByLabelText('Send 1 mode')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Delete send to Reverb' })).toBeInTheDocument()
 
     fireEvent.change(screen.getByLabelText('Track 1 output routing'), {
       target: { value: 'aux-reverb' },
@@ -597,7 +616,14 @@ describe('TrackInspector', () => {
     fireEvent.change(screen.getByLabelText('Send 1 target'), { target: { value: 'aux-delay' } })
     fireEvent.change(screen.getByLabelText('Send 1 level'), { target: { value: '0.7' } })
     fireEvent.change(screen.getByLabelText('Send 1 mode'), { target: { value: 'pre' } })
-    fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
+    expect(screen.queryByLabelText('Create send')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Add send' }))
+    const sendMenu = screen.getByRole('menu', { name: 'Send destinations' })
+    expect(sendMenu).toBeInTheDocument()
+    expect(sendMenu).toHaveClass('routing-panel__send-panel')
+    expect(within(sendMenu).queryByText('Reverb')).not.toBeInTheDocument()
+    expect(within(sendMenu).getAllByText('Delay').length).toBeGreaterThan(0)
+    fireEvent.click(within(sendMenu).getByRole('button', { name: 'Delay' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete send to Reverb' }))
 
     expect(onOutputChange).toHaveBeenCalledWith('aux-reverb')
@@ -608,7 +634,215 @@ describe('TrackInspector', () => {
     expect(onRemoveSend).toHaveBeenCalledWith('send-1')
   })
 
-  it('shows the visual output routing chain through buses', () => {
+  it('groups unused add send destinations and closes the panel after selection', () => {
+    const onCreateSend = vi.fn()
+
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          sends: [
+            {
+              ...createMixerSend('send-1', 'aux-reverb'),
+              destinationName: 'Reverb',
+              destinationColor: '#dbb8ff',
+              level: 0.35,
+            },
+          ],
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false, color: '#dbb8ff' },
+            { id: 'aux-delay', name: 'Delay', disabled: false, color: '#99c9ff' },
+            { id: 'aux-drum', name: 'Drum Bus', disabled: false, color: '#f1be32' },
+            { id: 'aux-parallel', name: 'Parallel Smash', disabled: false, color: '#acd157' },
+          ],
+        }}
+        onCreateSend={onCreateSend}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add send' }))
+
+    const menu = screen.getByRole('menu', { name: 'Send destinations' })
+
+    expect(menu).toHaveClass('routing-panel__send-panel')
+    expect(within(menu).queryByText('Reverb')).not.toBeInTheDocument()
+    expect(within(menu).getAllByText('Delay').length).toBeGreaterThan(0)
+    expect(within(menu).getAllByText('Drum Bus').length).toBeGreaterThan(0)
+    expect(within(menu).getByText('Custom Buses')).toBeInTheDocument()
+
+    fireEvent.click(within(menu).getByRole('button', { name: 'Delay' }))
+
+    expect(onCreateSend).toHaveBeenCalledWith('aux-delay')
+    expect(screen.queryByRole('menu', { name: 'Send destinations' })).not.toBeInTheDocument()
+  })
+
+  it('hides add send when all valid destinations are already used', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          sends: [
+            {
+              ...createMixerSend('send-1', 'aux-reverb'),
+              destinationName: 'Reverb',
+              level: 0.35,
+            },
+            {
+              ...createMixerSend('send-2', 'aux-delay'),
+              destinationName: 'Delay',
+              level: 0.12,
+            },
+          ],
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false },
+            { id: 'aux-delay', name: 'Delay', disabled: false },
+            { id: 'aux-disabled', name: 'Disabled Bus', disabled: true },
+          ],
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
+
+    expect(screen.queryByRole('button', { name: 'Add send' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('menu', { name: 'Send destinations' })).not.toBeInTheDocument()
+  })
+
+  it('closes the inline add send panel with Escape', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          sends: [],
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false },
+          ],
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add send' }))
+
+    expect(screen.getByRole('menu', { name: 'Send destinations' })).toHaveClass(
+      'routing-panel__send-panel'
+    )
+
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    expect(screen.queryByRole('menu', { name: 'Send destinations' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add send' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  })
+
+  it('keeps send level pointer interaction inside the expanded send row', () => {
+    const onWrapperPointerDown = vi.fn()
+    const onSendLevelChange = vi.fn()
+
+    render(
+      <div onPointerDown={onWrapperPointerDown}>
+        <TrackInspector
+          track={{
+            ...createInspectorTrack(),
+            sends: [
+              {
+                ...createMixerSend('send-1', 'aux-reverb'),
+                destinationName: 'Reverb',
+                destinationColor: '#dbb8ff',
+                level: 0.35,
+              },
+            ],
+            outputDestinations: [
+              { id: 'master', name: 'Master', disabled: false },
+              { id: 'aux-reverb', name: 'Reverb', disabled: false, color: '#dbb8ff' },
+            ],
+          }}
+          onSendLevelChange={onSendLevelChange}
+        />
+      </div>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
+    fireEvent.click(screen.getByRole('button', { name: /Reverb\s+35%/ }))
+
+    const slider = screen.getByLabelText('Send 1 level')
+
+    fireEvent.pointerDown(slider, { pointerId: 1 })
+    fireEvent.change(slider, { target: { value: '0.5' } })
+
+    expect(onWrapperPointerDown).not.toHaveBeenCalled()
+    expect(onSendLevelChange).toHaveBeenCalledWith('send-1', 0.5)
+  })
+
+  it('expands one send detail row at a time', () => {
+    render(
+      <TrackInspector
+        track={{
+          ...createInspectorTrack(),
+          sends: [
+            {
+              ...createMixerSend('send-1', 'aux-reverb'),
+              destinationName: 'Reverb',
+              destinationColor: '#dbb8ff',
+              level: 0.35,
+            },
+            {
+              ...createMixerSend('send-2', 'aux-delay'),
+              destinationName: 'Delay',
+              destinationColor: '#99c9ff',
+              level: 0.12,
+            },
+          ],
+          outputDestinations: [
+            { id: 'master', name: 'Master', disabled: false },
+            { id: 'aux-reverb', name: 'Reverb', disabled: false, color: '#dbb8ff' },
+            { id: 'aux-delay', name: 'Delay', disabled: false, color: '#99c9ff' },
+          ],
+        }}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
+
+    expect(screen.getByRole('button', { name: /Reverb\s+35%/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByRole('button', { name: /Delay\s+12%/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.queryByLabelText('Send 1 target')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Reverb\s+35%/ }))
+
+    expect(screen.getByLabelText('Send 1 target')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reverb\s+35%/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: /Delay\s+12%/ }))
+
+    expect(screen.queryByLabelText('Send 1 target')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Send 2 target')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Reverb\s+35%/ })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByRole('button', { name: /Delay\s+12%/ })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+  })
+
+  it('shows compact output routing through buses', () => {
     render(
       <TrackInspector
         track={{
@@ -628,15 +862,11 @@ describe('TrackInspector', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
 
-    const routingGraph = screen.getByLabelText('Routing graph')
-    const drumBusChip = within(routingGraph).getByText('Drum Bus')
-
-    expect(routingGraph).toHaveTextContent('Track 1→Drum Bus→Master')
-    expect(drumBusChip).toHaveClass('routing-panel__chip')
-    expect(drumBusChip).toHaveStyle({ '--route-color': '#f1be32' })
-    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
+    expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Track 1 output routing')).toHaveDisplayValue('Drum Bus')
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
       'aria-expanded',
       'true'
     )

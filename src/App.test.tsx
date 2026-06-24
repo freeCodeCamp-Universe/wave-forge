@@ -2170,15 +2170,27 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
     expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Routing' }))
 
-    expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1→Master')
-    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Audio Track 1→Bus 1')
+    expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Audio Track 1 output routing')).toHaveDisplayValue('Master')
+    expect(screen.getByLabelText('Track sends')).toHaveTextContent('Bus 1')
 
+    fireEvent.click(
+      within(screen.getByLabelText('Track sends')).getByRole('button', { name: /Delay\s+0%/ })
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Delete send to Delay' }))
-    fireEvent.change(screen.getByLabelText('Create send'), { target: { value: 'aux-delay' } })
-    fireEvent.change(screen.getByLabelText('Send 2 level'), { target: { value: '0.65' } })
-    fireEvent.change(screen.getByLabelText('Send 2 mode'), { target: { value: 'pre' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add send' }))
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'Send destinations' })).getByRole('button', {
+        name: 'Delay',
+      })
+    )
+    fireEvent.click(
+      within(screen.getByLabelText('Track sends')).getByRole('button', { name: /Delay\s+0%/ })
+    )
+    fireEvent.change(screen.getByLabelText(/Send \d+ level/), { target: { value: '0.65' } })
+    fireEvent.change(screen.getByLabelText(/Send \d+ mode/), { target: { value: 'pre' } })
     fireEvent.change(screen.getByLabelText('Audio Track 1 output routing'), {
       target: { value: 'aux-bus-1' },
     })
@@ -2186,8 +2198,8 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     const mixerChannels = screen.getByLabelText('Mixer channels')
 
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Bus 1')).toHaveValue('0.65')
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 Bus 1 send mode')).toHaveValue('pre')
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Delay')).toHaveValue('0.65')
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 Delay send mode')).toHaveValue('pre')
     expect(within(mixerChannels).getByLabelText('Audio Track 1 output routing')).toHaveValue(
       'aux-bus-1'
     )

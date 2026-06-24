@@ -1,5 +1,14 @@
-import { ChevronDown, Power, Search, SendHorizontal, Trash2, X } from 'lucide-react'
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { ChevronDown, Plus, Power, Search, Trash2, X } from 'lucide-react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type DragEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+} from 'react'
 import type {
   TrackInstrumentSettings,
   TrackInstrumentWaveform,
@@ -119,6 +128,29 @@ const SAMPLER_TABS: Array<{ id: SamplerTabId; label: string }> = [
 const getDeviceLabel = (effectType: EffectType) =>
   DEVICE_OPTIONS.find((option) => option.value === effectType)?.label ?? effectType
 
+type SendDestinationOption = {
+  id: string
+  name: string
+  color?: string
+  disabled?: boolean
+  group: 'Reverb' | 'Delay' | 'Drum Bus' | 'Custom Buses'
+}
+
+const getSendDestinationGroup = (destinationName: string): SendDestinationOption['group'] => {
+  const normalizedName = destinationName.toLowerCase()
+  if (normalizedName.includes('reverb')) return 'Reverb'
+  if (normalizedName.includes('delay')) return 'Delay'
+  if (normalizedName.includes('drum')) return 'Drum Bus'
+  return 'Custom Buses'
+}
+
+const SEND_DESTINATION_GROUPS: SendDestinationOption['group'][] = [
+  'Reverb',
+  'Delay',
+  'Drum Bus',
+  'Custom Buses',
+]
+
 const getTrackTypeLabel = (type: TrackType | undefined): string => {
   if (type === 'midi') return 'MIDI'
   if (type === 'folder') return 'Folder'
@@ -208,6 +240,8 @@ const TrackInspector = ({
   onOutputChange,
 }: TrackInspectorProps) => {
   const [expandedDevices, setExpandedDevices] = useState<Record<string, boolean>>({})
+  const [expandedSendId, setExpandedSendId] = useState<string | null>(null)
+  const [sendDestinationPopoverOpen, setSendDestinationPopoverOpen] = useState(false)
   const [activeSamplerTab, setActiveSamplerTab] = useState<SamplerTabId>('sample')
   const [inspectorSearch, setInspectorSearch] = useState('')
   const [expandedSections, setExpandedSections] = useState<Record<InspectorSectionId, boolean>>({
@@ -249,22 +283,46 @@ const TrackInspector = ({
             color: outputDestination?.color,
           },
         ]
-  const usedSendDestinationIds = new Set(sends.map((send) => send.destinationChannelId))
-  const sendCreateDestinations =
-    track.availableSendDestinations ??
-    outputDestinations.filter(
-      (destination) =>
-        destination.id !== 'master' &&
-        destination.id !== track.outputChannelId &&
-        !destination.disabled
-    )
-  const availableSendCreateDestinations = sendCreateDestinations.filter(
-    (destination) => !usedSendDestinationIds.has(destination.id)
-  )
   const inspectorSearchTerm = inspectorSearch.trim().toLowerCase()
   const isInspectorSearching = inspectorSearchTerm.length > 0
   const matchesInspectorSearch = (...values: unknown[]) =>
     matchesSearchTerm(inspectorSearchTerm, values)
+  const usedSendDestinationIds = new Set(sends.map((send) => send.destinationChannelId))
+  const sendCreateDestinations = [
+    ...new Map(
+      [
+        ...outputDestinations.filter(
+          (destination) =>
+            destination.id !== 'master' &&
+            destination.id !== track.outputChannelId &&
+            !destination.disabled
+        ),
+        ...(track.availableSendDestinations ?? []),
+      ].map((destination) => [destination.id, destination])
+    ).values(),
+  ]
+  const sendDestinationOptions: SendDestinationOption[] = sendCreateDestinations.map(
+    (destination) => ({
+      ...destination,
+      disabled: usedSendDestinationIds.has(destination.id),
+      group: getSendDestinationGroup(destination.name),
+    })
+  )
+  const visibleSendDestinationOptions = isInspectorSearching
+    ? sendDestinationOptions.filter((destination) =>
+        matchesInspectorSearch(destination.name, destination.id, 'send', 'bus', 'destination')
+      )
+    : sendDestinationOptions
+  const visibleSendCreateDestinations = visibleSendDestinationOptions.filter(
+    (destination) => !destination.disabled
+  )
+  const visibleGroupedSendDestinations = SEND_DESTINATION_GROUPS.map((group) => ({
+    group,
+    destinations: visibleSendCreateDestinations.filter(
+      (destination) => destination.group === group
+    ),
+  })).filter(({ destinations }) => destinations.length > 0)
+  const showAddSendControl = visibleSendCreateDestinations.length > 0
   const deviceMatchesSearch = (device: MixerInsertSlot): boolean => {
     const effectType = device.effectType
     if (!effectType) return false
@@ -308,18 +366,23 @@ const TrackInspector = ({
         )
       )
     : sends
-  const visibleSendCreateDestinations = isInspectorSearching
-    ? availableSendCreateDestinations.filter((destination) =>
-        matchesInspectorSearch(destination.name, destination.id, 'send', 'bus', 'destination')
-      )
-    : availableSendCreateDestinations
   const eqMatchesSearch = matchesInspectorSearch('eq', 'low', 'mid', 'high', 'gain', 'parameter')
   const advancedMatchesSearch =
     visibleOutputDestinations.length > 0 ||
     visibleSends.length > 0 ||
     visibleSendCreateDestinations.length > 0 ||
     visibleRoutingChain.length > 0 ||
-    matchesInspectorSearch('routing', 'output', 'send', 'destination', 'target', 'level', 'mode')
+    matchesInspectorSearch(
+      'advanced',
+      'routing',
+      'signal flow',
+      'output',
+      'send',
+      'destination',
+      'target',
+      'level',
+      'mode'
+    )
   const instrumentMatchesSearch = matchesInspectorSearch(
     'instrument',
     instrument.kind,
@@ -353,6 +416,24 @@ const TrackInspector = ({
   useEffect(() => {
     setDraftName(track.name)
   }, [track.id, track.name])
+
+  useEffect(() => {
+    if (!sendDestinationPopoverOpen) return
+
+    const handleDocumentKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') setSendDestinationPopoverOpen(false)
+    }
+
+    document.addEventListener('keydown', handleDocumentKeyDown)
+
+    return () => {
+      document.removeEventListener('keydown', handleDocumentKeyDown)
+    }
+  }, [sendDestinationPopoverOpen])
+
+  useEffect(() => {
+    if (!showAddSendControl) setSendDestinationPopoverOpen(false)
+  }, [showAddSendControl])
 
   const commitName = () => {
     const nextName = draftName.trim()
@@ -388,6 +469,35 @@ const TrackInspector = ({
       ...prev,
       [deviceId]: !prev[deviceId],
     }))
+  }
+
+  const toggleSend = (sendId: string) => {
+    setExpandedSendId((current) => (current === sendId ? null : sendId))
+  }
+
+  const stopInteractiveDrag = (
+    event:
+      | PointerEvent<HTMLElement>
+      | MouseEvent<HTMLElement>
+      | DragEvent<HTMLElement>
+  ) => {
+    event.stopPropagation()
+  }
+
+  const handleSendLevelPointerDown = (event: PointerEvent<HTMLInputElement>) => {
+    event.stopPropagation()
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+  }
+
+  const handleSendLevelPointerUp = (event: PointerEvent<HTMLInputElement>) => {
+    event.stopPropagation()
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+  }
+
+  const handleCreateSend = (destination: SendDestinationOption) => {
+    if (destination.disabled) return
+    onCreateSend?.(destination.id)
+    setSendDestinationPopoverOpen(false)
   }
 
   const toggleSection = (sectionId: InspectorSectionId) => {
@@ -1318,38 +1428,15 @@ const TrackInspector = ({
         {advancedMatchesSearch && (
           <InspectorSection
             id="advanced"
-            title="Advanced"
+            title="Routing"
             expanded={isInspectorSearching || expandedSections.advanced}
             onToggle={toggleSection}
           >
             <div className="advanced-panel">
               <div className="advanced-panel__group">
                 <span className="advanced-panel__title">Routing</span>
-                <div className="routing-panel__graph" aria-label="Routing graph">
-                  {visibleRoutingChain.map((node, index) => (
-                    <span className="routing-panel__step" key={`${node.id}-${index}`}>
-                      {index > 0 ? (
-                        <span className="routing-panel__arrow" aria-hidden="true">
-                          →
-                        </span>
-                      ) : null}
-                      <span
-                        className={`routing-panel__chip${index > 0 ? ' routing-panel__chip--output' : ''}`}
-                        style={
-                          node.color
-                            ? ({
-                                '--route-color': node.color,
-                              } as CSSProperties)
-                            : undefined
-                        }
-                      >
-                        {node.name}
-                      </span>
-                    </span>
-                  ))}
-                </div>
                 <label className="routing-panel__output">
-                  <span>Output</span>
+                  <span>Output:</span>
                   <select
                     value={track.outputChannelId ?? ''}
                     aria-label={`${track.name} output routing`}
@@ -1371,6 +1458,7 @@ const TrackInspector = ({
                   {visibleSends.length > 0 ? (
                     visibleSends.map((send, index) => {
                       const destinationName = send.destinationName ?? send.destinationChannelId
+                      const isSendExpanded = expandedSendId === send.id
                       const destinationOptions = outputDestinations.filter(
                         (destination) =>
                           destination.id === send.destinationChannelId ||
@@ -1390,76 +1478,124 @@ const TrackInspector = ({
                               : undefined
                           }
                         >
-                          <div className="routing-send__graph">
-                            <span>{track.name}</span>
-                            <span className="routing-panel__arrow" aria-hidden="true">
-                              <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />→
-                            </span>
-                            <strong
+                          <button
+                            className="routing-send__summary"
+                            type="button"
+                            aria-expanded={isSendExpanded}
+                            aria-controls={`routing-send-details-${send.id}`}
+                            onClick={() => toggleSend(send.id)}
+                          >
+                            <span
+                              className="routing-send__destination"
                               style={
-                                send.destinationColor ? { color: send.destinationColor } : undefined
+                                send.destinationColor
+                                  ? { color: send.destinationColor }
+                                  : undefined
                               }
                             >
                               {destinationName}
-                            </strong>
-                          </div>
-                          <label className="routing-send__target">
-                            <span>Target</span>
-                            <select
-                              value={send.destinationChannelId}
-                              aria-label={`Send ${index + 1} target`}
-                              onChange={(event) =>
-                                onSendDestinationChange?.(send.id, event.target.value)
-                              }
-                            >
-                              {destinationOptions.map((destination) => (
-                                <option
-                                  key={destination.id}
-                                  value={destination.id}
-                                  disabled={destination.disabled}
-                                >
-                                  {destination.name}
-                                </option>
-                              ))}
-                            </select>
-                          </label>
-                          <label className="routing-send__level">
-                            <span>Level</span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="1"
-                              step="0.01"
-                              value={send.level}
-                              aria-label={`Send ${index + 1} level`}
-                              onChange={(event) =>
-                                onSendLevelChange?.(send.id, parseFloat(event.target.value))
-                              }
+                            </span>
+                            <span className="routing-send__summary-level">
+                              {Math.round(send.level * 100)}%
+                            </span>
+                            <ChevronDown
+                              className={`routing-send__summary-icon${
+                                isSendExpanded ? ' routing-send__summary-icon--expanded' : ''
+                              }`}
+                              size={13}
+                              strokeWidth={2.2}
+                              aria-hidden="true"
                             />
-                            <em>{Math.round(send.level * 100)}%</em>
-                          </label>
-                          <label className="routing-send__mode">
-                            <span>Mode</span>
-                            <select
-                              value={send.mode ?? 'post'}
-                              aria-label={`Send ${index + 1} mode`}
-                              onChange={(event) =>
-                                onSendModeChange?.(send.id, event.target.value as MixerSendMode)
-                              }
-                            >
-                              <option value="post">Post</option>
-                              <option value="pre">Pre</option>
-                            </select>
-                          </label>
-                          <button
-                            className="routing-send__remove"
-                            type="button"
-                            title={`Delete send to ${destinationName}`}
-                            aria-label={`Delete send to ${destinationName}`}
-                            onClick={() => onRemoveSend?.(send.id)}
-                          >
-                            <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
                           </button>
+                          {isSendExpanded ? (
+                            <div
+                              id={`routing-send-details-${send.id}`}
+                              className="routing-send__details"
+                            >
+                              <label className="routing-send__target">
+                                <span>Target</span>
+                                <select
+                                  value={send.destinationChannelId}
+                                  aria-label={`Send ${index + 1} target`}
+                                  onChange={(event) =>
+                                    onSendDestinationChange?.(send.id, event.target.value)
+                                  }
+                                >
+                                  {destinationOptions.map((destination) => (
+                                    <option
+                                      key={destination.id}
+                                      value={destination.id}
+                                      disabled={destination.disabled}
+                                    >
+                                      {destination.name}
+                                    </option>
+                                  ))}
+                                </select>
+                              </label>
+                              <label
+                                className="routing-send__level"
+                                style={
+                                  {
+                                    '--send-level': `${Math.round(send.level * 100)}%`,
+                                  } as CSSProperties
+                                }
+                                onPointerDown={stopInteractiveDrag}
+                                onPointerMove={stopInteractiveDrag}
+                                onPointerUp={stopInteractiveDrag}
+                                onMouseDown={stopInteractiveDrag}
+                                onClick={stopInteractiveDrag}
+                                onDragStart={stopInteractiveDrag}
+                              >
+                                <span>Send Level</span>
+                                <input
+                                  className="routing-send__level-slider"
+                                  type="range"
+                                  min="0"
+                                  max="1"
+                                  step="0.01"
+                                  value={send.level}
+                                  aria-label={`Send ${index + 1} level`}
+                                  onPointerDown={handleSendLevelPointerDown}
+                                  onPointerMove={stopInteractiveDrag}
+                                  onPointerUp={handleSendLevelPointerUp}
+                                  onMouseDown={stopInteractiveDrag}
+                                  onClick={stopInteractiveDrag}
+                                  onDragStart={stopInteractiveDrag}
+                                  onChange={(event) =>
+                                    onSendLevelChange?.(send.id, parseFloat(event.target.value))
+                                  }
+                                />
+                                <em>{Math.round(send.level * 100)}%</em>
+                              </label>
+                              <label className="routing-send__mode">
+                                <span>Mode</span>
+                                <select
+                                  value={send.mode ?? 'post'}
+                                  aria-label={`Send ${index + 1} mode`}
+                                  onChange={(event) =>
+                                    onSendModeChange?.(send.id, event.target.value as MixerSendMode)
+                                  }
+                                >
+                                  <option value="post">Post</option>
+                                  <option value="pre">Pre</option>
+                                </select>
+                              </label>
+                              <button
+                                className="routing-send__remove"
+                                type="button"
+                                title={`Delete send to ${destinationName}`}
+                                aria-label={`Delete send to ${destinationName}`}
+                                onClick={() => {
+                                  setExpandedSendId((current) =>
+                                    current === send.id ? null : current
+                                  )
+                                  onRemoveSend?.(send.id)
+                                }}
+                              >
+                                <Trash2 size={13} strokeWidth={2.2} aria-hidden="true" />
+                              </button>
+                            </div>
+                          ) : null}
                         </div>
                       )
                     })
@@ -1468,30 +1604,52 @@ const TrackInspector = ({
                   )}
                 </div>
 
-                {visibleSendCreateDestinations.length > 0 && (
-                  <label className="routing-panel__add">
-                    <span className="routing-panel__add-label">
-                      <SendHorizontal size={13} strokeWidth={2.3} aria-hidden="true" />
-                      Add Send
-                    </span>
-                    <select
-                      value=""
-                      title="Create send"
-                      aria-label="Create send"
-                      onChange={(event) => {
-                        if (event.target.value) {
-                          onCreateSend?.(event.target.value)
-                        }
-                      }}
+                {showAddSendControl && (
+                  <div className="routing-panel__add">
+                    <button
+                      className="routing-panel__add-button"
+                      type="button"
+                      aria-label="Add send"
+                      aria-haspopup="menu"
+                      aria-expanded={sendDestinationPopoverOpen}
+                      onClick={() => setSendDestinationPopoverOpen((current) => !current)}
                     >
-                      <option value="">Choose bus</option>
-                      {visibleSendCreateDestinations.map((destination) => (
-                        <option key={destination.id} value={destination.id}>
-                          {destination.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      <Plus size={13} strokeWidth={2.4} aria-hidden="true" />
+                      Add Send
+                    </button>
+                    {sendDestinationPopoverOpen ? (
+                      <div
+                        className="routing-panel__send-panel"
+                        role="menu"
+                        aria-label="Send destinations"
+                      >
+                        {visibleGroupedSendDestinations.map(({ group, destinations }) => (
+                          <div className="routing-panel__send-group" key={group}>
+                            <span className="routing-panel__send-group-title">{group}</span>
+                            {destinations.map((destination) => (
+                              <button
+                                key={destination.id}
+                                className="routing-panel__send-option"
+                                type="button"
+                                onClick={() => handleCreateSend(destination)}
+                              >
+                                <span
+                                  className="routing-panel__send-option-name"
+                                  style={
+                                    destination.color
+                                      ? { color: destination.color }
+                                      : undefined
+                                  }
+                                >
+                                  {destination.name}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 )}
               </div>
             </div>
