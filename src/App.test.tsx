@@ -2169,10 +2169,10 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Empty Bus' }))
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
     fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+    expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
 
     expect(screen.getByLabelText('Routing graph')).toHaveTextContent('Audio Track 1→Master')
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
     expect(screen.getByLabelText('Track sends')).toHaveTextContent('Audio Track 1→Bus 1')
 
     fireEvent.click(screen.getByRole('button', { name: 'Delete send to Delay' }))

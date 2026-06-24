@@ -44,6 +44,7 @@ describe('TrackInspector', () => {
     )
 
     expect(screen.getByRole('region', { name: 'Track overview' })).toBeInTheDocument()
+    expect(document.querySelector('.track-inspector__type')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Track name')).toHaveValue('Track 1')
     expect(
       screen.getByText('Track Type').closest('.track-inspector-overview__field')
@@ -347,10 +348,14 @@ describe('TrackInspector', () => {
   it('offers compressor and filter as addable insert devices', () => {
     render(<TrackInspector track={createInspectorTrack()} />)
 
-    const options = Array.from(screen.getByLabelText('Add device').querySelectorAll('option')).map(
+    const addDeviceSelect = screen.getByLabelText('Add device')
+    const options = Array.from(addDeviceSelect.querySelectorAll('option')).map(
       (option) => option.textContent
     )
 
+    expect(addDeviceSelect).toHaveClass('device-chain__add-select')
+    expect(screen.queryByText('Add Device')).not.toBeInTheDocument()
+    expect(options).toContain('Add device…')
     expect(options).toEqual(expect.arrayContaining(['Compressor', 'Filter']))
   })
 
@@ -371,7 +376,15 @@ describe('TrackInspector', () => {
       />
     )
 
-    expect(screen.getByLabelText('Sample waveform preview')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Sample waveform preview')).not.toBeInTheDocument()
+    expect(screen.queryByText('No waveform')).not.toBeInTheDocument()
+    expect(screen.queryByText('No sample')).not.toBeInTheDocument()
+    expect(document.querySelector('.instrument-control__sample-status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import Sample' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Import Sample' }).parentElement).toHaveClass(
+      'instrument-control__button-group'
+    )
     expect(screen.getByLabelText('Sampler root note')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Device Chain' })).not.toBeInTheDocument()
     expect(screen.getByText('Device Chain')).toBeInTheDocument()
@@ -393,10 +406,7 @@ describe('TrackInspector', () => {
     expect(screen.queryByRole('button', { name: 'Device Chain' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Add device')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'EQ' })).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.getByRole('button', { name: 'Sends / Routing' })).toHaveAttribute(
-      'aria-expanded',
-      'false'
-    )
+    expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
       'aria-expanded',
       'false'
@@ -512,7 +522,8 @@ describe('TrackInspector', () => {
     expect(screen.queryByLabelText('Delay time')).not.toBeInTheDocument()
 
     fireEvent.change(searchInput, { target: { value: 'drum bus' } })
-    expect(screen.getByRole('button', { name: 'Sends / Routing' })).toHaveAttribute(
+    expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
       'aria-expanded',
       'true'
     )
@@ -568,14 +579,10 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
 
     const routingGraph = screen.getByLabelText('Routing graph')
     expect(routingGraph).toHaveTextContent('Track 1→Master')
-    expect(screen.getByLabelText('Track sends')).not.toBeVisible()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
-
     const trackSends = screen.getByLabelText('Track sends')
     const sendDestinationLabel = trackSends.querySelector('.routing-send__graph strong')
     expect(trackSends).toHaveTextContent('Track 1→Reverb')
@@ -620,7 +627,8 @@ describe('TrackInspector', () => {
       />
     )
 
-    fireEvent.click(screen.getByRole('button', { name: 'Sends / Routing' }))
+    expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Advanced' }))
 
     const routingGraph = screen.getByLabelText('Routing graph')
     const drumBusChip = within(routingGraph).getByText('Drum Bus')
@@ -630,7 +638,7 @@ describe('TrackInspector', () => {
     expect(drumBusChip).toHaveStyle({ '--route-color': '#f1be32' })
     expect(screen.getByRole('button', { name: 'Advanced' })).toHaveAttribute(
       'aria-expanded',
-      'false'
+      'true'
     )
   })
 })

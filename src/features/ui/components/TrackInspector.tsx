@@ -1,4 +1,4 @@
-import { ChevronDown, Plus, Power, Search, SendHorizontal, Trash2, X } from 'lucide-react'
+import { ChevronDown, Power, Search, SendHorizontal, Trash2, X } from 'lucide-react'
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import type {
   TrackInstrumentSettings,
@@ -97,7 +97,7 @@ type TrackInspectorProps = {
   onOutputChange?: (destinationChannelId: string) => void
 }
 
-type InspectorSectionId = 'eq' | 'routing' | 'advanced'
+type InspectorSectionId = 'eq' | 'advanced'
 type SamplerTabId = 'sample' | 'envelope' | 'trim'
 
 type InspectorSectionProps = {
@@ -118,12 +118,6 @@ const SAMPLER_TABS: Array<{ id: SamplerTabId; label: string }> = [
 
 const getDeviceLabel = (effectType: EffectType) =>
   DEVICE_OPTIONS.find((option) => option.value === effectType)?.label ?? effectType
-
-const getInstrumentLabel = (kind: TrackInstrumentSettings['kind']): string => {
-  if (kind === 'sampler') return 'Sampler'
-  if (kind === 'drumKit') return 'Drum Kit'
-  return 'MIDI'
-}
 
 const getTrackTypeLabel = (type: TrackType | undefined): string => {
   if (type === 'midi') return 'MIDI'
@@ -218,7 +212,6 @@ const TrackInspector = ({
   const [inspectorSearch, setInspectorSearch] = useState('')
   const [expandedSections, setExpandedSections] = useState<Record<InspectorSectionId, boolean>>({
     eq: false,
-    routing: false,
     advanced: false,
   })
   const [draftName, setDraftName] = useState(track.name)
@@ -227,6 +220,13 @@ const TrackInspector = ({
     ...createDefaultInstrumentSettings(),
     ...(track.instrument ?? {}),
   }
+  const sampleWaveformData = instrument.sampleWaveformData ?? []
+  const hasSampleWaveform = sampleWaveformData.length > 0
+  const sampleStatus = instrument.sampleMissing
+    ? 'Missing'
+    : instrument.sampleName || instrument.sampleBufferId
+      ? (instrument.sampleName ?? 'Loaded')
+      : null
   const selectedTrackColor = track.color ?? '#99c9ff'
   const activeDevices = track.inserts.filter((insert) => insert.effectType)
   const activeDeviceTypes = new Set(activeDevices.map((insert) => insert.effectType))
@@ -314,11 +314,11 @@ const TrackInspector = ({
       )
     : availableSendCreateDestinations
   const eqMatchesSearch = matchesInspectorSearch('eq', 'low', 'mid', 'high', 'gain', 'parameter')
-  const routingMatchesSearch = visibleRoutingChain.length > 0
   const advancedMatchesSearch =
     visibleOutputDestinations.length > 0 ||
     visibleSends.length > 0 ||
     visibleSendCreateDestinations.length > 0 ||
+    visibleRoutingChain.length > 0 ||
     matchesInspectorSearch('routing', 'output', 'send', 'destination', 'target', 'level', 'mode')
   const instrumentMatchesSearch = matchesInspectorSearch(
     'instrument',
@@ -348,7 +348,6 @@ const TrackInspector = ({
     visibleActiveDevices.length > 0 ||
     visibleAvailableDeviceOptions.length > 0 ||
     eqMatchesSearch ||
-    routingMatchesSearch ||
     advancedMatchesSearch
 
   useEffect(() => {
@@ -690,7 +689,6 @@ const TrackInspector = ({
         style={{ '--track-color': selectedTrackColor } as CSSProperties}
       >
         <h2 className="track-inspector__title">{track.name}</h2>
-        <span className="track-inspector__type">{getInstrumentLabel(instrument.kind)}</span>
       </div>
 
       <div className="track-inspector__body" data-testid="track-inspector-body">
@@ -839,11 +837,8 @@ const TrackInspector = ({
             <div className="device-chain">
               <div className="device-chain__add">
                 <label className="device-chain__add-btn">
-                  <span className="device-chain__add-label">
-                    <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
-                    Add Device
-                  </span>
                   <select
+                    className="device-chain__add-select"
                     value=""
                     title="Add device"
                     aria-label="Add device"
@@ -857,7 +852,7 @@ const TrackInspector = ({
                   >
                     <option value="">
                       {availableInsert && visibleAvailableDeviceOptions.length > 0
-                        ? 'Choose device'
+                        ? 'Add device…'
                         : 'No devices available'}
                     </option>
                     {visibleAvailableDeviceOptions.map((option) => (
@@ -1034,18 +1029,16 @@ const TrackInspector = ({
                     aria-labelledby="sampler-tab-sample"
                     hidden={!isInspectorSearching && activeSamplerTab !== 'sample'}
                   >
-                    {shouldShowSamplerParameter('Sample waveform', ['sample', 'waveform']) && (
-                      <div className="sampler-waveform" aria-label="Sample waveform preview">
-                        {instrument.sampleWaveformData &&
-                        instrument.sampleWaveformData.length > 0 ? (
+                    {hasSampleWaveform &&
+                      shouldShowSamplerParameter('Sample waveform', ['sample', 'waveform']) && (
+                        <div className="sampler-waveform" aria-label="Sample waveform preview">
                           <svg viewBox="0 0 160 44" preserveAspectRatio="none" aria-hidden="true">
                             <polyline
-                              points={instrument.sampleWaveformData
+                              points={sampleWaveformData
                                 .map((value, index) => {
                                   const x =
-                                    instrument.sampleWaveformData &&
-                                    instrument.sampleWaveformData.length > 1
-                                      ? (index / (instrument.sampleWaveformData.length - 1)) * 160
+                                    sampleWaveformData.length > 1
+                                      ? (index / (sampleWaveformData.length - 1)) * 160
                                       : 0
                                   const y = 22 - Math.max(-1, Math.min(1, value)) * 18
                                   return `${x.toFixed(2)},${y.toFixed(2)}`
@@ -1054,11 +1047,8 @@ const TrackInspector = ({
                             />
                             <line x1="0" y1="22" x2="160" y2="22" />
                           </svg>
-                        ) : (
-                          <span>No waveform</span>
-                        )}
-                      </div>
-                    )}
+                        </div>
+                      )}
                     {shouldShowSamplerParameter('Sample', ['import sample', 'preview']) && (
                       <div className="instrument-control instrument-control--sample">
                         <span className="instrument-control__label">Sample</span>
@@ -1079,13 +1069,11 @@ const TrackInspector = ({
                             Preview
                           </button>
                         </div>
-                        <span className="instrument-control__value instrument-control__sample-status">
-                          {instrument.sampleMissing
-                            ? 'Missing'
-                            : instrument.sampleName || instrument.sampleBufferId
-                              ? (instrument.sampleName ?? 'Loaded')
-                              : 'No sample'}
-                        </span>
+                        {sampleStatus && (
+                          <span className="instrument-control__value instrument-control__sample-status">
+                            {sampleStatus}
+                          </span>
+                        )}
                       </div>
                     )}
                     {shouldShowSamplerParameter('Root note', ['root pitch']) && (
@@ -1327,41 +1315,6 @@ const TrackInspector = ({
           </InspectorSection>
         )}
 
-        {routingMatchesSearch && (
-          <InspectorSection
-            id="routing"
-            title="Sends / Routing"
-            expanded={isInspectorSearching || expandedSections.routing}
-            onToggle={toggleSection}
-          >
-            <div className="routing-panel">
-              <div className="routing-panel__graph" aria-label="Routing graph">
-                {visibleRoutingChain.map((node, index) => (
-                  <span className="routing-panel__step" key={`${node.id}-${index}`}>
-                    {index > 0 ? (
-                      <span className="routing-panel__arrow" aria-hidden="true">
-                        →
-                      </span>
-                    ) : null}
-                    <span
-                      className={`routing-panel__chip${index > 0 ? ' routing-panel__chip--output' : ''}`}
-                      style={
-                        node.color
-                          ? ({
-                              '--route-color': node.color,
-                            } as CSSProperties)
-                          : undefined
-                      }
-                    >
-                      {node.name}
-                    </span>
-                  </span>
-                ))}
-              </div>
-            </div>
-          </InspectorSection>
-        )}
-
         {advancedMatchesSearch && (
           <InspectorSection
             id="advanced"
@@ -1372,6 +1325,29 @@ const TrackInspector = ({
             <div className="advanced-panel">
               <div className="advanced-panel__group">
                 <span className="advanced-panel__title">Routing</span>
+                <div className="routing-panel__graph" aria-label="Routing graph">
+                  {visibleRoutingChain.map((node, index) => (
+                    <span className="routing-panel__step" key={`${node.id}-${index}`}>
+                      {index > 0 ? (
+                        <span className="routing-panel__arrow" aria-hidden="true">
+                          →
+                        </span>
+                      ) : null}
+                      <span
+                        className={`routing-panel__chip${index > 0 ? ' routing-panel__chip--output' : ''}`}
+                        style={
+                          node.color
+                            ? ({
+                                '--route-color': node.color,
+                              } as CSSProperties)
+                            : undefined
+                        }
+                      >
+                        {node.name}
+                      </span>
+                    </span>
+                  ))}
+                </div>
                 <label className="routing-panel__output">
                   <span>Output</span>
                   <select

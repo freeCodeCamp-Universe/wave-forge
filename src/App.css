@@ -4700,19 +4700,6 @@ button.mixer-slot {
   white-space: nowrap;
 }
 
-.track-inspector__type {
-  flex-shrink: 0;
-  border: 1px solid rgba(153, 201, 255, 0.34);
-  border-radius: 999px;
-  color: var(--highlight-color, #99c9ff);
-  font-family: var(--font-mono);
-  font-size: 0.55rem;
-  font-weight: 700;
-  line-height: 1;
-  padding: 0.25rem 0.45rem;
-  text-transform: uppercase;
-}
-
 .track-inspector__body {
   flex: 1 1 auto;
   min-height: 0;
@@ -5140,19 +5127,18 @@ button.mixer-slot {
 
 .instrument-control__button-group {
   display: flex;
+  flex-direction: column;
   min-width: 0;
-  flex-wrap: nowrap;
-  gap: 0.25rem;
+  gap: 0.35rem;
 }
 
 .instrument-control__button {
-  width: auto;
+  width: 100%;
   min-width: 0;
-  height: 26px;
-  padding: 0 0.42rem;
-  justify-self: start;
+  min-height: 28px;
+  padding: 0.3rem 0.5rem;
+  justify-self: stretch;
   color: var(--primary-color);
-  white-space: nowrap;
   font-size: 0.55rem;
 }
 
@@ -5812,10 +5798,7 @@ button.mixer-slot {
 }
 
 .device-chain__add-btn {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 0.45rem;
+  display: block;
   width: 100%;
   font-family: var(--font-mono);
   font-size: 0.7rem;
@@ -5831,6 +5814,7 @@ button.mixer-slot {
 }
 
 .device-chain__add-btn select {
+  width: 100%;
   border: 1px solid var(--border-color, #3b3b4f);
   border-radius: 4px;
   color: var(--primary-color, #ffffff);
@@ -5840,20 +5824,22 @@ button.mixer-slot {
   min-width: 0;
 }
 
+.device-chain__add-select {
+  width: 100%;
+}
+
 .device-chain__add-btn:hover,
 .device-chain__add-btn:focus-within {
   background: var(--tertiary-background);
   color: var(--primary-color);
 }
 
-.device-chain__add-label,
 .routing-panel__add-label {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
 }
 
-.device-chain__add-label svg,
 .routing-panel__add-label svg {
   width: 0.82rem;
   height: 0.82rem;
@@ -6998,7 +6984,6 @@ button.mixer-slot {
 .timeline-track-controls__row .track-btn,
 .timeline-track-controls__automation-lane,
 .timeline-track-controls__automation-picker,
-.track-inspector__type,
 .inspector-section__header,
 .instrument-control__label,
 .instrument-control__value,
