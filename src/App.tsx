@@ -6243,9 +6243,9 @@ function App() {
     return chain
   }
 
-  const workspaceInspector = (
-    <div className="daw-workspace__inspector">
-      {selectedClip && selectedClipTrack ? (
+  const workspaceInspector =
+    selectedClip && selectedClipTrack ? (
+      <div className="daw-workspace__inspector">
         <ClipInspector
           clip={selectedClip}
           track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
@@ -6254,10 +6254,11 @@ function App() {
           onContinuousChangeEnd={endUndoGroup}
           onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
         />
-      ) : selectedTrackId ? (
-        (() => {
-          const track = timeline.tracks.find((t) => t.id === selectedTrackId)
-          if (!track) return null
+      </div>
+    ) : selectedTrack ? (
+      <div className="daw-workspace__inspector">
+        {(() => {
+          const track = selectedTrack
           const mixerChannel = mixerState.trackChannels.find(
             (channel) => channel.trackId === track.id
           )
@@ -6337,12 +6338,9 @@ function App() {
               }
             />
           )
-        })()
-      ) : (
-        <div className="track-inspector__placeholder">No clip or track selected</div>
-      )}
-    </div>
-  )
+        })()}
+      </div>
+    ) : null
 
   const busManagerRows = mixerState.auxBusChannels.map((bus) => {
     const activeSends = mixerState.trackChannels.flatMap((channel) =>
@@ -6705,7 +6703,7 @@ function App() {
       onSeek={handleSeek}
       onLoopRegionChange={handleLoopRegionChange}
       onVolumeChange={handleVolumeChange}
-      selectedTrackId={selectedTrackId}
+      selectedTrackId={selectedTrackId ?? selectedClipTrack?.id ?? null}
       quickSendControlsByTrackId={quickSendControlsByTrackId}
       onSelectTrack={handleTrackSelect}
       onTrackContextMenu={handleTrackContextMenu}

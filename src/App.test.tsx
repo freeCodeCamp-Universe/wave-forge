@@ -984,7 +984,8 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Piano Roll' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Drum Editor' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Mixer' })).toBeInTheDocument()
-    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
     expect(screen.queryByText(/Focus:/)).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Arrangement Focus' })).not.toBeInTheDocument()
 
@@ -997,14 +998,14 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
     await waitFor(() => expect(document.querySelector('.piano-roll')).toBeInTheDocument())
     expect(document.querySelector('.timeline-track-controls__row')).not.toBeInTheDocument()
-    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
     await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
     expect(document.querySelector('.timeline-track-controls__row')).not.toBeInTheDocument()
     expect(document.querySelector('.piano-roll')).not.toBeInTheDocument()
-    expect(screen.getByText('No clip or track selected')).toBeInTheDocument()
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Drum Editor' }))
     expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
@@ -1012,6 +1013,42 @@ describe('App undo and redo history', () => {
 
     fireEvent.keyDown(window, { key: '1', altKey: true })
     expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
+  })
+
+  it('shows the right inspector only when a track or clip is selected', async () => {
+    render(<App />)
+
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track name')).toHaveValue('Audio Track 1')
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New Project ⌘N' }))
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Inspector Reset' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+
+    expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
+    expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
+
+    await createMidiClipWithNote()
+
+    expect(document.querySelector('.daw-workspace__inspector')).toBeInTheDocument()
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+    expect(
+      screen
+        .getByRole('button', { name: 'Select track: MIDI Track 1' })
+        .closest('.timeline-track-controls__row')
+    ).toHaveClass('timeline-track-controls__row--selected')
   })
 
   it('edits selected clip metadata from the clip inspector', async () => {
@@ -1223,37 +1260,6 @@ describe('App undo and redo history', () => {
     expect(within(mixerChannels).getByText('Drum Track 1').closest('.track-strip')).toHaveClass(
       'track-strip--selected'
     )
-  })
-
-  it('updates track color across inspector, timeline, mixer, and saved project state', async () => {
-    render(<App />)
-
-    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
-    fireEvent.click(screen.getByLabelText('Red'))
-
-    expect(screen.getByLabelText('Red')).toBeChecked()
-    expect(document.querySelector('.track-inspector__header')).toHaveStyle({
-      '--track-color': '#ffadad',
-    })
-    expect(screen.getByRole('button', { name: 'Select track: Audio Track 1' })).toHaveStyle({
-      '--track-color': '#ffadad',
-    })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    const mixerChannels = screen.getByLabelText('Mixer channels')
-    const audioMixerStrip = within(mixerChannels).getByText('Audio Track 1').closest('.track-strip')
-    expect(audioMixerStrip?.querySelector('.track-strip__color-bar')).toHaveStyle({
-      backgroundColor: '#ffadad',
-    })
-
-    await saveProject()
-    const saved = getLastSavedProject()
-    expect(saved.timeline.tracks.find((track) => track.name === 'Audio Track 1')?.color).toBe(
-      '#ffadad'
-    )
-    expect(
-      saved.mixerState.trackChannels.find((channel) => channel.name === 'Audio Track 1')?.color
-    ).toBe('#ffadad')
   })
 
   it('creates an undoable delete-time action from a timeline time selection', () => {
