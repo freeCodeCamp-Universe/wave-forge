@@ -147,6 +147,55 @@ describe('TrackList', () => {
     expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
+  it('renders folder mixer strips as containers with child count and collapse state', () => {
+    const onToggleFolderCollapse = vi.fn()
+
+    const { container } = render(
+      <TrackList
+        tracks={[
+          createTrack({
+            id: 'folder-1',
+            name: 'Drums',
+            type: 'folder',
+            folderCollapsed: true,
+            folderChildCount: 3,
+            inserts: [{ id: 'insert-1', effectType: 'delay', enabled: true, params: {} }],
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.5,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+            outputChannelId: 'master',
+            outputDestinations: [{ id: 'master', name: 'Master', disabled: false }],
+          }),
+        ]}
+        onToggleFolderCollapse={onToggleFolderCollapse}
+      />
+    )
+
+    const strip = screen.getByText('Drums').closest('.track-strip')
+
+    expect(strip).toHaveClass('track-strip--folder')
+    expect(strip).toHaveClass('track-strip--folder-collapsed')
+    expect(screen.getByLabelText('Folder Drums: 3 tracks, collapsed')).toBeInTheDocument()
+    expect(screen.getByLabelText('3 tracks')).toHaveTextContent('3tracks')
+    expect(screen.getByText('Collapsed')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand folder: Drums' })).toBeInTheDocument()
+
+    expect(container.querySelector('.track-meter')).toBeNull()
+    expect(screen.queryByLabelText('Drums pan')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Drums volume')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Expand Delay insert on Drums' })).toBeNull()
+    expect(screen.queryByLabelText('Drums send to Reverb')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Drums output routing')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Drums low EQ')).not.toBeInTheDocument()
+  })
+
   it('shows output routing targets in mixer strip headers', () => {
     render(
       <TrackList
@@ -191,6 +240,18 @@ describe('TrackList', () => {
     )
   })
 
+  it('renders the mixer channel edge color from the track color', () => {
+    render(<TrackList tracks={[createTrack({ color: '#acd157' })]} />)
+
+    const strip = screen.getByText('Track 1').closest('.track-strip')
+    const headerColor = screen
+      .getByText('Track 1')
+      .parentElement?.querySelector('.track-strip__color-bar')
+
+    expect(strip).toHaveStyle({ '--track-color': '#acd157' })
+    expect(headerColor).toHaveStyle({ backgroundColor: '#acd157' })
+  })
+
   it('shows send visualization when a hovered bus is receiving from a track', () => {
     render(
       <TrackList
@@ -204,6 +265,8 @@ describe('TrackList', () => {
     const strip = screen.getByText('Lead').closest('.track-strip')
 
     expect(strip).toHaveClass('track-strip--send-highlight')
+    expect(strip).toHaveClass('track-strip--send-source')
+    expect(strip).toHaveAttribute('data-send-role', 'source')
     expect(strip).toHaveStyle({ '--send-amount': '64%', '--send-color': '#dbb8ff' })
     expect(screen.getByLabelText('Lead send to Reverb: 64%')).toHaveTextContent('64%')
   })
@@ -234,6 +297,64 @@ describe('TrackList', () => {
     expect(screen.getByText('Frozen')).toBeInTheDocument()
   })
 
+  it('renders compact mixer strips with only core controls', () => {
+    render(
+      <TrackList
+        displayMode="compact"
+        tracks={[
+          createTrack({
+            inserts: [{ id: 'insert-1', effectType: 'delay', enabled: true, params: {} }],
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.5,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+            outputChannelId: 'master',
+            outputDestinations: [{ id: 'master', name: 'Master', disabled: false }],
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.getByText('Track 1')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track 1 pan')).toBeInTheDocument()
+    expect(screen.getByLabelText('Track 1 volume')).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mute Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Solo Track 1' })).toBeInTheDocument()
+
+    expect(screen.queryByRole('button', { name: 'Expand Delay insert on Track 1' })).toBeNull()
+    expect(screen.queryByLabelText('Track 1 send to Reverb')).toBeNull()
+    expect(screen.queryByLabelText('Track 1 output routing')).toBeNull()
+    expect(screen.queryByLabelText('Track 1 low EQ')).toBeNull()
+  })
+
+  it('keeps expanded mixer EQ controls collapsed until opened', () => {
+    render(<TrackList tracks={[createTrack()]} />)
+
+    const eqSummary = screen.getByText('EQ')
+    const eqDetails = eqSummary.closest('details')
+
+    expect(eqDetails).not.toHaveAttribute('open')
+    expect(screen.getByLabelText('Track 1 low EQ')).not.toBeVisible()
+    expect(screen.getByLabelText('Track 1 mid EQ')).not.toBeVisible()
+    expect(screen.getByLabelText('Track 1 high EQ')).not.toBeVisible()
+
+    fireEvent.click(eqSummary)
+
+    expect(eqDetails).toHaveAttribute('open')
+    expect(screen.getByLabelText('Track 1 low EQ')).toBeVisible()
+    expect(screen.getByLabelText('Track 1 mid EQ')).toBeVisible()
+    expect(screen.getByLabelText('Track 1 high EQ')).toBeVisible()
+  })
+
   it('opens mixer insert actions from a right-click menu', () => {
     const onToggleInsertEnabled = vi.fn()
     const onRemoveInsertEffect = vi.fn()
@@ -252,18 +373,75 @@ describe('TrackList', () => {
       />
     )
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Expand Delay insert on Track 1' }))
 
     expect(screen.getByRole('menu', { name: 'Mixer insert context menu' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Bypass' }))
     expect(onToggleInsertEnabled).toHaveBeenCalledWith('track-1', 'insert-1')
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Expand Delay insert on Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
     expect(onRemoveInsertEffect).toHaveBeenCalledWith('track-1', 'insert-1')
 
-    fireEvent.contextMenu(screen.getByRole('button', { name: 'Disable delay insert on Track 1' }))
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Expand Delay insert on Track 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'ReverbEffect' }))
     expect(onAddInsertEffect).toHaveBeenCalledWith('track-1', 'insert-1', 'reverb')
+  })
+
+  it('shows compact insert labels and expands insert controls on click', () => {
+    const onInsertParamsChange = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            inserts: [
+              {
+                id: 'insert-eq',
+                effectType: 'filter',
+                enabled: true,
+                params: { filterType: 'lowpass', cutoff: 1200, resonance: 1 },
+              },
+              {
+                id: 'insert-comp',
+                effectType: 'compressor',
+                enabled: true,
+                params: { threshold: -24, ratio: 4 },
+              },
+              {
+                id: 'insert-delay',
+                effectType: 'delay',
+                enabled: true,
+                params: { delayTime: 0.25, feedback: 0.3, wet: 0.5 },
+              },
+            ],
+          }),
+        ]}
+        onInsertParamsChange={onInsertParamsChange}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Expand EQ insert on Track 1' })).toHaveTextContent(
+      'EQ'
+    )
+    expect(screen.getByRole('button', { name: 'Expand Comp insert on Track 1' })).toHaveTextContent(
+      'Comp'
+    )
+    expect(
+      screen.getByRole('button', { name: 'Expand Delay insert on Track 1' })
+    ).toHaveTextContent('Delay')
+    expect(screen.queryByLabelText('Delay feedback')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand Delay insert on Track 1' }))
+
+    expect(screen.getByLabelText('Delay time')).toBeInTheDocument()
+    expect(screen.getByLabelText('Delay feedback')).toBeInTheDocument()
+    expect(screen.getByLabelText('Delay mix')).toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('Delay feedback'), { target: { value: '0.4' } })
+
+    expect(onInsertParamsChange).toHaveBeenCalledWith('track-1', 'insert-delay', {
+      feedback: 0.4,
+    })
   })
 })

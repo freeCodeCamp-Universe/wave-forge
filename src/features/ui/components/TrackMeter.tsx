@@ -5,9 +5,9 @@ interface TrackMeterProps {
   level: MeterLevel
 }
 
-const BAR_HEIGHT = 4
+const BAR_HEIGHT = 7
 const BAR_WIDTH = 100
-const BAR_GAP = 1
+const BAR_GAP = 2
 const HOLD_DURATION = 600
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98

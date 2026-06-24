@@ -5606,6 +5606,15 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
+  const handleAuxInsertParamsChange = useCallback(
+    (channelId: string, insertId: string, params: MixerInsertParams) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) => setInsertParams(current, channelId, insertId, params))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleRemoveAuxInsertEffect = useCallback(
     (channelId: string, insertId: string) => {
       recordUndoSnapshot()
@@ -5630,6 +5639,17 @@ function App() {
       markProjectDirty()
       setMixerState((current) =>
         setInsertEffect(current, current.masterChannel.id, insertId, effectType)
+      )
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
+  const handleMasterInsertParamsChange = useCallback(
+    (insertId: string, params: MixerInsertParams) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setMixerState((current) =>
+        setInsertParams(current, current.masterChannel.id, insertId, params)
       )
     },
     [markProjectDirty, recordUndoSnapshot]
@@ -8603,6 +8623,7 @@ function App() {
                   onContinuousChangeEnd={endUndoGroup}
                   onToggleInsertEnabled={handleToggleInsertEnabled}
                   onAddInsertEffect={handleAddInsertEffect}
+                  onInsertParamsChange={handleTrackInsertParamsChange}
                   onRemoveInsertEffect={handleRemoveInsertEffect}
                   onSendLevelChange={handleSendLevelChange}
                   onSendModeChange={handleSendModeChange}
@@ -8616,10 +8637,12 @@ function App() {
                   onToggleAuxSolo={handleToggleAuxSolo}
                   onToggleAuxInsertEnabled={handleToggleAuxInsertEnabled}
                   onAddAuxInsertEffect={handleAddAuxInsertEffect}
+                  onAuxInsertParamsChange={handleAuxInsertParamsChange}
                   onRemoveAuxInsertEffect={handleRemoveAuxInsertEffect}
                   onMasterVolumeChange={handleMasterVolumeChange}
                   onToggleMasterInsertEnabled={handleToggleMasterInsertEnabled}
                   onAddMasterInsertEffect={handleAddMasterInsertEffect}
+                  onMasterInsertParamsChange={handleMasterInsertParamsChange}
                   onRemoveMasterInsertEffect={handleRemoveMasterInsertEffect}
                 />
               </Suspense>

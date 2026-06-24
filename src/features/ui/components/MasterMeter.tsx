@@ -12,9 +12,9 @@ interface MasterMeterProps {
   variant?: 'aux' | 'master'
 }
 
-const BAR_WIDTH = 8
-const BAR_HEIGHT = 100
-const BAR_GAP = 3
+const BAR_WIDTH = 10
+const BAR_HEIGHT = 118
+const BAR_GAP = 4
 const HOLD_DURATION = 600
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98

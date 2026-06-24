@@ -1049,6 +1049,17 @@ describe('App undo and redo history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
     await waitFor(() => expect(screen.getByLabelText('Mixer channels')).toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Expanded' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getAllByLabelText('Add insert to Audio Track 1').length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compact' }))
+    expect(screen.getByRole('button', { name: 'Compact' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('Audio Track 1 volume')).toBeInTheDocument()
+    expect(screen.getByLabelText('Audio Track 1 pan')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Add insert to Audio Track 1')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expanded' }))
+    expect(screen.getAllByLabelText('Add insert to Audio Track 1').length).toBeGreaterThan(0)
     expect(document.querySelector('.timeline-track-controls__row')).not.toBeInTheDocument()
     expect(document.querySelector('.piano-roll')).not.toBeInTheDocument()
     expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
@@ -1390,6 +1401,7 @@ describe('App undo and redo history', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
+    fireEvent.click(within(screen.getByLabelText('Mixer channels')).getAllByText('EQ')[0])
     const eq = screen.getByLabelText('Audio Track 1 mid EQ')
 
     fireEvent.pointerDown(eq)

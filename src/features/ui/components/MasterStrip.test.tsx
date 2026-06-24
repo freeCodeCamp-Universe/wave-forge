@@ -53,6 +53,8 @@ describe('MasterStrip send visualization', () => {
     const strip = container.querySelector('[data-bus-id="aux-reverb"]')
 
     expect(strip).toHaveClass('master-strip--send-highlight')
+    expect(strip).toHaveClass('master-strip--send-destination')
+    expect(strip).toHaveAttribute('data-send-role', 'destination')
     expect(strip).toHaveStyle({ '--send-amount': '42%', '--send-color': '#dbb8ff' })
     expect(screen.getByLabelText('Lead send to Reverb: 42%')).toHaveTextContent('42%')
   })
@@ -79,6 +81,38 @@ describe('MasterStrip send visualization', () => {
 
     expect(onHoverChange).toHaveBeenNthCalledWith(1, true)
     expect(onHoverChange).toHaveBeenNthCalledWith(2, false)
+  })
+
+  it('gives aux bus strips distinct identity and route treatment', () => {
+    const { container } = render(
+      <MasterStrip
+        name="Room"
+        busId="aux-room"
+        color="#dbb8ff"
+        level={0}
+        volume={1}
+        outputChannelId="master"
+        outputDestinations={[{ id: 'master', name: 'Master', disabled: false }]}
+        onVolumeChange={vi.fn()}
+      />
+    )
+
+    const strip = container.querySelector('[data-bus-id="aux-room"]')
+
+    expect(strip).toHaveClass('master-strip--aux')
+    expect(strip).toHaveStyle({ '--bus-color': '#dbb8ff' })
+    expect(screen.getByText('Aux Bus')).toBeInTheDocument()
+    expect(screen.getByLabelText('Output: Master')).toHaveTextContent('Master')
+    expect(container.querySelector('.master-strip__route-line')).toBeInTheDocument()
+    expect(container.querySelector('.master-strip__routing')).toBeInTheDocument()
+  })
+
+  it('does not render aux bus identity on the master strip', () => {
+    render(
+      <MasterStrip name="Master" variant="master" level={0} volume={1} onVolumeChange={vi.fn()} />
+    )
+
+    expect(screen.queryByText('Aux Bus')).not.toBeInTheDocument()
   })
 
   it('renders bus mute and solo controls', () => {
@@ -110,5 +144,70 @@ describe('MasterStrip send visualization', () => {
 
     expect(onToggleMute).toHaveBeenCalledTimes(1)
     expect(onToggleSolo).toHaveBeenCalledTimes(1)
+  })
+
+  it('renders compact bus strips with meter, volume, mute, and solo only', () => {
+    render(
+      <MasterStrip
+        name="Room"
+        busId="aux-room"
+        displayMode="compact"
+        level={0}
+        volume={1}
+        inserts={[{ id: 'insert-1', effectType: 'reverb', enabled: true, params: {} }]}
+        outputChannelId="master"
+        outputDestinations={[{ id: 'master', name: 'Master', disabled: false }]}
+        onToggleMute={vi.fn()}
+        onToggleSolo={vi.fn()}
+        onVolumeChange={vi.fn()}
+      />
+    )
+
+    expect(screen.getAllByText('Room').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('Room mono meter')).toBeInTheDocument()
+    expect(screen.getByLabelText('Room volume')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mute Room' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Solo Room' })).toBeInTheDocument()
+
+    expect(screen.queryByRole('button', { name: 'Expand Verb insert on Room' })).toBeNull()
+    expect(screen.queryByLabelText('Room output routing')).toBeNull()
+  })
+
+  it('expands bus insert controls without taking over the context menu workflow', () => {
+    const onInsertParamsChange = vi.fn()
+    const onToggleInsertEnabled = vi.fn()
+
+    render(
+      <MasterStrip
+        name="Delay"
+        busId="aux-delay"
+        level={0}
+        volume={1}
+        inserts={[
+          {
+            id: 'insert-1',
+            effectType: 'delay',
+            enabled: true,
+            params: { delayTime: 0.25, feedback: 0.3, wet: 0.5 },
+          },
+        ]}
+        onVolumeChange={vi.fn()}
+        onToggleInsertEnabled={onToggleInsertEnabled}
+        onInsertParamsChange={onInsertParamsChange}
+      />
+    )
+
+    expect(screen.queryByLabelText('Delay mix')).not.toBeInTheDocument()
+
+    const insert = screen.getByRole('button', { name: 'Expand Delay insert on Delay' })
+    fireEvent.click(insert)
+    fireEvent.change(screen.getByLabelText('Delay mix'), { target: { value: '0.35' } })
+
+    expect(onInsertParamsChange).toHaveBeenCalledWith('insert-1', { wet: 0.35 })
+
+    fireEvent.contextMenu(screen.getByRole('button', { name: 'Collapse Delay insert on Delay' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Bypass' }))
+
+    expect(onToggleInsertEnabled).toHaveBeenCalledWith('insert-1')
   })
 })

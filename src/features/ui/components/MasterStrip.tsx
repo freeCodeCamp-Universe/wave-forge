@@ -1,15 +1,16 @@
-import { useMemo, useState, type CSSProperties } from 'react'
-import { Plus, Route, X } from 'lucide-react'
-import { ContextMenu, type ContextMenuItem } from './ContextMenu'
+import { type CSSProperties } from 'react'
+import { Route } from 'lucide-react'
 import { MasterMeter } from './MasterMeter'
+import { MixerInsertSlots, type MixerInsertEffectOption } from './MixerInsertSlots'
 import type { EffectType } from '../../audio/effects/types'
 import type { MeterLevel } from '../../audio/hooks/meterLevel'
-import type { MixerInsertSlot } from '../../mixer/types'
+import type { MixerInsertParams, MixerInsertSlot } from '../../mixer/types'
 import type { SendVisualization } from './TrackList'
 
 interface MasterStripProps {
   name?: string
   busId?: string
+  displayMode?: 'compact' | 'expanded'
   level: MeterLevel
   volume: number
   volumeDb?: number
@@ -27,13 +28,14 @@ interface MasterStripProps {
   onToggleSolo?: () => void
   onToggleInsertEnabled?: (insertId: string) => void
   onAddInsertEffect?: (insertId: string, effectType: EffectType) => void
+  onInsertParamsChange?: (insertId: string, params: MixerInsertParams) => void
   onRemoveInsertEffect?: (insertId: string) => void
   outputChannelId?: string
   outputDestinations?: Array<{ id: string; name: string; disabled: boolean; color?: string }>
   onOutputChange?: (destinationChannelId: string) => void
 }
 
-const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
+const INSERT_EFFECT_OPTIONS: MixerInsertEffectOption[] = [
   { value: 'gain', label: 'GainEffect' },
   { value: 'delay', label: 'DelayEffect' },
   { value: 'reverb', label: 'ReverbEffect' },
@@ -44,6 +46,7 @@ const formatVolumeDb = (volumeDb: number) => `${volumeDb.toFixed(1)} dB`
 export function MasterStrip({
   name = 'Master',
   busId,
+  displayMode = 'expanded',
   level,
   volume,
   volumeDb = 0,
@@ -61,49 +64,13 @@ export function MasterStrip({
   onToggleSolo,
   onToggleInsertEnabled,
   onAddInsertEffect,
+  onInsertParamsChange,
   onRemoveInsertEffect,
   outputChannelId,
   outputDestinations = [],
   onOutputChange,
 }: MasterStripProps) {
-  const [insertContextMenu, setInsertContextMenu] = useState<{
-    insertId: string
-    effectType: EffectType
-    enabled: boolean
-    x: number
-    y: number
-  } | null>(null)
-
-  const insertContextMenuItems = useMemo<ContextMenuItem[]>(() => {
-    if (!insertContextMenu) return []
-
-    return [
-      {
-        id: 'bypass',
-        label: insertContextMenu.enabled ? 'Bypass' : 'Enable',
-        onSelect: () => onToggleInsertEnabled?.(insertContextMenu.insertId),
-      },
-      {
-        id: 'replace',
-        label: 'Replace effect',
-        children: INSERT_EFFECT_OPTIONS.filter(
-          (option) => option.value !== insertContextMenu.effectType
-        ).map((option) => ({
-          id: `replace-${option.value}`,
-          label: option.label,
-          onSelect: () => onAddInsertEffect?.(insertContextMenu.insertId, option.value),
-        })),
-      },
-      {
-        id: 'remove',
-        label: 'Remove',
-        danger: true,
-        separatorBefore: true,
-        onSelect: () => onRemoveInsertEffect?.(insertContextMenu.insertId),
-      },
-    ]
-  }, [insertContextMenu, onAddInsertEffect, onRemoveInsertEffect, onToggleInsertEnabled])
-
+  const isCompact = displayMode === 'compact'
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const vol = parseFloat(e.target.value)
     onVolumeChange(vol)
@@ -115,8 +82,9 @@ export function MasterStrip({
 
   return (
     <div
-      className={`master-strip master-strip--${variant}${sendVisualization ? ' master-strip--send-highlight' : ''}`}
+      className={`master-strip master-strip--${variant} master-strip--${displayMode}${sendVisualization ? ` master-strip--send-highlight master-strip--send-${sendVisualization.role ?? 'destination'}` : ''}`}
       data-bus-id={busId}
+      data-send-role={sendVisualization ? (sendVisualization.role ?? 'destination') : undefined}
       style={
         {
           ...(color ? { '--bus-color': color } : {}),
@@ -132,18 +100,21 @@ export function MasterStrip({
       onMouseLeave={() => onHoverChange?.(false)}
     >
       <div className="master-strip__name">
+        {variant === 'aux' ? <span className="master-strip__badge">Aux Bus</span> : null}
         <span className="master-strip__name-text">{name}</span>
-        {outputDestination && variant === 'aux' ? (
+        {!isCompact && outputDestination && variant === 'aux' ? (
           <span
             className="master-strip__route"
             style={outputDestination.color ? { color: outputDestination.color } : undefined}
             title={`Output: ${outputDestination.name}`}
             aria-label={`Output: ${outputDestination.name}`}
           >
-            &rarr; {outputDestination.name}
+            <Route size={11} strokeWidth={2.2} aria-hidden="true" />
+            <span className="master-strip__route-line" aria-hidden="true" />
+            <span aria-hidden="true">&rarr; {outputDestination.name}</span>
           </span>
         ) : null}
-        {sendVisualization ? (
+        {!isCompact && sendVisualization ? (
           <span
             className="master-strip__send-amount"
             aria-label={`${sendVisualization.label} send to ${name}: ${sendAmountLabel}`}
@@ -157,81 +128,27 @@ export function MasterStrip({
         <div className="track-strip__section track-strip__section--meter master-strip__meter">
           <MasterMeter level={level} label={name} variant={variant} />
         </div>
-        <details
-          className="track-strip__section track-strip__section--advanced master-strip__slots"
-          open
-        >
-          <summary className="track-strip__section-header">
-            <span>Inserts</span>
-          </summary>
-          {inserts.length > 0 ? (
-            inserts.map((insert) => (
-              <div className="mixer-slot-row" key={insert.id}>
-                {insert.effectType ? (
-                  <>
-                    <button
-                      className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
-                      title={`${insert.effectType} insert`}
-                      aria-label={`${insert.enabled ? 'Disable' : 'Enable'} ${insert.effectType} insert on ${name}`}
-                      aria-pressed={insert.enabled}
-                      type="button"
-                      onClick={() => onToggleInsertEnabled?.(insert.id)}
-                      onContextMenu={(event) => {
-                        event.preventDefault()
-                        event.stopPropagation()
-                        setInsertContextMenu({
-                          insertId: insert.id,
-                          effectType: insert.effectType as EffectType,
-                          enabled: insert.enabled,
-                          x: event.clientX,
-                          y: event.clientY,
-                        })
-                      }}
-                    >
-                      {insert.effectType}
-                    </button>
-                    <button
-                      className="mixer-slot-remove"
-                      title="Remove insert"
-                      aria-label={`Remove ${insert.effectType} insert from ${name}`}
-                      type="button"
-                      onClick={() => onRemoveInsertEffect?.(insert.id)}
-                    >
-                      <X size={13} strokeWidth={2.4} aria-hidden="true" />
-                    </button>
-                  </>
-                ) : (
-                  <div className="mixer-slot-add">
-                    <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
-                    <select
-                      className="mixer-slot mixer-slot--placeholder"
-                      value=""
-                      title="Add insert"
-                      aria-label={`Add insert to ${name}`}
-                      onChange={(event) => {
-                        const effectType = event.target.value as EffectType
-                        if (effectType) {
-                          onAddInsertEffect?.(insert.id, effectType)
-                        }
-                      }}
-                    >
-                      <option value="">Add insert</option>
-                      {INSERT_EFFECT_OPTIONS.map((option) => (
-                        <option key={option.value} value={option.value}>
-                          {option.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-              </div>
-            ))
-          ) : (
-            <div className="mixer-slot mixer-slot--placeholder">Empty</div>
-          )}
-        </details>
-        {outputChannelId && (
-          <div className="track-strip__section track-strip__section--routing master-strip__slots">
+        {!isCompact ? (
+          <details
+            className="track-strip__section track-strip__section--advanced master-strip__slots"
+            open
+          >
+            <summary className="track-strip__section-header">
+              <span>Inserts</span>
+            </summary>
+            <MixerInsertSlots
+              channelName={name}
+              inserts={inserts}
+              effectOptions={INSERT_EFFECT_OPTIONS}
+              onToggleInsertEnabled={onToggleInsertEnabled}
+              onAddInsertEffect={onAddInsertEffect}
+              onInsertParamsChange={onInsertParamsChange}
+              onRemoveInsertEffect={onRemoveInsertEffect}
+            />
+          </details>
+        ) : null}
+        {!isCompact && outputChannelId && (
+          <div className="track-strip__section track-strip__section--routing master-strip__slots master-strip__routing">
             <div className="mixer-routing-block__label">
               <Route size={13} strokeWidth={2.1} aria-hidden="true" />
               Output
@@ -321,15 +238,6 @@ export function MasterStrip({
           </div>
         )}
       </div>
-      {insertContextMenu ? (
-        <ContextMenu
-          items={insertContextMenuItems}
-          x={insertContextMenu.x}
-          y={insertContextMenu.y}
-          onClose={() => setInsertContextMenu(null)}
-          ariaLabel="Mixer insert context menu"
-        />
-      ) : null}
     </div>
   )
 }

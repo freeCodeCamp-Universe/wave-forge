@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useState } from 'react'
+import { memo, useCallback } from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -7,16 +7,20 @@ import {
   Route,
   SendHorizontal,
   Snowflake,
-  X,
 } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
-import { ContextMenu, type ContextMenuItem } from './ContextMenu'
-import type { MixerInsertSlot, MixerSend, MixerSendMode } from '../../mixer/types'
+import { MixerInsertSlots, type MixerInsertEffectOption } from './MixerInsertSlots'
+import type {
+  MixerInsertParams,
+  MixerInsertSlot,
+  MixerSend,
+  MixerSendMode,
+} from '../../mixer/types'
 import type { EffectType } from '../../audio/effects/types'
 import type { MeterLevel } from '../../audio/hooks/meterLevel'
 import type { TrackInstrumentSettings, TrackType } from '../../timeline/types'
 
-const INSERT_EFFECT_OPTIONS: Array<{ value: EffectType; label: string }> = [
+const INSERT_EFFECT_OPTIONS: MixerInsertEffectOption[] = [
   { value: 'gain', label: 'GainEffect' },
   { value: 'delay', label: 'DelayEffect' },
   { value: 'reverb', label: 'ReverbEffect' },
@@ -43,7 +47,10 @@ export interface SendVisualization {
   amount: number
   color?: string
   label: string
+  role?: 'source' | 'destination'
 }
+
+export type MixerDisplayMode = 'compact' | 'expanded'
 
 export interface TrackListItem {
   id: string
@@ -74,6 +81,8 @@ export interface TrackListItem {
 
 export interface TrackListProps {
   tracks: TrackListItem[]
+  displayMode?: MixerDisplayMode
+  searchQuery?: string
   levels?: Record<string, MeterLevel>
   sendVisualizationByTrackId?: Record<string, SendVisualization>
   selectedTrackId?: string | null
@@ -92,6 +101,7 @@ export interface TrackListProps {
   onContinuousChangeEnd?: () => void
   onToggleInsertEnabled?: (trackId: string, insertId: string) => void
   onAddInsertEffect?: (trackId: string, insertId: string, effectType: EffectType) => void
+  onInsertParamsChange?: (trackId: string, insertId: string, params: MixerInsertParams) => void
   onRemoveInsertEffect?: (trackId: string, insertId: string) => void
   onSendLevelChange?: (trackId: string, sendId: string, level: number) => void
   onSendModeChange?: (trackId: string, sendId: string, mode: MixerSendMode) => void
@@ -191,6 +201,8 @@ export const TrackControlButtons = ({
 export const TrackList = memo(
   ({
     tracks,
+    displayMode = 'expanded',
+    searchQuery = '',
     levels = {},
     sendVisualizationByTrackId = {},
     selectedTrackId,
@@ -209,20 +221,15 @@ export const TrackList = memo(
     onContinuousChangeEnd,
     onToggleInsertEnabled,
     onAddInsertEffect,
+    onInsertParamsChange,
     onRemoveInsertEffect,
     onSendLevelChange,
     onSendModeChange,
     onCreateSend,
     onChannelOutputChange,
   }: TrackListProps) => {
-    const [insertContextMenu, setInsertContextMenu] = useState<{
-      trackId: string
-      insertId: string
-      effectType: EffectType
-      enabled: boolean
-      x: number
-      y: number
-    } | null>(null)
+    const isCompact = displayMode === 'compact'
+    const trimmedSearchQuery = searchQuery.trim()
 
     const handleVolumeChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const volume = parseFloat(e.target.value)
@@ -254,46 +261,37 @@ export const TrackList = memo(
 
     const getVolumePercent = (volume: number) => `${volume * 100}%`
     const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
-    const insertContextMenuItems = useMemo<ContextMenuItem[]>(() => {
-      if (!insertContextMenu) return []
+    const renderTrackName = (name: string) => {
+      if (!trimmedSearchQuery) return name
 
-      return [
-        {
-          id: 'bypass',
-          label: insertContextMenu.enabled ? 'Bypass' : 'Enable',
-          onSelect: () =>
-            onToggleInsertEnabled?.(insertContextMenu.trackId, insertContextMenu.insertId),
-        },
-        {
-          id: 'replace',
-          label: 'Replace effect',
-          children: INSERT_EFFECT_OPTIONS.filter(
-            (option) => option.value !== insertContextMenu.effectType
-          ).map((option) => ({
-            id: `replace-${option.value}`,
-            label: option.label,
-            onSelect: () =>
-              onAddInsertEffect?.(
-                insertContextMenu.trackId,
-                insertContextMenu.insertId,
-                option.value
-              ),
-          })),
-        },
-        {
-          id: 'remove',
-          label: 'Remove',
-          danger: true,
-          separatorBefore: true,
-          onSelect: () =>
-            onRemoveInsertEffect?.(insertContextMenu.trackId, insertContextMenu.insertId),
-        },
-      ]
-    }, [insertContextMenu, onAddInsertEffect, onRemoveInsertEffect, onToggleInsertEnabled])
+      const matchIndex = name.toLowerCase().indexOf(trimmedSearchQuery.toLowerCase())
+      if (matchIndex === -1) return name
+
+      const beforeMatch = name.slice(0, matchIndex)
+      const match = name.slice(matchIndex, matchIndex + trimmedSearchQuery.length)
+      const afterMatch = name.slice(matchIndex + trimmedSearchQuery.length)
+
+      return (
+        <>
+          {beforeMatch}
+          <mark className="track-strip__name-match">{match}</mark>
+          {afterMatch}
+        </>
+      )
+    }
 
     return (
       <div className="daw-tracks-panel">
+        {tracks.length === 0 ? (
+          <div className="mixer-search-empty" role="status">
+            No tracks match
+          </div>
+        ) : null}
         {tracks.map((track, index) => {
+          const trackColor = track.color ?? TRACK_COLORS[index % TRACK_COLORS.length]
+          const isFolder = track.type === 'folder'
+          const folderChildCount = track.folderChildCount ?? 0
+          const folderChildLabel = `${folderChildCount} ${folderChildCount === 1 ? 'track' : 'tracks'}`
           const outputDestination = (track.outputDestinations ?? []).find(
             (destination) => destination.id === track.outputChannelId
           )
@@ -304,15 +302,19 @@ export const TrackList = memo(
 
           return (
             <div
-              className={`track-strip${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${track.type === 'folder' ? ' track-strip--folder' : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}${sendVisualization ? ' track-strip--send-highlight' : ''}`}
+              className={`track-strip track-strip--${displayMode}${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${isFolder ? ` track-strip--folder track-strip--folder-${track.folderCollapsed ? 'collapsed' : 'expanded'}` : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}${sendVisualization ? ` track-strip--send-highlight track-strip--send-${sendVisualization.role ?? 'source'}` : ''}`}
               key={track.id}
+              data-send-role={sendVisualization ? (sendVisualization.role ?? 'source') : undefined}
               style={
-                sendVisualization
-                  ? ({
-                      '--send-color': sendVisualization.color ?? 'var(--accent-blue)',
-                      '--send-amount': `${Math.round(sendVisualization.amount * 100)}%`,
-                    } as React.CSSProperties)
-                  : undefined
+                {
+                  '--track-color': trackColor,
+                  ...(sendVisualization
+                    ? {
+                        '--send-color': sendVisualization.color ?? 'var(--accent-blue)',
+                        '--send-amount': `${Math.round(sendVisualization.amount * 100)}%`,
+                      }
+                    : {}),
+                } as React.CSSProperties
               }
               onClick={() => onSelectTrack?.(track.id)}
               onMouseEnter={() => onTrackHover?.(track.id)}
@@ -327,7 +329,7 @@ export const TrackList = memo(
                 <div
                   className="track-strip__color-bar"
                   style={{
-                    backgroundColor: track.color ?? TRACK_COLORS[index % TRACK_COLORS.length],
+                    backgroundColor: trackColor,
                   }}
                 />
                 <span
@@ -335,11 +337,9 @@ export const TrackList = memo(
                   style={{ width: `${(track.folderDepth ?? 0) * 14}px` }}
                   aria-hidden="true"
                 />
-                {track.type === 'folder' ? (
-                  <Folder size={14} strokeWidth={2.1} aria-hidden="true" />
-                ) : null}
-                <span className="track-strip__name-text">{track.name}</span>
-                {outputDestination && track.type !== 'folder' ? (
+                {isFolder ? <Folder size={14} strokeWidth={2.1} aria-hidden="true" /> : null}
+                <span className="track-strip__name-text">{renderTrackName(track.name)}</span>
+                {!isCompact && outputDestination && !isFolder ? (
                   <span
                     className="track-strip__route"
                     style={outputDestination.color ? { color: outputDestination.color } : undefined}
@@ -350,17 +350,15 @@ export const TrackList = memo(
                     &rarr; {outputDestination.name}
                   </span>
                 ) : null}
-                <span
-                  className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
-                  onClick={(event) => event.stopPropagation()}
-                >
-                  {track.type === 'folder'
-                    ? `${track.folderChildCount ?? 0} tracks`
-                    : track.type === 'midi'
-                      ? 'MIDI'
-                      : 'Audio'}
-                </span>
-                {track.frozen && (
+                {!isCompact ? (
+                  <span
+                    className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    {isFolder ? folderChildLabel : track.type === 'midi' ? 'MIDI' : 'Audio'}
+                  </span>
+                ) : null}
+                {!isCompact && track.frozen && (
                   <span
                     className="track-strip__frozen"
                     title="Track is frozen"
@@ -371,7 +369,7 @@ export const TrackList = memo(
                     Frozen
                   </span>
                 )}
-                {sendVisualization ? (
+                {!isCompact && sendVisualization ? (
                   <span
                     className="track-strip__send-amount"
                     aria-label={`${track.name} send to ${sendVisualization.label}: ${sendAmountLabel}`}
@@ -383,350 +381,339 @@ export const TrackList = memo(
               </div>
 
               <div className="track-strip__body">
-                <div className="track-strip__section track-strip__section--meter">
-                  <TrackMeter level={levels[track.id] ?? 0} />
-                </div>
-
-                <details className="track-strip__section track-strip__section--advanced" open>
-                  <summary
-                    className="track-strip__section-header"
-                    onClick={(event) => event.stopPropagation()}
+                {isFolder ? (
+                  <button
+                    className="track-strip__section track-strip__folder-summary"
+                    type="button"
+                    aria-label={`Folder ${track.name}: ${folderChildLabel}, ${
+                      track.folderCollapsed ? 'collapsed' : 'expanded'
+                    }`}
+                    aria-expanded={!track.folderCollapsed}
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onToggleFolderCollapse?.(track.id)
+                    }}
                   >
-                    <span>Inserts</span>
-                  </summary>
-                  {track.inserts && track.inserts.length > 0 ? (
-                    track.inserts.map((insert) => (
-                      <div className="mixer-slot-row" key={insert.id}>
-                        {insert.effectType ? (
-                          <>
-                            <button
-                              className={`mixer-slot${insert.enabled ? ' mixer-slot--active' : ''}`}
-                              title={`${insert.effectType} insert`}
-                              aria-label={`${insert.enabled ? 'Disable' : 'Enable'} ${insert.effectType} insert on ${track.name}`}
-                              aria-pressed={insert.enabled}
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                onToggleInsertEnabled?.(track.id, insert.id)
-                              }}
-                              onContextMenu={(event) => {
-                                event.preventDefault()
-                                event.stopPropagation()
-                                setInsertContextMenu({
-                                  trackId: track.id,
-                                  insertId: insert.id,
-                                  effectType: insert.effectType as EffectType,
-                                  enabled: insert.enabled,
-                                  x: event.clientX,
-                                  y: event.clientY,
-                                })
-                              }}
-                            >
-                              {insert.effectType}
-                            </button>
-                            <button
-                              className="mixer-slot-remove"
-                              title="Remove insert"
-                              aria-label={`Remove ${insert.effectType} insert from ${track.name}`}
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation()
-                                onRemoveInsertEffect?.(track.id, insert.id)
-                              }}
-                            >
-                              <X size={13} strokeWidth={2.4} aria-hidden="true" />
-                            </button>
-                          </>
-                        ) : (
-                          <div className="mixer-slot-add">
-                            <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
+                    <span className="track-strip__folder-summary-icon" aria-hidden="true">
+                      {track.folderCollapsed ? (
+                        <ChevronRight size={16} strokeWidth={2.3} />
+                      ) : (
+                        <ChevronDown size={16} strokeWidth={2.3} />
+                      )}
+                    </span>
+                    <span className="track-strip__folder-count" aria-label={folderChildLabel}>
+                      <strong>{folderChildCount}</strong>
+                      <span>{folderChildCount === 1 ? 'track' : 'tracks'}</span>
+                    </span>
+                    <span className="track-strip__folder-state">
+                      {track.folderCollapsed ? 'Collapsed' : 'Expanded'}
+                    </span>
+                  </button>
+                ) : (
+                  <div className="track-strip__section track-strip__section--meter">
+                    <TrackMeter level={levels[track.id] ?? 0} />
+                  </div>
+                )}
+
+                {!isCompact && !isFolder ? (
+                  <details className="track-strip__section track-strip__section--advanced" open>
+                    <summary
+                      className="track-strip__section-header"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <span>Inserts</span>
+                    </summary>
+                    <MixerInsertSlots
+                      channelName={track.name}
+                      inserts={track.inserts ?? []}
+                      effectOptions={INSERT_EFFECT_OPTIONS}
+                      onToggleInsertEnabled={(insertId) =>
+                        onToggleInsertEnabled?.(track.id, insertId)
+                      }
+                      onAddInsertEffect={(insertId, effectType) =>
+                        onAddInsertEffect?.(track.id, insertId, effectType)
+                      }
+                      onInsertParamsChange={(insertId, params) =>
+                        onInsertParamsChange?.(track.id, insertId, params)
+                      }
+                      onRemoveInsertEffect={(insertId) =>
+                        onRemoveInsertEffect?.(track.id, insertId)
+                      }
+                    />
+                  </details>
+                ) : null}
+
+                {!isCompact && !isFolder ? (
+                  <details className="track-strip__section track-strip__section--advanced" open>
+                    <summary
+                      className="track-strip__section-header"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <span>Sends</span>
+                      <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
+                    </summary>
+                    {track.sends && track.sends.length > 0 ? (
+                      track.sends.map((send) => {
+                        const destinationLabel = send.destinationName ?? send.destinationChannelId
+                        const destinationStyle = send.destinationColor
+                          ? { color: send.destinationColor }
+                          : undefined
+
+                        return (
+                          <label className="mixer-send" key={send.id}>
+                            <span style={destinationStyle}>
+                              {destinationLabel}
+                              <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
+                            </span>
+                            <input
+                              type="range"
+                              min="0"
+                              max="1"
+                              step="0.01"
+                              value={send.level}
+                              title={`Send level: ${Math.round(send.level * 100)}%`}
+                              aria-label={`${track.name} send to ${destinationLabel}`}
+                              onClick={(event) => event.stopPropagation()}
+                              onChange={(event) =>
+                                onSendLevelChange?.(
+                                  track.id,
+                                  send.id,
+                                  parseFloat(event.target.value)
+                                )
+                              }
+                            />
                             <select
-                              className="mixer-slot mixer-slot--placeholder"
-                              value=""
-                              title="Add insert"
-                              aria-label={`Add insert to ${track.name}`}
+                              className="mixer-send__mode"
+                              value={send.mode ?? 'post'}
+                              title={`${destinationLabel} send mode`}
+                              aria-label={`${track.name} ${destinationLabel} send mode`}
                               onClick={(event) => event.stopPropagation()}
                               onChange={(event) => {
                                 event.stopPropagation()
-                                const effectType = event.target.value as EffectType
-                                if (effectType) {
-                                  onAddInsertEffect?.(track.id, insert.id, effectType)
-                                }
+                                onSendModeChange?.(
+                                  track.id,
+                                  send.id,
+                                  event.target.value as MixerSendMode
+                                )
                               }}
                             >
-                              <option value="">Add insert</option>
-                              {INSERT_EFFECT_OPTIONS.map((option) => (
-                                <option key={option.value} value={option.value}>
-                                  {option.label}
-                                </option>
-                              ))}
+                              <option value="post">Post</option>
+                              <option value="pre">Pre</option>
                             </select>
-                          </div>
-                        )}
-                      </div>
-                    ))
-                  ) : (
-                    <div className="mixer-slot mixer-slot--placeholder">Empty</div>
-                  )}
-                </details>
-
-                <details className="track-strip__section track-strip__section--advanced" open>
-                  <summary
-                    className="track-strip__section-header"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <span>Sends</span>
-                    <SendHorizontal size={13} strokeWidth={2.1} aria-hidden="true" />
-                  </summary>
-                  {track.sends && track.sends.length > 0 ? (
-                    track.sends.map((send) => {
-                      const destinationLabel = send.destinationName ?? send.destinationChannelId
-                      const destinationStyle = send.destinationColor
-                        ? { color: send.destinationColor }
-                        : undefined
-
-                      return (
-                        <label className="mixer-send" key={send.id}>
-                          <span style={destinationStyle}>
-                            {destinationLabel}
-                            <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
-                          </span>
-                          <input
-                            type="range"
-                            min="0"
-                            max="1"
-                            step="0.01"
-                            value={send.level}
-                            title={`Send level: ${Math.round(send.level * 100)}%`}
-                            aria-label={`${track.name} send to ${destinationLabel}`}
-                            onClick={(event) => event.stopPropagation()}
-                            onChange={(event) =>
-                              onSendLevelChange?.(track.id, send.id, parseFloat(event.target.value))
-                            }
-                          />
-                          <select
-                            className="mixer-send__mode"
-                            value={send.mode ?? 'post'}
-                            title={`${destinationLabel} send mode`}
-                            aria-label={`${track.name} ${destinationLabel} send mode`}
-                            onClick={(event) => event.stopPropagation()}
-                            onChange={(event) => {
-                              event.stopPropagation()
-                              onSendModeChange?.(
-                                track.id,
-                                send.id,
-                                event.target.value as MixerSendMode
-                              )
-                            }}
-                          >
-                            <option value="post">Post</option>
-                            <option value="pre">Pre</option>
-                          </select>
-                        </label>
-                      )
-                    })
-                  ) : (
-                    <div className="mixer-slot mixer-slot--placeholder">None</div>
-                  )}
-                  <div className="mixer-slot-add">
-                    <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
-                    <select
-                      className="mixer-slot mixer-slot--placeholder"
-                      value=""
-                      title="Add send"
-                      aria-label={`Create send on ${track.name}`}
-                      onClick={(event) => event.stopPropagation()}
-                      onChange={(event) => {
-                        event.stopPropagation()
-                        if (event.target.value) {
-                          onCreateSend?.(track.id, event.target.value)
-                        }
-                      }}
-                    >
-                      <option value="">Add send...</option>
-                      {(track.availableSendDestinations ?? []).map((destination) => (
-                        <option key={destination.id} value={destination.id}>
-                          {destination.name}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="mixer-routing-block">
-                    <div className="mixer-routing-block__label">
-                      <Route size={13} strokeWidth={2.1} aria-hidden="true" />
-                      Output
-                    </div>
-                    <label className="mixer-routing-row">
+                          </label>
+                        )
+                      })
+                    ) : (
+                      <div className="mixer-slot mixer-slot--placeholder">None</div>
+                    )}
+                    <div className="mixer-slot-add">
+                      <Plus size={13} strokeWidth={2.3} aria-hidden="true" />
                       <select
-                        className="mixer-routing-select"
-                        value={track.outputChannelId}
-                        title={`Output: ${
-                          (track.outputDestinations ?? []).find(
-                            (destination) => destination.id === track.outputChannelId
-                          )?.name ?? 'None'
-                        }`}
-                        aria-label={`${track.name} output routing`}
+                        className="mixer-slot mixer-slot--placeholder"
+                        value=""
+                        title="Add send"
+                        aria-label={`Create send on ${track.name}`}
                         onClick={(event) => event.stopPropagation()}
                         onChange={(event) => {
                           event.stopPropagation()
-                          onChannelOutputChange?.(track.id, event.target.value)
+                          if (event.target.value) {
+                            onCreateSend?.(track.id, event.target.value)
+                          }
                         }}
                       >
-                        {(track.outputDestinations ?? []).map((destination) => (
-                          <option
-                            key={destination.id}
-                            value={destination.id}
-                            disabled={destination.disabled}
-                          >
+                        <option value="">Add send...</option>
+                        {(track.availableSendDestinations ?? []).map((destination) => (
+                          <option key={destination.id} value={destination.id}>
                             {destination.name}
                           </option>
                         ))}
                       </select>
-                    </label>
-                    <div
-                      className="mixer-routing-indicator"
-                      style={
-                        (track.outputDestinations ?? []).find(
-                          (destination) => destination.id === track.outputChannelId
-                        )?.color
-                          ? {
-                              color: (track.outputDestinations ?? []).find(
-                                (destination) => destination.id === track.outputChannelId
-                              )?.color,
-                            }
-                          : undefined
-                      }
+                    </div>
+                    <div className="mixer-routing-block">
+                      <div className="mixer-routing-block__label">
+                        <Route size={13} strokeWidth={2.1} aria-hidden="true" />
+                        Output
+                      </div>
+                      <label className="mixer-routing-row">
+                        <select
+                          className="mixer-routing-select"
+                          value={track.outputChannelId}
+                          title={`Output: ${
+                            (track.outputDestinations ?? []).find(
+                              (destination) => destination.id === track.outputChannelId
+                            )?.name ?? 'None'
+                          }`}
+                          aria-label={`${track.name} output routing`}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) => {
+                            event.stopPropagation()
+                            onChannelOutputChange?.(track.id, event.target.value)
+                          }}
+                        >
+                          {(track.outputDestinations ?? []).map((destination) => (
+                            <option
+                              key={destination.id}
+                              value={destination.id}
+                              disabled={destination.disabled}
+                            >
+                              {destination.name}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                      <div
+                        className="mixer-routing-indicator"
+                        style={
+                          (track.outputDestinations ?? []).find(
+                            (destination) => destination.id === track.outputChannelId
+                          )?.color
+                            ? {
+                                color: (track.outputDestinations ?? []).find(
+                                  (destination) => destination.id === track.outputChannelId
+                                )?.color,
+                              }
+                            : undefined
+                        }
+                      >
+                        {
+                          (track.outputDestinations ?? []).find(
+                            (destination) => destination.id === track.outputChannelId
+                          )?.name
+                        }
+                      </div>
+                    </div>
+                  </details>
+                ) : null}
+
+                {!isCompact && !isFolder ? (
+                  <details className="track-strip__section track-strip__section--eq">
+                    <summary
+                      className="track-strip__section-header"
+                      onClick={(event) => event.stopPropagation()}
                     >
-                      {
-                        (track.outputDestinations ?? []).find(
-                          (destination) => destination.id === track.outputChannelId
-                        )?.name
+                      <span>EQ</span>
+                    </summary>
+                    <div className="track-strip__eq-controls">
+                      <div className="track-strip__eq-band">
+                        <label className="track-strip__label">Low</label>
+                        <input
+                          type="range"
+                          min="-12"
+                          max="12"
+                          step="0.1"
+                          value={track.eqLow}
+                          title={`EQ Low: ${track.eqLow}dB`}
+                          aria-label={`${track.name} low EQ`}
+                          onPointerDown={() => onContinuousChangeStart?.()}
+                          onPointerUp={() => onContinuousChangeEnd?.()}
+                          onPointerCancel={() => onContinuousChangeEnd?.()}
+                          onBlur={() => onContinuousChangeEnd?.()}
+                          onChange={handleEqLowChange(track.id)}
+                          className="track-eq-slider track-eq-slider--low"
+                        />
+                      </div>
+                      <div className="track-strip__eq-band">
+                        <label className="track-strip__label">Mid</label>
+                        <input
+                          type="range"
+                          min="-12"
+                          max="12"
+                          step="0.1"
+                          value={track.eqMid}
+                          title={`EQ Mid: ${track.eqMid}dB`}
+                          aria-label={`${track.name} mid EQ`}
+                          onPointerDown={() => onContinuousChangeStart?.()}
+                          onPointerUp={() => onContinuousChangeEnd?.()}
+                          onPointerCancel={() => onContinuousChangeEnd?.()}
+                          onBlur={() => onContinuousChangeEnd?.()}
+                          onChange={handleEqMidChange(track.id)}
+                          className="track-eq-slider track-eq-slider--mid"
+                        />
+                      </div>
+                      <div className="track-strip__eq-band">
+                        <label className="track-strip__label">High</label>
+                        <input
+                          type="range"
+                          min="-12"
+                          max="12"
+                          step="0.1"
+                          value={track.eqHigh}
+                          title={`EQ High: ${track.eqHigh}dB`}
+                          aria-label={`${track.name} high EQ`}
+                          onPointerDown={() => onContinuousChangeStart?.()}
+                          onPointerUp={() => onContinuousChangeEnd?.()}
+                          onPointerCancel={() => onContinuousChangeEnd?.()}
+                          onBlur={() => onContinuousChangeEnd?.()}
+                          onChange={handleEqHighChange(track.id)}
+                          className="track-eq-slider track-eq-slider--high"
+                        />
+                      </div>
+                    </div>
+                  </details>
+                ) : null}
+
+                {!isFolder ? (
+                  <div className="track-strip__section track-strip__section--pan">
+                    <div className="track-strip__control-header">
+                      <label className="track-strip__label">Pan</label>
+                    </div>
+                    <input
+                      type="range"
+                      min="-1"
+                      max="1"
+                      step="0.01"
+                      value={track.pan}
+                      title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
+                      aria-label={`${track.name} pan`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
+                      onChange={handlePanChange(track.id)}
+                      className="track-pan-slider"
+                      style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+                    />
+                    <div className="track-pan-labels" aria-hidden="true">
+                      <span>L</span>
+                      <span>C</span>
+                      <span>R</span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {!isFolder ? (
+                  <div className="track-strip__section track-strip__section--fader">
+                    <div className="track-strip__control-header">
+                      <label className="track-strip__label">Vol</label>
+                      <span className="track-strip__value">
+                        {formatVolumeDb(track.volumeDb ?? 0)}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="0"
+                      max="1"
+                      step="0.01"
+                      value={track.volume}
+                      title={`Volume: ${Math.round(track.volume * 100)}%`}
+                      aria-label={`${track.name} volume`}
+                      onPointerDown={() => onContinuousChangeStart?.()}
+                      onPointerUp={() => onContinuousChangeEnd?.()}
+                      onPointerCancel={() => onContinuousChangeEnd?.()}
+                      onBlur={() => onContinuousChangeEnd?.()}
+                      onChange={handleVolumeChange(track.id)}
+                      className="track-volume-slider"
+                      style={
+                        {
+                          '--volume-percent': getVolumePercent(track.volume),
+                        } as React.CSSProperties
                       }
-                    </div>
-                  </div>
-                </details>
-
-                <details className="track-strip__section track-strip__section--eq" open>
-                  <summary
-                    className="track-strip__section-header"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <span>EQ</span>
-                  </summary>
-                  <div className="track-strip__eq-controls">
-                    <div className="track-strip__eq-band">
-                      <label className="track-strip__label">Low</label>
-                      <input
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="0.1"
-                        value={track.eqLow}
-                        title={`EQ Low: ${track.eqLow}dB`}
-                        aria-label={`${track.name} low EQ`}
-                        onPointerDown={() => onContinuousChangeStart?.()}
-                        onPointerUp={() => onContinuousChangeEnd?.()}
-                        onPointerCancel={() => onContinuousChangeEnd?.()}
-                        onBlur={() => onContinuousChangeEnd?.()}
-                        onChange={handleEqLowChange(track.id)}
-                        className="track-eq-slider track-eq-slider--low"
-                      />
-                    </div>
-                    <div className="track-strip__eq-band">
-                      <label className="track-strip__label">Mid</label>
-                      <input
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="0.1"
-                        value={track.eqMid}
-                        title={`EQ Mid: ${track.eqMid}dB`}
-                        aria-label={`${track.name} mid EQ`}
-                        onPointerDown={() => onContinuousChangeStart?.()}
-                        onPointerUp={() => onContinuousChangeEnd?.()}
-                        onPointerCancel={() => onContinuousChangeEnd?.()}
-                        onBlur={() => onContinuousChangeEnd?.()}
-                        onChange={handleEqMidChange(track.id)}
-                        className="track-eq-slider track-eq-slider--mid"
-                      />
-                    </div>
-                    <div className="track-strip__eq-band">
-                      <label className="track-strip__label">High</label>
-                      <input
-                        type="range"
-                        min="-12"
-                        max="12"
-                        step="0.1"
-                        value={track.eqHigh}
-                        title={`EQ High: ${track.eqHigh}dB`}
-                        aria-label={`${track.name} high EQ`}
-                        onPointerDown={() => onContinuousChangeStart?.()}
-                        onPointerUp={() => onContinuousChangeEnd?.()}
-                        onPointerCancel={() => onContinuousChangeEnd?.()}
-                        onBlur={() => onContinuousChangeEnd?.()}
-                        onChange={handleEqHighChange(track.id)}
-                        className="track-eq-slider track-eq-slider--high"
-                      />
-                    </div>
-                  </div>
-                </details>
-
-                <div className="track-strip__section track-strip__section--pan">
-                  <div className="track-strip__control-header">
-                    <label className="track-strip__label">Pan</label>
-                  </div>
-                  <input
-                    type="range"
-                    min="-1"
-                    max="1"
-                    step="0.01"
-                    value={track.pan}
-                    title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
-                    aria-label={`${track.name} pan`}
-                    onPointerDown={() => onContinuousChangeStart?.()}
-                    onPointerUp={() => onContinuousChangeEnd?.()}
-                    onPointerCancel={() => onContinuousChangeEnd?.()}
-                    onBlur={() => onContinuousChangeEnd?.()}
-                    onChange={handlePanChange(track.id)}
-                    className="track-pan-slider"
-                    style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
-                  />
-                  <div className="track-pan-labels" aria-hidden="true">
-                    <span>L</span>
-                    <span>C</span>
-                    <span>R</span>
-                  </div>
-                </div>
-
-                <div className="track-strip__section track-strip__section--fader">
-                  <div className="track-strip__control-header">
-                    <label className="track-strip__label">Vol</label>
-                    <span className="track-strip__value">
+                    />
+                    <span className="track-strip__value track-strip__value--center">
                       {formatVolumeDb(track.volumeDb ?? 0)}
                     </span>
                   </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.01"
-                    value={track.volume}
-                    title={`Volume: ${Math.round(track.volume * 100)}%`}
-                    aria-label={`${track.name} volume`}
-                    onPointerDown={() => onContinuousChangeStart?.()}
-                    onPointerUp={() => onContinuousChangeEnd?.()}
-                    onPointerCancel={() => onContinuousChangeEnd?.()}
-                    onBlur={() => onContinuousChangeEnd?.()}
-                    onChange={handleVolumeChange(track.id)}
-                    className="track-volume-slider"
-                    style={
-                      { '--volume-percent': getVolumePercent(track.volume) } as React.CSSProperties
-                    }
-                  />
-                  <span className="track-strip__value track-strip__value--center">
-                    {formatVolumeDb(track.volumeDb ?? 0)}
-                  </span>
-                </div>
+                ) : null}
 
                 <div className="track-strip__section track-strip__section--utilities">
                   <TrackControlButtons
@@ -741,15 +728,6 @@ export const TrackList = memo(
             </div>
           )
         })}
-        {insertContextMenu ? (
-          <ContextMenu
-            items={insertContextMenuItems}
-            x={insertContextMenu.x}
-            y={insertContextMenu.y}
-            onClose={() => setInsertContextMenu(null)}
-            ariaLabel="Mixer insert context menu"
-          />
-        ) : null}
       </div>
     )
   }
