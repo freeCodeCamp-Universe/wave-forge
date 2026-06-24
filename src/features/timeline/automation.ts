@@ -62,13 +62,13 @@ export const createAutomationLane = (target: AutomationTarget): AutomationLane =
   points: [],
 })
 
-export const getDefaultAutomationDisplayMode = (target: AutomationTarget): AutomationDisplayMode =>
-  target.type === 'track-volume' ? 'overlay' : 'lane'
+export const getDefaultAutomationDisplayMode = (_target: AutomationTarget): AutomationDisplayMode =>
+  'lane'
 
 export const getAutomationDisplayMode = (
-  lane: AutomationLane | null | undefined,
-  target: AutomationTarget
-): AutomationDisplayMode => lane?.displayMode ?? getDefaultAutomationDisplayMode(target)
+  _lane: AutomationLane | null | undefined,
+  _target: AutomationTarget
+): AutomationDisplayMode => 'lane'
 
 export const sortAutomationPoints = (points: AutomationPoint[]): AutomationPoint[] =>
   [...points].sort((a, b) => a.beat - b.beat || a.id.localeCompare(b.id))

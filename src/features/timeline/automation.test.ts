@@ -242,23 +242,23 @@ describe('automation interpolation', () => {
     expect(expanded.tracks[0].automationLanes?.[0].collapsed).toBe(false)
   })
 
-  it('defaults volume to overlay and stores explicit display modes', () => {
+  it('always resolves automation display to lane mode', () => {
     const timeline = {
       ...createTimelineState(),
       tracks: [createTrack('track-1', 'Track 1')],
     }
     const volumeTarget = { type: 'track-volume' as const, trackId: 'track-1' }
     const panTarget = { type: 'track-pan' as const, trackId: 'track-1' }
-    const withLaneMode = setAutomationLaneDisplayMode(timeline, volumeTarget, 'lane')
+    const withOverlayMode = setAutomationLaneDisplayMode(timeline, volumeTarget, 'overlay')
 
     expect(getAutomationDisplayMode(findAutomationLane(timeline, volumeTarget), volumeTarget)).toBe(
-      'overlay'
+      'lane'
     )
     expect(getAutomationDisplayMode(findAutomationLane(timeline, panTarget), panTarget)).toBe(
       'lane'
     )
     expect(
-      getAutomationDisplayMode(findAutomationLane(withLaneMode, volumeTarget), volumeTarget)
+      getAutomationDisplayMode(findAutomationLane(withOverlayMode, volumeTarget), volumeTarget)
     ).toBe('lane')
   })
 })

@@ -2,7 +2,6 @@ import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FileJson, Package, Trash2 } from 'lucide-react'
 import type {
-  AutomationDisplayMode,
   AutomationPoint,
   AutomationTarget,
   Clip,
@@ -141,10 +140,8 @@ import {
   AUTOMATION_SHAPE_PRESETS,
   deleteAutomationPoint,
   findAutomationLane,
-  getAutomationDisplayMode,
   insertAutomationShapePreset,
   setAutomationLaneCollapsed,
-  setAutomationLaneDisplayMode,
   updateAutomationPoint,
   updateAutomationPointCurve,
   updateAutomationLane,
@@ -2977,6 +2974,32 @@ function App() {
     }
   }, [handleTimelineFitToWindow, handleTimelineZoomIn, handleTimelineZoomOut])
 
+  const ensureDefaultAutomationCollapseState = useCallback(() => {
+    setTimeline((current) => {
+      let nextTimeline = current
+
+      for (const track of current.tracks) {
+        if (isFolderTrack(track)) continue
+
+        const panTarget: AutomationTarget = { type: 'track-pan', trackId: track.id }
+        if (!findAutomationLane(nextTimeline, panTarget)) {
+          nextTimeline = setAutomationLaneCollapsed(nextTimeline, panTarget, true)
+        }
+      }
+
+      return nextTimeline
+    })
+  }, [])
+
+  const toggleAutomationVisibility = useCallback(() => {
+    setIsAutomationVisible((current) => {
+      if (!current) {
+        ensureDefaultAutomationCollapseState()
+      }
+      return !current
+    })
+  }, [ensureDefaultAutomationCollapseState])
+
   useEffect(() => {
     const handleAutomationShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
@@ -2985,7 +3008,7 @@ function App() {
 
       event.preventDefault()
       setActiveTab('arrangement')
-      setIsAutomationVisible((current) => !current)
+      toggleAutomationVisibility()
     }
 
     window.addEventListener('keydown', handleAutomationShortcut)
@@ -2993,7 +3016,7 @@ function App() {
     return () => {
       window.removeEventListener('keydown', handleAutomationShortcut)
     }
-  }, [])
+  }, [toggleAutomationVisibility])
 
   useEffect(() => {
     const handleHelpShortcut = (event: KeyboardEvent) => {
@@ -3890,8 +3913,6 @@ function App() {
             ...(automationLaneTargetsByTrack[trackId] ?? []),
             ...(track.automationLanes ?? []).map((lane) => lane.target),
           ])
-        ).filter(
-          (item) => getAutomationDisplayMode(findAutomationLane(current, item), item) === 'lane'
         )
         const targetIndex = Math.max(
           0,
@@ -3918,15 +3939,6 @@ function App() {
       })
     },
     [automationLaneTargetsByTrack, markProjectDirty, recordUndoSnapshot]
-  )
-
-  const handleAutomationLaneDisplayModeChange = useCallback(
-    (target: AutomationTarget, displayMode: AutomationDisplayMode) => {
-      recordUndoSnapshot()
-      markProjectDirty()
-      setTimeline((current) => setAutomationLaneDisplayMode(current, target, displayMode))
-    },
-    [markProjectDirty, recordUndoSnapshot]
   )
 
   const handleAutomationTargetAdd = useCallback(
@@ -6747,12 +6759,11 @@ function App() {
       automationVisible={isAutomationVisible}
       automationLaneTargetsByTrack={automationLaneTargetsByTrack}
       automationParameterTargetsByTrack={automationParameterTargetsByTrack}
-      onAutomationToggle={() => setIsAutomationVisible((current) => !current)}
+      onAutomationToggle={toggleAutomationVisibility}
       onAutomationChange={handleAutomationChange}
       onAutomationEditStart={handleAutomationEditStart}
       onAutomationEditEnd={handleAutomationEditEnd}
       onAutomationLaneCollapseToggle={handleAutomationLaneCollapseToggle}
-      onAutomationLaneDisplayModeChange={handleAutomationLaneDisplayModeChange}
       onAutomationTargetAdd={handleAutomationTargetAdd}
       onSampleDrop={assignSampleFileToTrack}
       onAudioFilesDrop={handleTimelineAudioFilesDrop}

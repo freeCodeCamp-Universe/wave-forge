@@ -34,7 +34,7 @@ import {
 import type { Clip } from '../types'
 import { createClip, createTimelineState, createTrack } from '../types'
 import { getMarkerDisplayColor, getMarkerSectionRegions } from '../markers'
-import { setAutomationLaneCollapsed, setAutomationLaneDisplayMode } from '../automation'
+import { setAutomationLaneCollapsed } from '../automation'
 
 describe('marker section regions', () => {
   it('derives compact song section regions from consecutive markers', () => {
@@ -381,44 +381,47 @@ describe('audio clip fade handle interaction geometry', () => {
 })
 
 describe('automation lane geometry', () => {
-  it('defaults volume automation to overlay while pan uses lane space', () => {
+  it('defaults volume and pan automation to lane space', () => {
     const timeline = createTimelineState()
     timeline.tracks = [createTrack('track-1', 'Track 1')]
 
     const rects = getAutomationLaneRects(timeline, true)
     const overlays = getAutomationOverlayRects(timeline, true)
 
-    expect(overlays).toHaveLength(1)
-    expect(overlays[0]).toEqual(
-      expect.objectContaining({
-        trackId: 'track-1',
-        target: { type: 'track-volume', trackId: 'track-1' },
-        top: 42,
-        height: 80,
-        displayMode: 'overlay',
-      })
-    )
-    expect(rects).toHaveLength(1)
+    expect(overlays).toHaveLength(0)
+    expect(rects).toHaveLength(2)
     expect(rects[0]).toEqual(
       expect.objectContaining({
         trackId: 'track-1',
-        target: { type: 'track-pan', trackId: 'track-1' },
+        target: { type: 'track-volume', trackId: 'track-1' },
         top: 122,
         height: 42,
         displayMode: 'lane',
       })
     )
-    expect(getTrackRowHeight(timeline, timeline.tracks[0], true)).toBe(122)
+    expect(rects[1]).toEqual(
+      expect.objectContaining({
+        trackId: 'track-1',
+        target: { type: 'track-pan', trackId: 'track-1' },
+        top: 164,
+        height: 22,
+        displayMode: 'lane',
+      })
+    )
+    expect(getTrackRowHeight(timeline, timeline.tracks[0], true)).toBe(144)
   })
 
-  it('can promote volume automation to lane mode', () => {
+  it('ignores stored overlay mode and keeps automation in lanes', () => {
     let timeline = createTimelineState()
     timeline.tracks = [createTrack('track-1', 'Track 1')]
-    timeline = setAutomationLaneDisplayMode(
-      timeline,
-      { type: 'track-volume', trackId: 'track-1' },
-      'lane'
-    )
+    timeline.tracks[0].automationLanes = [
+      {
+        id: 'track-volume:track-1',
+        target: { type: 'track-volume', trackId: 'track-1' },
+        points: [],
+        displayMode: 'overlay',
+      },
+    ]
 
     const rects = getAutomationLaneRects(timeline, true)
     const overlays = getAutomationOverlayRects(timeline, true)
@@ -448,17 +451,17 @@ describe('automation lane geometry', () => {
 
     let rects = getAutomationLaneRects(timeline, true, { 'track-1': targets })
 
-    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 22])
-    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, true])
+    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 22, 22])
+    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, true, true])
     expect(getTrackRowHeight(timeline, timeline.tracks[0], true, { 'track-1': targets })).toBe(
-      166
+      188
     )
 
     timeline = setAutomationLaneCollapsed(timeline, targets[1], false)
     rects = getAutomationLaneRects(timeline, true, { 'track-1': targets })
 
-    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 42])
-    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, false])
+    expect(rects.map((rect) => rect.height)).toEqual([42, 22, 22, 42])
+    expect(rects.map((rect) => rect.collapsed)).toEqual([false, true, true, false])
   })
 
   it('maps automation values vertically with pan centered at zero', () => {

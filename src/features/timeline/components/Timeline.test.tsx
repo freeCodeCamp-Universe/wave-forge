@@ -787,40 +787,100 @@ describe('Timeline track controls', () => {
     )
   })
 
-  it('renders overlay mode controls and delegates lane collapse toggles', () => {
+  it('renders automation targets as lane rows without overlay controls', () => {
     const onAutomationLaneCollapseToggle = vi.fn()
-    const onAutomationLaneDisplayModeChange = vi.fn()
 
-    render(
+    const { container } = render(
       <Timeline
         timeline={createTimeline()}
         selectedClipId={null}
         onSelectedClipChange={vi.fn()}
         automationVisible={true}
         onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
-        onAutomationLaneDisplayModeChange={onAutomationLaneDisplayModeChange}
       />
     )
 
-    fireEvent.change(screen.getByLabelText('Volume automation display mode for Track 1'), {
-      target: { value: 'lane' },
-    })
-    fireEvent.click(screen.getAllByRole('button', { name: /Pan/ })[0])
+    const firstTrackGroup = screen
+      .getByRole('button', { name: 'Select track: Track 1' })
+      .closest('.timeline-track-controls__track')
+    const volumeRow = within(firstTrackGroup as HTMLElement)
+      .getByRole('button', { name: /Volume/ })
+      .closest('.timeline-track-controls__automation-lane')
+    const panRow = within(firstTrackGroup as HTMLElement)
+      .getByRole('button', { name: /Pan/ })
+      .closest('.timeline-track-controls__automation-lane')
 
-    expect(onAutomationLaneDisplayModeChange).toHaveBeenCalledWith(
-      { type: 'track-volume', trackId: 'track-1' },
-      'lane'
-    )
+    expect(screen.queryByRole('group', { name: 'Automation View' })).not.toBeInTheDocument()
+    expect(container.querySelector('.timeline__automation-view')).toBeNull()
+    expect(volumeRow).toHaveClass('timeline-track-controls__automation-lane')
+    expect(panRow).toHaveClass('timeline-track-controls__automation-lane')
+    expect(volumeRow).not.toBe(panRow)
+    expect(container.querySelector('.timeline-track-controls__automation-overlays')).toBeNull()
+    expect(container.querySelector('.timeline-track-controls__automation-mode select')).toBeNull()
+    expect(container.querySelector('.timeline-track-controls__automation-lane select')).toBeNull()
+    expect(container.querySelector('.timeline-track-controls__automation-mode-toggle')).toBeNull()
+
+    fireEvent.click(within(firstTrackGroup as HTMLElement).getByRole('button', { name: /Pan/ }))
+
     expect(onAutomationLaneCollapseToggle).toHaveBeenCalledWith({
       type: 'track-pan',
       trackId: 'track-1',
     })
   })
 
+  it('keeps the automation picker in the track header above lane rows', () => {
+    const { container } = render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+      />
+    )
+
+    const firstTrackGroup = screen
+      .getByRole('button', { name: 'Select track: Track 1' })
+      .closest('.timeline-track-controls__track')
+    const stack = firstTrackGroup?.querySelector('.timeline-track-controls__automation-stack')
+    const picker = firstTrackGroup?.querySelector('.timeline-track-controls__automation-picker-wrap')
+    const laneRows = firstTrackGroup?.querySelectorAll('.timeline-track-controls__automation-lane')
+
+    expect(stack).toHaveClass('timeline-track-controls__automation-stack')
+    expect(stack).toContainElement(picker as HTMLElement)
+    expect(stack?.querySelector('.timeline-track-controls__automation-lane')).toBeNull()
+    expect(laneRows).toHaveLength(2)
+    expect(container.querySelector('.timeline-track-controls__automation-overlays')).toBeNull()
+  })
+
+  it('keeps multiple automation lane rows separate in the gutter', () => {
+    const { container } = render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+      />
+    )
+
+    const stack = container.querySelector('.timeline-track-controls__automation-stack')
+    const laneRows = Array.from(
+      container.querySelectorAll('.timeline-track-controls__automation-lane')
+    )
+
+    expect(stack).toContainElement(
+      container.querySelector('.timeline-track-controls__automation-picker-wrap') as HTMLElement
+    )
+    expect(stack).not.toContainElement(laneRows[0] as HTMLElement)
+    expect(laneRows).toHaveLength(4)
+    expect(laneRows[0]).not.toBe(laneRows[1])
+    expect(laneRows[0]).toHaveTextContent('Volume')
+    expect(laneRows[1]).toHaveTextContent('Pan')
+  })
+
   it('groups and searches automation parameter picker targets', () => {
     const onAutomationTargetAdd = vi.fn()
 
-    render(
+    const { container } = render(
       <Timeline
         timeline={createTimeline()}
         selectedClipId={null}
@@ -871,26 +931,38 @@ describe('Timeline track controls', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Add automation parameter for Track 1' }))
 
+    expect(container.querySelectorAll('[role="dialog"]')).toHaveLength(1)
     const picker = screen.getByRole('dialog', {
       name: 'Automation parameter picker for Track 1',
     })
+    expect(picker).toHaveClass('timeline-automation-picker--track-param')
     expect(within(picker).getByRole('region', { name: 'Track' })).toBeInTheDocument()
     expect(within(picker).getByRole('region', { name: 'EQ' })).toBeInTheDocument()
-    expect(within(picker).getByRole('region', { name: 'Delay' })).toBeInTheDocument()
-    expect(within(picker).getByRole('region', { name: 'Filter' })).toBeInTheDocument()
-    expect(within(picker).getByRole('region', { name: 'Compressor' })).toBeInTheDocument()
-    expect(within(picker).getByRole('region', { name: 'Send Levels' })).toBeInTheDocument()
+    expect(within(picker).getByRole('region', { name: 'Devices' })).toBeInTheDocument()
+    const sendRegion = within(picker).getByRole('region', { name: 'Sends' })
+    expect(sendRegion).toBeInTheDocument()
     expect(
-      within(picker).getByRole('button', {
-        name: 'Volume automation already added for Track 1',
+      within(sendRegion).getByRole('button', {
+        name: 'Open Sends automation submenu for Track 1',
       })
-    ).toBeDisabled()
+    ).toHaveAttribute('aria-haspopup', 'menu')
+    expect(
+      within(sendRegion).getByRole('menu', { name: 'Sends automation options' })
+    ).toHaveClass('timeline-automation-picker__submenu--right')
+
+    const addedVolume = within(picker).getByRole('button', {
+      name: 'Volume automation already added for Track 1',
+    })
+    expect(addedVolume).toBeDisabled()
+    expect(addedVolume).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(addedVolume)
+    expect(onAutomationTargetAdd).not.toHaveBeenCalled()
 
     fireEvent.change(within(picker).getByLabelText('Search automation parameters for Track 1'), {
       target: { value: 'cutoff' },
     })
 
-    expect(within(picker).queryByRole('region', { name: 'Delay' })).not.toBeInTheDocument()
+    expect(within(picker).queryByRole('region', { name: 'Sends' })).not.toBeInTheDocument()
     fireEvent.click(
       within(picker).getByRole('button', { name: 'Add Filter Cutoff automation for Track 1' })
     )
@@ -944,7 +1016,7 @@ describe('Timeline track controls', () => {
     expect(onAutomationEditEnd).toHaveBeenCalled()
   })
 
-  it('creates editable volume automation points in overlay mode', () => {
+  it('creates editable volume automation points in lane mode', () => {
     const onAutomationChange = vi.fn()
 
     render(
@@ -957,7 +1029,7 @@ describe('Timeline track controls', () => {
       />
     )
 
-    fireEvent.mouseDown(document.querySelector('canvas')!, { clientX: 280, clientY: 80 })
+    fireEvent.mouseDown(document.querySelector('canvas')!, { clientX: 280, clientY: 143 })
 
     const createdTimeline = onAutomationChange.mock.calls[0]?.[0] as TimelineState
     const lane = createdTimeline.tracks[0].automationLanes?.find(
@@ -992,8 +1064,8 @@ describe('Timeline track controls', () => {
     )
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
-    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 60 })
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 143 })
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 130 })
     fireEvent.mouseUp(canvas)
 
     const curvedTimeline = onAutomationChange.mock.calls[
@@ -1025,7 +1097,7 @@ describe('Timeline track controls', () => {
     )
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 70 })
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 135 })
 
     expect(screen.getByRole('tooltip')).toHaveTextContent('Volume: -3.2 dB')
     expect(screen.getByRole('tooltip')).toHaveAttribute('aria-hidden', 'false')
@@ -1043,6 +1115,7 @@ describe('Timeline track controls', () => {
         id: 'track-pan:track-1',
         target: { type: 'track-pan', trackId: 'track-1' },
         points: [{ id: 'pan-a', beat: 2, value: -0.2 }],
+        collapsed: false,
       },
     ]
 
@@ -1057,10 +1130,10 @@ describe('Timeline track controls', () => {
     )
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 146 })
-    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 146 })
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 189 })
+    fireEvent.mouseMove(canvas, { clientX: 280, clientY: 189 })
 
-    expect(screen.getByRole('tooltip')).toHaveTextContent('Pan: L 23%')
+    expect(screen.getByRole('tooltip')).toHaveTextContent('Pan: L 31%')
     expect(screen.getByRole('tooltip')).toHaveClass('timeline-automation-tooltip--dragging')
 
     fireEvent.mouseUp(canvas)
@@ -1163,7 +1236,7 @@ describe('Timeline track controls', () => {
 
     fireEvent.contextMenu(document.querySelector('canvas')!, {
       clientX: 280,
-      clientY: 82,
+      clientY: 143,
     })
 
     expect(onAutomationPointContextMenu).toHaveBeenCalledWith(
@@ -1195,7 +1268,7 @@ describe('Timeline track controls', () => {
     )
 
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 143 })
     fireEvent.mouseUp(canvas)
     fireEvent.keyDown(canvas, { key: 'F10', shiftKey: true })
 

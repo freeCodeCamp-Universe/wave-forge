@@ -2813,9 +2813,17 @@ button.mixer-slot {
   z-index: 2;
 }
 
-.timeline-track-controls__row {
+.timeline-track-controls__track {
   position: absolute;
   left: 0;
+  width: 180px;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+}
+
+.timeline-track-controls__row {
+  position: relative;
   width: 180px;
   height: 80px;
   box-sizing: border-box;
@@ -2831,8 +2839,8 @@ button.mixer-slot {
 
 .timeline-track-controls__row--automation-visible {
   justify-content: flex-start;
-  gap: 2px;
-  padding-block: 4px;
+  gap: 1px;
+  padding-block: 2px;
 }
 
 .timeline-track-controls__row:hover {
@@ -2882,7 +2890,7 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--automation-visible .timeline-track-controls__top {
-  min-height: 22px;
+  min-height: 16px;
 }
 
 .timeline-track-controls__color {
@@ -2894,7 +2902,13 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--automation-visible .timeline-track-controls__color {
-  min-height: 22px;
+  min-height: 16px;
+}
+
+.timeline-track-controls__row--automation-visible .timeline-track-controls__name {
+  min-height: 16px;
+  padding-block: 1px;
+  font-size: 0.62rem;
 }
 
 .timeline-track-controls__name {
@@ -3063,46 +3077,27 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--automation-visible .track-strip__buttons {
-  padding: 2px;
-}
-
-.timeline-track-controls__automation-overlays {
-  width: 100%;
-  display: grid;
-  gap: 2px;
-}
-
-.timeline-track-controls__automation-mode {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 70px;
-  align-items: center;
-  gap: 4px;
-  color: var(--automation-color, var(--highlight-color, #99c9ff));
-  font-family: var(--font-mono);
-  font-size: 0.56rem;
-  line-height: 1;
-}
-
-.timeline-track-controls__automation-mode span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.timeline-track-controls__automation-mode select,
-.timeline-track-controls__automation-lane-mode {
-  height: 18px;
   min-height: 18px;
-  border: 1px solid var(--automation-color-border, rgba(153, 201, 255, 0.28));
-  border-radius: 2px;
-  color: var(--secondary-color, #d0d0d5);
-  background:
-    linear-gradient(var(--automation-color-fill, rgba(153, 201, 255, 0.045)), transparent),
-    rgba(10, 10, 35, 0.9);
-  font-family: var(--font-mono);
-  font-size: 0.54rem;
+  height: 18px;
+  overflow: hidden;
+  align-items: center;
+  padding: 0 2px;
+}
+
+.timeline-track-controls__row--automation-visible .track-type-badge {
+  min-width: 34px;
+  min-height: 16px;
+  height: 16px;
+  padding-inline: 2px;
+  font-size: 0.52rem;
+}
+
+.timeline-track-controls__automation-stack {
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .track-type-badge {
@@ -3136,10 +3131,11 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--automation-visible .track-btn {
-  width: 20px;
-  height: 20px;
-  min-width: 20px;
-  min-height: 20px;
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  font-size: 0.5rem;
 }
 
 .timeline-track-controls__row .track-btn--arm {
@@ -3147,7 +3143,7 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row--automation-visible .track-btn--arm {
-  width: 24px;
+  width: 18px;
 }
 
 .timeline-track-controls__row--armed {
@@ -3172,14 +3168,14 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__automation-lane {
-  position: absolute;
-  left: 0;
+  position: relative;
   width: 180px;
+  flex: 0 0 auto;
   box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  gap: 4px;
+  padding: 0 8px;
   border: 0;
   border-right: 1px solid rgba(59, 59, 79, 0.58);
   border-bottom: 1px solid rgba(59, 59, 79, 0.46);
@@ -3206,7 +3202,7 @@ button.mixer-slot {
   flex: 1 1 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   padding: 0;
   border: 0;
   color: inherit;
@@ -3228,14 +3224,6 @@ button.mixer-slot {
   white-space: nowrap;
 }
 
-.timeline-track-controls__automation-lane-mode {
-  flex: 0 0 70px;
-}
-
-.timeline-track-controls__automation-lane--compact .timeline-track-controls__automation-lane-mode {
-  display: none;
-}
-
 .timeline-track-controls__automation-lane:hover,
 .timeline-track-controls__automation-lane:focus-within,
 .timeline-track-controls__automation-lane:focus-visible {
@@ -3252,26 +3240,27 @@ button.mixer-slot {
 
 .timeline-track-controls__automation-picker-wrap {
   position: relative;
-  width: 82px;
-  min-width: 82px;
+  width: 100%;
+  min-width: 0;
+  min-height: 16px;
   z-index: 6;
 }
 
 .timeline-track-controls__automation-picker {
   width: 100%;
-  height: 18px;
-  min-height: 18px;
+  height: 16px;
+  min-height: 16px;
   display: inline-flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   gap: 4px;
-  padding: 0 5px;
+  padding: 0 4px;
   border: 1px solid rgba(59, 59, 79, 0.88);
   border-radius: 2px;
   color: var(--primary-color, #ffffff);
   background: #0a0a23;
   font-family: var(--font-mono);
-  font-size: 0.58rem;
+  font-size: 0.52rem;
   line-height: 1;
   cursor: pointer;
 }
@@ -3300,6 +3289,12 @@ button.mixer-slot {
   background: rgba(10, 10, 35, 0.98);
   box-shadow: 0 14px 28px rgba(0, 0, 0, 0.34);
   cursor: default;
+}
+
+.timeline-automation-picker--track-param {
+  left: calc(180px - 2px);
+  top: 0;
+  z-index: 8;
 }
 
 .timeline-automation-picker__search {
@@ -3360,6 +3355,63 @@ button.mixer-slot {
   gap: 4px;
 }
 
+.timeline-automation-picker__submenu-shell {
+  position: relative;
+}
+
+.timeline-automation-picker__submenu-trigger {
+  width: 100%;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 7px;
+  border: 1px solid rgba(59, 59, 79, 0.82);
+  border-radius: 2px;
+  color: var(--secondary-color, #d0d0d5);
+  background: rgba(27, 27, 50, 0.9);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  line-height: 1;
+}
+
+.timeline-automation-picker__submenu-trigger:hover,
+.timeline-automation-picker__submenu-trigger:focus-visible {
+  border-color: rgba(153, 201, 255, 0.76);
+  color: var(--highlight-color, #99c9ff);
+  outline: none;
+}
+
+.timeline-automation-picker__submenu {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 6px);
+  z-index: 9;
+  width: min(180px, calc(100vw - 24px));
+  display: none;
+  grid-template-columns: 1fr;
+  gap: 4px;
+  padding: 6px;
+  border: 1px solid rgba(153, 201, 255, 0.4);
+  border-radius: 4px;
+  background: rgba(10, 10, 35, 0.98);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.34);
+}
+
+.timeline-automation-picker__submenu-shell:hover .timeline-automation-picker__submenu,
+.timeline-automation-picker__submenu-shell:focus-within .timeline-automation-picker__submenu {
+  display: grid;
+}
+
+@media (max-width: 700px) {
+  .timeline-automation-picker__submenu {
+    right: calc(100% + 6px);
+    left: auto;
+  }
+}
+
 .timeline-automation-picker__option {
   min-width: 0;
   height: 26px;
@@ -3394,8 +3446,12 @@ button.mixer-slot {
   font-size: 0.52rem;
 }
 
-.timeline-automation-picker__option:hover,
-.timeline-automation-picker__option:focus-visible {
+.timeline-automation-picker__option:not(:disabled):not(
+    .timeline-automation-picker__option--active
+  ):hover,
+.timeline-automation-picker__option:not(:disabled):not(
+    .timeline-automation-picker__option--active
+  ):focus-visible {
   border-color: var(--automation-color-line, rgba(153, 201, 255, 0.76));
   color: var(--automation-color, var(--highlight-color, #99c9ff));
   background:
@@ -3406,10 +3462,21 @@ button.mixer-slot {
 
 .timeline-automation-picker__option--active,
 .timeline-automation-picker__option:disabled {
-  color: var(--secondary-color, #d0d0d5);
+  border-color: rgba(59, 59, 79, 0.58);
+  color: var(--muted-color, #858591);
   background: rgba(59, 59, 79, 0.44);
-  cursor: default;
+  cursor: not-allowed;
   opacity: 0.72;
+}
+
+.timeline-automation-picker__option--active:hover,
+.timeline-automation-picker__option--active:focus-visible,
+.timeline-automation-picker__option:disabled:hover,
+.timeline-automation-picker__option:disabled:focus-visible {
+  border-color: rgba(59, 59, 79, 0.58);
+  color: var(--muted-color, #858591);
+  background: rgba(59, 59, 79, 0.44);
+  outline: none;
 }
 
 .timeline-automation-picker__empty {
@@ -6948,13 +7015,18 @@ button.mixer-slot {
 }
 
 .timeline-track-controls__row.timeline-track-controls__row--automation-visible .track-btn {
-  min-width: 20px;
-  min-height: 20px;
+  min-width: 16px;
+  min-height: 16px;
+}
+
+.timeline-track-controls__row.timeline-track-controls__row--automation-visible .track-type-badge {
+  min-width: 34px;
+  min-height: 16px;
 }
 
 .timeline-track-controls__row.timeline-track-controls__row--automation-visible
   .timeline-track-controls__automation-picker {
-  min-height: 18px;
+  min-height: 16px;
 }
 
 .timeline__toolbar,

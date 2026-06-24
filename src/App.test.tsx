@@ -1052,9 +1052,9 @@ describe('App undo and redo history', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
     const canvas = document.querySelector('canvas')!
-    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 143 })
     fireEvent.mouseUp(canvas)
-    fireEvent.contextMenu(canvas, { clientX: 280, clientY: 82 })
+    fireEvent.contextMenu(canvas, { clientX: 280, clientY: 143 })
 
     const menu = screen.getByRole('menu', { name: 'Automation point context menu' })
     expect(within(menu).getByRole('button', { name: 'Delete Point Delete' })).toBeInTheDocument()
@@ -1067,8 +1067,9 @@ describe('App undo and redo history', () => {
     expect(within(menu).getByRole('button', { name: 'Paste Value' })).toBeInTheDocument()
 
     fireEvent.click(within(menu).getByRole('button', { name: 'Fade In' }))
-    fireEvent.contextMenu(canvas, { clientX: 480, clientY: 50 })
-    expect(screen.getByRole('menu', { name: 'Automation point context menu' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('menu', { name: 'Automation point context menu' })
+    ).not.toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'Escape' })
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }))
@@ -2209,6 +2210,29 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undo ⌘Z' }))
 
     expect(screen.queryByRole('button', { name: 'Bypass Gain' })).not.toBeInTheDocument()
+  })
+
+  it('starts Pan automation collapsed and preserves a user expansion', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
+
+    const panLaneToggle = screen.getAllByRole('button', { name: /Pan/ })[0]
+    expect(panLaneToggle).toHaveAttribute('aria-expanded', 'false')
+
+    fireEvent.click(panLaneToggle)
+    expect(screen.getAllByRole('button', { name: /Pan/ })[0]).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Automation' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Show Automation' }))
+
+    expect(screen.getAllByRole('button', { name: /Pan/ })[0]).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
   })
 
   it('undoes and redoes adding an automation parameter lane', () => {

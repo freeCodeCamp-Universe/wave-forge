@@ -1,6 +1,5 @@
 import { memo, type RefObject } from 'react'
 import type {
-  AutomationDisplayMode,
   AutomationTarget,
   Clip,
   TimelineState,
@@ -85,10 +84,6 @@ export interface TimelineContainerProps {
   onAutomationEditStart?: () => void
   onAutomationEditEnd?: () => void
   onAutomationLaneCollapseToggle?: (target: AutomationTarget) => void
-  onAutomationLaneDisplayModeChange?: (
-    target: AutomationTarget,
-    displayMode: AutomationDisplayMode
-  ) => void
   onAutomationTargetAdd?: (target: AutomationTarget) => void
   onSampleDrop?: (trackId: string, file: File) => void
   onAudioFilesDrop?: (files: File[], drop: { trackId: string | null; beat: number }) => void
@@ -140,7 +135,6 @@ export const TimelineContainer = memo(function TimelineContainer({
   onAutomationEditStart,
   onAutomationEditEnd,
   onAutomationLaneCollapseToggle,
-  onAutomationLaneDisplayModeChange,
   onAutomationTargetAdd,
   onSampleDrop,
   onAudioFilesDrop,
@@ -205,7 +199,6 @@ export const TimelineContainer = memo(function TimelineContainer({
         onAutomationEditStart={onAutomationEditStart}
         onAutomationEditEnd={onAutomationEditEnd}
         onAutomationLaneCollapseToggle={onAutomationLaneCollapseToggle}
-        onAutomationLaneDisplayModeChange={onAutomationLaneDisplayModeChange}
         onAutomationTargetAdd={onAutomationTargetAdd}
         onSampleDrop={onSampleDrop}
         onAudioFilesDrop={onAudioFilesDrop}
