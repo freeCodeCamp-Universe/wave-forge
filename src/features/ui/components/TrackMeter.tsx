@@ -1,5 +1,10 @@
 import { useRef, useEffect, useCallback } from 'react'
-import { getMeterChannels, smoothMeterLevel, type MeterLevel } from '../../audio/hooks/meterLevel'
+import {
+  getMeterChannels,
+  PEAK_HOLD_MS,
+  smoothMeterLevel,
+  type MeterLevel,
+} from '../../audio/hooks/meterLevel'
 
 interface TrackMeterProps {
   level: MeterLevel
@@ -8,7 +13,6 @@ interface TrackMeterProps {
 const BAR_HEIGHT = 7
 const BAR_WIDTH = 100
 const BAR_GAP = 2
-const HOLD_DURATION = 600
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98
 
@@ -48,7 +52,7 @@ export function TrackMeter({ level }: TrackMeterProps) {
         peakTimeRef.current[channelIndex] = now
       } else {
         const timeSincePeak = now - peakTimeRef.current[channelIndex]
-        if (timeSincePeak > HOLD_DURATION) {
+        if (timeSincePeak > PEAK_HOLD_MS) {
           peakRef.current[channelIndex] -= DECAY_RATE
           if (peakRef.current[channelIndex] < currentLevel) {
             peakRef.current[channelIndex] = currentLevel
@@ -94,7 +98,7 @@ export function TrackMeter({ level }: TrackMeterProps) {
   }, [])
 
   useEffect(() => {
-    levelRef.current = smoothMeterLevel(levelRef.current, level, 0.2, 0.8)
+    levelRef.current = smoothMeterLevel(levelRef.current, level)
 
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current)

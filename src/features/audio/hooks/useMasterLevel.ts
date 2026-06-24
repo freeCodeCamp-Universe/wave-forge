@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { meterLevelChanged, smoothMeterLevel, type MeterLevel } from './meterLevel'
+import {
+  METER_UPDATE_FPS,
+  meterLevelChanged,
+  smoothMeterLevel,
+  type MeterLevel,
+} from './meterLevel'
 
-const METER_UPDATE_INTERVAL_MS = 1000 / 30
+const METER_UPDATE_INTERVAL_MS = 1000 / METER_UPDATE_FPS
 
 export interface MasterLevelSource {
   getMasterLevel(): number
@@ -17,9 +22,14 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
 
   useEffect(() => {
     if (!isPlaying || !engine) {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
       setLevel(0)
       prevLevel.current = 0
       levelRef.current = 0
+      lastUpdateTimeRef.current = 0
       return
     }
 
@@ -33,8 +43,7 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
       lastUpdateTimeRef.current = now
 
       const rawLevel = engine.getMasterStereoLevel?.() ?? engine.getMasterLevel()
-      // Smoothing: 85% previous + 15% current
-      const smoothed = smoothMeterLevel(prevLevel.current, rawLevel, 0.85, 0.15)
+      const smoothed = smoothMeterLevel(prevLevel.current, rawLevel)
       const previous = levelRef.current
       prevLevel.current = smoothed
       levelRef.current = smoothed
@@ -52,11 +61,13 @@ export function useMasterLevel(engine: MasterLevelSource | null, isPlaying: bool
       cancelAnimationFrame(rafRef.current)
     }
 
+    lastUpdateTimeRef.current = performance.now() - METER_UPDATE_INTERVAL_MS
     rafRef.current = requestAnimationFrame(animate)
 
     return () => {
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
       }
     }
   }, [isPlaying, engine])

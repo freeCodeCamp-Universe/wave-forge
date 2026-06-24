@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import MixerWorkspace from './MixerWorkspace'
 import type { MixerState } from '../../mixer/types'
@@ -133,20 +133,40 @@ describe('MixerWorkspace send visualization', () => {
   let originalGetContext: typeof HTMLCanvasElement.prototype.getContext
   let originalRequestAnimationFrame: typeof window.requestAnimationFrame
   let originalCancelAnimationFrame: typeof window.cancelAnimationFrame
+  let rafCallbacks: Map<number, FrameRequestCallback>
+  let rafId: number
+  let frameTime: number
+
+  const flushAnimationFrame = (advanceMs = 17) => {
+    frameTime += advanceMs
+    const callbacks = Array.from(rafCallbacks.values())
+    rafCallbacks.clear()
+
+    act(() => {
+      callbacks.forEach((callback) => callback(frameTime))
+    })
+  }
 
   beforeEach(() => {
     originalGetContext = HTMLCanvasElement.prototype.getContext
     originalRequestAnimationFrame = window.requestAnimationFrame
     originalCancelAnimationFrame = window.cancelAnimationFrame
+    rafCallbacks = new Map()
+    rafId = 0
+    frameTime = 0
 
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
       canvasContext as unknown as CanvasRenderingContext2D
     )
+    vi.spyOn(performance, 'now').mockImplementation(() => frameTime)
     window.requestAnimationFrame = vi.fn((callback: FrameRequestCallback) => {
-      callback(0)
-      return 1
+      rafId += 1
+      rafCallbacks.set(rafId, callback)
+      return rafId
     })
-    window.cancelAnimationFrame = vi.fn()
+    window.cancelAnimationFrame = vi.fn((id: number) => {
+      rafCallbacks.delete(id)
+    })
   })
 
   afterEach(() => {
@@ -236,5 +256,75 @@ describe('MixerWorkspace send visualization', () => {
     expect(screen.getByText('Lead').closest('.track-strip')).toHaveStyle({
       '--track-color': '#acd157',
     })
+  })
+
+  it('stops meter polling when playback stops', () => {
+    const engine = {
+      getTrackLevel: vi.fn(() => 0.8),
+      getMasterLevel: vi.fn(() => 0.7),
+    }
+    const { rerender } = render(
+      <MixerWorkspace
+        tracks={[createTrack()]}
+        mixerState={createMixerState()}
+        engine={engine}
+        isPlaying
+        isActive
+        selectedTrackId={null}
+        masterVolume={1}
+        {...defaultHandlers}
+      />
+    )
+
+    flushAnimationFrame()
+
+    expect(engine.getTrackLevel).toHaveBeenCalled()
+    expect(engine.getMasterLevel).toHaveBeenCalled()
+
+    engine.getTrackLevel.mockClear()
+    engine.getMasterLevel.mockClear()
+
+    rerender(
+      <MixerWorkspace
+        tracks={[createTrack()]}
+        mixerState={createMixerState()}
+        engine={engine}
+        isPlaying={false}
+        isActive
+        selectedTrackId={null}
+        masterVolume={1}
+        {...defaultHandlers}
+      />
+    )
+
+    flushAnimationFrame()
+
+    expect(engine.getTrackLevel).not.toHaveBeenCalled()
+    expect(engine.getMasterLevel).not.toHaveBeenCalled()
+  })
+
+  it('does not poll meter levels when the mixer tab is inactive', () => {
+    const engine = {
+      getTrackLevel: vi.fn(() => 0.8),
+      getMasterLevel: vi.fn(() => 0.7),
+    }
+
+    render(
+      <MixerWorkspace
+        tracks={[createTrack()]}
+        mixerState={createMixerState()}
+        engine={engine}
+        isPlaying
+        isActive={false}
+        selectedTrackId={null}
+        masterVolume={1}
+        {...defaultHandlers}
+      />
+    )
+
+    flushAnimationFrame()
+
+    expect(engine.getTrackLevel).not.toHaveBeenCalled()
+    expect(engine.getMasterLevel).not.toHaveBeenCalled()
   })
 })

@@ -1,7 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { meterLevelChanged, smoothMeterLevel, type MeterLevel } from './meterLevel'
+import {
+  METER_UPDATE_FPS,
+  meterLevelChanged,
+  smoothMeterLevel,
+  type MeterLevel,
+} from './meterLevel'
 
-const METER_UPDATE_INTERVAL_MS = 1000 / 30
+const METER_UPDATE_INTERVAL_MS = 1000 / METER_UPDATE_FPS
 
 export interface TrackLevelSource {
   getTrackLevel(trackId: string): number
@@ -24,8 +29,13 @@ export function useTrackLevels(
 
   useEffect(() => {
     if (!isPlaying || !engine) {
+      if (rafRef.current) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
+      }
       setLevels({})
       prevLevels.current = {}
+      lastUpdateTimeRef.current = 0
       return
     }
 
@@ -45,8 +55,7 @@ export function useTrackLevels(
       for (const id of ids) {
         const rawLevel = engine.getTrackStereoLevel?.(id) ?? engine.getTrackLevel(id)
         const prev = prevLevels.current[id] ?? 0
-        // Smoothing: 80% previous + 20% current
-        const smoothed = smoothMeterLevel(prev, rawLevel, 0.8, 0.2)
+        const smoothed = smoothMeterLevel(prev, rawLevel)
         newLevels[id] = smoothed
         prevLevels.current[id] = smoothed
 
@@ -67,11 +76,13 @@ export function useTrackLevels(
       cancelAnimationFrame(rafRef.current)
     }
 
+    lastUpdateTimeRef.current = performance.now() - METER_UPDATE_INTERVAL_MS
     rafRef.current = requestAnimationFrame(animate)
 
     return () => {
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current)
+        rafRef.current = 0
       }
     }
   }, [isPlaying, engine])

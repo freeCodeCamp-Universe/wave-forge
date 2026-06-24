@@ -2,6 +2,7 @@ import { useRef, useEffect, useCallback, useState } from 'react'
 import {
   getMeterChannels,
   isStereoMeterLevel,
+  PEAK_HOLD_MS,
   smoothMeterLevel,
   type MeterLevel,
 } from '../../audio/hooks/meterLevel'
@@ -15,7 +16,6 @@ interface MasterMeterProps {
 const BAR_WIDTH = 10
 const BAR_HEIGHT = 118
 const BAR_GAP = 4
-const HOLD_DURATION = 600
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98
 
@@ -62,7 +62,7 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
         peakTimeRef.current[channelIndex] = now
       } else {
         const timeSincePeak = now - peakTimeRef.current[channelIndex]
-        if (timeSincePeak > HOLD_DURATION) {
+        if (timeSincePeak > PEAK_HOLD_MS) {
           peakRef.current[channelIndex] -= DECAY_RATE
           if (peakRef.current[channelIndex] < currentLevel) {
             peakRef.current[channelIndex] = currentLevel
@@ -112,7 +112,7 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
   }, [updateClipState])
 
   useEffect(() => {
-    levelRef.current = smoothMeterLevel(levelRef.current, level, 0.15, 0.85)
+    levelRef.current = smoothMeterLevel(levelRef.current, level)
 
     if (animFrameRef.current) {
       cancelAnimationFrame(animFrameRef.current)

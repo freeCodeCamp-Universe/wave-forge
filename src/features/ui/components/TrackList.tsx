@@ -292,9 +292,6 @@ export const TrackList = memo(
           const isFolder = track.type === 'folder'
           const folderChildCount = track.folderChildCount ?? 0
           const folderChildLabel = `${folderChildCount} ${folderChildCount === 1 ? 'track' : 'tracks'}`
-          const outputDestination = (track.outputDestinations ?? []).find(
-            (destination) => destination.id === track.outputChannelId
-          )
           const sendVisualization = sendVisualizationByTrackId[track.id]
           const sendAmountLabel = sendVisualization
             ? `${Math.round(sendVisualization.amount * 100)}%`
@@ -339,25 +336,6 @@ export const TrackList = memo(
                 />
                 {isFolder ? <Folder size={14} strokeWidth={2.1} aria-hidden="true" /> : null}
                 <span className="track-strip__name-text">{renderTrackName(track.name)}</span>
-                {!isCompact && outputDestination && !isFolder ? (
-                  <span
-                    className="track-strip__route"
-                    style={outputDestination.color ? { color: outputDestination.color } : undefined}
-                    title={`Output: ${outputDestination.name}`}
-                    aria-label={`Output: ${outputDestination.name}`}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    &rarr; {outputDestination.name}
-                  </span>
-                ) : null}
-                {!isCompact ? (
-                  <span
-                    className={`track-strip__type track-strip__type--${track.type ?? 'audio'}`}
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    {isFolder ? folderChildLabel : track.type === 'midi' ? 'MIDI' : 'Audio'}
-                  </span>
-                ) : null}
                 {!isCompact && track.frozen && (
                   <span
                     className="track-strip__frozen"

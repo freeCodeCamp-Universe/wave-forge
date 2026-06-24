@@ -5,6 +5,11 @@ export interface StereoMeterLevel {
 
 export type MeterLevel = number | StereoMeterLevel
 
+export const METER_UPDATE_FPS = 60
+export const METER_ATTACK = 0.85
+export const METER_RELEASE = 0.18
+export const PEAK_HOLD_MS = 500
+
 export const isStereoMeterLevel = (level: MeterLevel): level is StereoMeterLevel =>
   typeof level === 'object'
 
@@ -29,10 +34,15 @@ export const getMeterChannels = (level: MeterLevel): number[] => {
 export const smoothMeterLevel = (
   previous: MeterLevel,
   current: MeterLevel,
-  previousWeight: number,
-  currentWeight: number
+  attack = METER_ATTACK,
+  release = METER_RELEASE
 ): MeterLevel => {
   const normalizedCurrent = normalizeMeterLevel(current)
+
+  const smoothChannel = (previousValue: number, currentValue: number): number => {
+    const coefficient = currentValue >= previousValue ? attack : release
+    return previousValue + (currentValue - previousValue) * coefficient
+  }
 
   if (isStereoMeterLevel(normalizedCurrent)) {
     const normalizedPrevious = normalizeMeterLevel(previous)
@@ -44,8 +54,8 @@ export const smoothMeterLevel = (
       : normalizedPrevious
 
     return {
-      left: previousLeft * previousWeight + normalizedCurrent.left * currentWeight,
-      right: previousRight * previousWeight + normalizedCurrent.right * currentWeight,
+      left: smoothChannel(previousLeft, normalizedCurrent.left),
+      right: smoothChannel(previousRight, normalizedCurrent.right),
     }
   }
 
@@ -53,7 +63,7 @@ export const smoothMeterLevel = (
     ? Math.max(previous.left, previous.right)
     : previous
 
-  return previousMono * previousWeight + normalizedCurrent * currentWeight
+  return smoothChannel(previousMono, normalizedCurrent)
 }
 
 export const meterLevelChanged = (

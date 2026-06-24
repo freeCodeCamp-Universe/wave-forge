@@ -1978,8 +1978,8 @@ describe('App track menu actions', () => {
     await addNoteToSelectedMidiClip()
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
 
-    expect(screen.getAllByText('Audio').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('MIDI').length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText('Audio track').length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText('MIDI track').length).toBeGreaterThan(0)
 
     await saveProject()
     const saved = getLastSavedProject()

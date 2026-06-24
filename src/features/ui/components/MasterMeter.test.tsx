@@ -68,7 +68,7 @@ describe('meter components', () => {
 
     const meter = screen.getByLabelText('Delay stereo meter')
 
-    expect(meter).toHaveAttribute('width', '19')
+    expect(meter).toHaveAttribute('width', '24')
   })
 
   it('keeps track meters compatible with stereo level input', () => {
@@ -76,6 +76,6 @@ describe('meter components', () => {
 
     const meter = screen.getByLabelText('Track stereo meter')
 
-    expect(meter).toHaveAttribute('height', '9')
+    expect(meter).toHaveAttribute('height', '16')
   })
 })

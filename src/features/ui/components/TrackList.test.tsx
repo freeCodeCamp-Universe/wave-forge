@@ -143,7 +143,7 @@ describe('TrackList', () => {
     )
 
     expect(screen.getByText('Drum Track 1')).toBeInTheDocument()
-    expect(screen.getAllByText('MIDI').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('MIDI track')).toHaveTextContent('MIDI')
     expect(screen.queryByText('DRUM')).not.toBeInTheDocument()
   })
 
@@ -196,7 +196,7 @@ describe('TrackList', () => {
     expect(screen.queryByLabelText('Drums low EQ')).not.toBeInTheDocument()
   })
 
-  it('shows output routing targets in mixer strip headers', () => {
+  it('keeps output routing in the routing controls without duplicating it in the header', () => {
     render(
       <TrackList
         tracks={[
@@ -211,12 +211,18 @@ describe('TrackList', () => {
       />
     )
 
-    const routeIndicator = screen.getByLabelText('Output: Drum Bus')
+    const header = screen.getByText('Track 1').closest('.track-strip__name')
+    const routeSelect = screen.getByLabelText('Track 1 output routing')
 
-    expect(screen.getByText('Track 1').closest('.track-strip__name')).toHaveTextContent(
-      '\u2192 Drum Bus'
-    )
-    expect(routeIndicator).toHaveStyle({ color: '#f1be32' })
+    expect(header).not.toHaveTextContent('\u2192 Drum Bus')
+    expect(routeSelect).toHaveValue('aux-drum')
+    expect(
+      routeSelect
+        .closest('.mixer-routing-block')
+        ?.querySelector('.mixer-routing-indicator')
+    ).toHaveStyle({
+      color: '#f1be32',
+    })
   })
 
   it('highlights the selected mixer strip without changing track state controls', () => {

@@ -2406,49 +2406,8 @@
   height: 1px;
 }
 
-.track-strip__type {
-  margin-left: auto;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  color: var(--highlight-color, #99c9ff);
-  background: transparent;
-  cursor: default;
-  font-size: 0.68rem;
-  font-weight: 700;
-  line-height: 1.2;
-  flex-shrink: 0;
-  letter-spacing: 0;
-  text-transform: none;
-  user-select: none;
-}
-
-.track-strip__type--midi {
-  color: var(--accent-purple, #dbb8ff);
-}
-
-.track-strip__type--folder,
 .track-type-badge--folder {
   color: var(--highlight-color, #99c9ff);
-}
-
-.track-strip__route {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 78px;
-  color: var(--muted-color, #858591);
-  font-family: var(--font-mono);
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0;
-  text-transform: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.track-strip__route {
-  padding-left: 2px;
 }
 
 .track-strip__frozen {
