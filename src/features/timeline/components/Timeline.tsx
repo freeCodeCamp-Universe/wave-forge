@@ -64,11 +64,6 @@ export interface TimelineMarkerCommand {
   action: TimelineMarkerCommandAction
 }
 
-type TimelineRoutingIndicator = {
-  name: string
-  color?: string
-}
-
 type TimelineQuickSend = {
   id: string
   destinationChannelId: string
@@ -257,7 +252,6 @@ interface TimelineProps {
   onToggleSolo?: (trackId: string) => void
   onToggleFolderCollapse?: (trackId: string) => void
   selectedTrackId?: string | null
-  routingIndicatorsByTrackId?: Record<string, TimelineRoutingIndicator>
   quickSendControlsByTrackId?: Record<string, TimelineQuickSendControls>
   onQuickSendCreate?: (trackId: string, destinationChannelId: string) => void
   onQuickSendLevelChange?: (trackId: string, sendId: string, level: number) => void
@@ -307,7 +301,6 @@ export const Timeline = ({
   onToggleSolo,
   onToggleFolderCollapse,
   selectedTrackId: externalSelectedTrackId,
-  routingIndicatorsByTrackId = {},
   quickSendControlsByTrackId = {},
   onQuickSendCreate,
   onQuickSendLevelChange,
@@ -879,7 +872,6 @@ export const Timeline = ({
         </datalist>
         <div className="timeline-track-controls" aria-label="Timeline track controls">
           {visibleTracks.map(({ track, index, depth }) => {
-            const routingIndicator = routingIndicatorsByTrackId[track.id]
             const quickSendControls = quickSendControlsByTrackId[track.id]
             const quickSendDestinations = quickSendControls?.destinations ?? []
             const defaultQuickSendDestinationId =
@@ -1004,18 +996,6 @@ export const Timeline = ({
                         aria-hidden="true"
                       />
                       {track.name}
-                      {routingIndicator && !isFolderTrack(track) ? (
-                        <span
-                          className="timeline-track-controls__route"
-                          style={
-                            routingIndicator.color ? { color: routingIndicator.color } : undefined
-                          }
-                          title={`Output: ${routingIndicator.name}`}
-                          aria-label={`Output: ${routingIndicator.name}`}
-                        >
-                          &rarr; {routingIndicator.name}
-                        </span>
-                      ) : null}
                       {isFolderTrack(track) ? (
                         <span className="timeline-track-controls__folder-count">
                           {getFolderChildTrackIds(timeline.tracks, track.id).length}

@@ -22,14 +22,6 @@ const DEVICE_OPTIONS: Array<{ value: EffectType; label: string }> = [
   { value: 'filter', label: 'Filter' },
 ]
 
-const TRACK_COLOR_OPTIONS = [
-  { id: 'yellow', label: 'Yellow', color: '#f1be32' },
-  { id: 'green', label: 'Green', color: '#acd157' },
-  { id: 'blue', label: 'Blue', color: '#99c9ff' },
-  { id: 'purple', label: 'Purple', color: '#dbb8ff' },
-  { id: 'red', label: 'Red', color: '#ffadad' },
-] as const
-
 const FILTER_TYPE_OPTIONS: NonNullable<MixerInsertParams['filterType']>[] = [
   'lowpass',
   'highpass',
@@ -83,7 +75,6 @@ type InspectorTrack = {
 type TrackInspectorProps = {
   track: InspectorTrack
   onTrackNameChange?: (name: string) => void
-  onTrackColorChange?: (color: string) => void
   onInstrumentChange?: (patch: Partial<TrackInstrumentSettings>) => void
   onImportSample?: () => void
   onPreviewSample?: () => void
@@ -201,7 +192,6 @@ const InspectorSection = ({
 const TrackInspector = ({
   track,
   onTrackNameChange,
-  onTrackColorChange,
   onInstrumentChange,
   onImportSample,
   onPreviewSample,
@@ -763,29 +753,6 @@ const TrackInspector = ({
                 <span>Track Type</span>
                 <strong>{getTrackTypeLabel(track.type)}</strong>
               </div>
-              <fieldset className="track-inspector-overview__field track-inspector-overview__field--color">
-                <legend>Track Color</legend>
-                <div className="track-color-picker" aria-label="Track color">
-                  {TRACK_COLOR_OPTIONS.map((option) => (
-                    <label
-                      className="track-color-picker__option"
-                      key={option.id}
-                      title={option.label}
-                      style={{ '--track-swatch-color': option.color } as CSSProperties}
-                    >
-                      <input
-                        type="radio"
-                        name={`track-color-${track.id}`}
-                        value={option.color}
-                        checked={selectedTrackColor === option.color}
-                        aria-label={option.label}
-                        onChange={() => onTrackColorChange?.(option.color)}
-                      />
-                      <span aria-hidden="true" />
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
               <label className="track-inspector-overview__field">
                 <span>Instrument</span>
                 <select

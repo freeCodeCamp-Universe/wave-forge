@@ -20,7 +20,6 @@ const createInspectorTrack = () => ({
 describe('TrackInspector', () => {
   it('shows an editable overview of core track settings', () => {
     const onTrackNameChange = vi.fn()
-    const onTrackColorChange = vi.fn()
     const onInstrumentChange = vi.fn()
     const onVolumeChange = vi.fn()
     const onPanChange = vi.fn()
@@ -37,7 +36,6 @@ describe('TrackInspector', () => {
           ],
         }}
         onTrackNameChange={onTrackNameChange}
-        onTrackColorChange={onTrackColorChange}
         onInstrumentChange={onInstrumentChange}
         onVolumeChange={onVolumeChange}
         onPanChange={onPanChange}
@@ -51,7 +49,7 @@ describe('TrackInspector', () => {
       screen.getByText('Track Type').closest('.track-inspector-overview__field')
     ).toHaveTextContent('MIDI')
     expect(screen.getByLabelText('Overview instrument')).toHaveDisplayValue('Simple Synth')
-    expect(screen.getByLabelText('Blue')).toBeChecked()
+    expect(screen.queryByLabelText('Track color')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Track volume')).toHaveValue('0.8')
     expect(screen.getByLabelText('Track pan')).toHaveValue('0')
     expect(screen.getByLabelText('Overview output destination')).toHaveDisplayValue('Master')
@@ -61,7 +59,6 @@ describe('TrackInspector', () => {
     })
     fireEvent.blur(screen.getByLabelText('Track name'))
     fireEvent.change(screen.getByLabelText('Overview instrument'), { target: { value: 'drumKit' } })
-    fireEvent.click(screen.getByLabelText('Purple'))
     fireEvent.change(screen.getByLabelText('Track volume'), { target: { value: '0.5' } })
     fireEvent.change(screen.getByLabelText('Track pan'), { target: { value: '-0.25' } })
     fireEvent.change(screen.getByLabelText('Overview output destination'), {
@@ -69,7 +66,6 @@ describe('TrackInspector', () => {
     })
 
     expect(onTrackNameChange).toHaveBeenCalledWith('Lead Synth')
-    expect(onTrackColorChange).toHaveBeenCalledWith('#dbb8ff')
     expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'drumKit' })
     expect(onVolumeChange).toHaveBeenCalledWith(0.5)
     expect(onPanChange).toHaveBeenCalledWith(-0.25)

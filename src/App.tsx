@@ -5350,24 +5350,6 @@ function App() {
     [markProjectDirty, recordUndoSnapshot, updateTrackPan]
   )
 
-  const handleTrackColorChange = useCallback(
-    (trackId: string, color: string) => {
-      recordUndoSnapshot()
-      markProjectDirty()
-      setTimeline((current) => ({
-        ...current,
-        tracks: current.tracks.map((track) => (track.id === trackId ? { ...track, color } : track)),
-      }))
-      setMixerState((current) => ({
-        ...current,
-        trackChannels: current.trackChannels.map((channel) =>
-          channel.trackId === trackId ? { ...channel, color } : channel
-        ),
-      }))
-    },
-    [markProjectDirty, recordUndoSnapshot]
-  )
-
   const handleToggleInsertEnabled = useCallback(
     (trackId: string, insertId: string) => {
       recordUndoSnapshot()
@@ -6323,7 +6305,6 @@ function App() {
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
-              onTrackColorChange={(color) => handleTrackColorChange(track.id, color)}
               onInstrumentChange={(patch) => handleInstrumentChange(track.id, patch)}
               onImportSample={() => handleImportSampleForTrack(track.id)}
               onPreviewSample={() => handlePreviewSampleForTrack(track.id)}
@@ -6404,20 +6385,6 @@ function App() {
   const deleteBusReassignTargets = pendingDeleteBus
     ? mixerState.auxBusChannels.filter((bus) => bus.id !== pendingDeleteBus.id)
     : []
-  const routingIndicatorsByTrackId = Object.fromEntries(
-    mixerState.trackChannels.map((channel) => {
-      const auxBus = mixerState.auxBusChannels.find((bus) => bus.id === channel.outputChannelId)
-      const destination =
-        channel.outputChannelId === mixerState.masterChannel.id
-          ? { name: mixerState.masterChannel.name }
-          : {
-              name: auxBus?.name ?? channel.outputChannelId,
-              color: auxBus?.color,
-            }
-
-      return [channel.trackId, destination]
-    })
-  )
   const quickSendControlsByTrackId = Object.fromEntries(
     mixerState.trackChannels.map((channel) => [
       channel.trackId,
@@ -6739,7 +6706,6 @@ function App() {
       onLoopRegionChange={handleLoopRegionChange}
       onVolumeChange={handleVolumeChange}
       selectedTrackId={selectedTrackId}
-      routingIndicatorsByTrackId={routingIndicatorsByTrackId}
       quickSendControlsByTrackId={quickSendControlsByTrackId}
       onSelectTrack={handleTrackSelect}
       onTrackContextMenu={handleTrackContextMenu}

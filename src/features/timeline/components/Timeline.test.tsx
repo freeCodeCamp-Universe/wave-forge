@@ -128,25 +128,14 @@ describe('Timeline track controls', () => {
     )
   })
 
-  it('shows compact output routing indicators in track headers', () => {
+  it('keeps output routing details out of compact track headers', () => {
     render(
-      <Timeline
-        timeline={createTimeline()}
-        selectedClipId={null}
-        onSelectedClipChange={vi.fn()}
-        routingIndicatorsByTrackId={{
-          'track-1': { name: 'Master' },
-          'track-2': { name: 'Drum Bus', color: '#f1be32' },
-        }}
-      />
+      <Timeline timeline={createTimeline()} selectedClipId={null} onSelectedClipChange={vi.fn()} />
     )
 
-    const trackOneHeader = screen.getByRole('button', { name: 'Select track: Track 1' })
-    const trackTwoHeader = screen.getByRole('button', { name: 'Select track: Track 2' })
-
-    expect(trackOneHeader).toHaveTextContent('\u2192 Master')
-    expect(trackTwoHeader).toHaveTextContent('\u2192 Drum Bus')
-    expect(screen.getByLabelText('Output: Drum Bus')).toHaveStyle({ color: '#f1be32' })
+    expect(screen.getByRole('button', { name: 'Select track: Track 1' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Select track: Track 2' })).toBeInTheDocument()
+    expect(screen.queryByLabelText(/^Output:/)).not.toBeInTheDocument()
   })
 
   it('opens quick send controls from the track header', () => {

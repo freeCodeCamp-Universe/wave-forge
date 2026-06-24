@@ -9,11 +9,6 @@ import { Timeline } from '../../timeline/components'
 import type { TimelineMarkerCommand, TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
 
-type TimelineRoutingIndicator = {
-  name: string
-  color?: string
-}
-
 type TimelineQuickSend = {
   id: string
   destinationChannelId: string
@@ -58,7 +53,6 @@ export interface TimelineContainerProps {
   onLoopRegionChange?: (...args: [TimePosition, TimePosition]) => void
   onVolumeChange?: (trackId: string, volume: number) => void
   selectedTrackId?: string | null
-  routingIndicatorsByTrackId?: Record<string, TimelineRoutingIndicator>
   quickSendControlsByTrackId?: Record<string, TimelineQuickSendControls>
   onSelectTrack?: (trackId: string) => void
   onTrackContextMenu?: (event: React.MouseEvent, trackId: string) => void
@@ -109,7 +103,6 @@ export const TimelineContainer = memo(function TimelineContainer({
   onLoopRegionChange,
   onVolumeChange,
   selectedTrackId,
-  routingIndicatorsByTrackId,
   quickSendControlsByTrackId,
   onSelectTrack,
   onTrackContextMenu,
@@ -173,7 +166,6 @@ export const TimelineContainer = memo(function TimelineContainer({
         onLoopRegionChange={onLoopRegionChange}
         onVolumeChange={onVolumeChange}
         selectedTrackId={selectedTrackId}
-        routingIndicatorsByTrackId={routingIndicatorsByTrackId}
         quickSendControlsByTrackId={quickSendControlsByTrackId}
         onSelectTrack={onSelectTrack}
         onTrackContextMenu={onTrackContextMenu}
