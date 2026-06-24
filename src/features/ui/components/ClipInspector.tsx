@@ -1,8 +1,23 @@
-import type { Clip, ClipFadeCurveType, TimePosition } from '../../timeline/types'
+import type {
+  Clip,
+  ClipFadeCurveType,
+  TimePosition,
+  TrackInstrumentKind,
+} from '../../timeline/types'
 
 export interface ClipInspectorTrack {
   id: string
   name: string
+  instrument?: {
+    kind?: TrackInstrumentKind
+  }
+}
+
+export type ClipEditorDestinationId = 'piano' | 'drum'
+
+export interface ClipEditorDestination {
+  id: ClipEditorDestinationId
+  label: string
 }
 
 export interface ClipInspectorProps {
@@ -11,7 +26,7 @@ export interface ClipInspectorProps {
   onClipChange?: (patch: Partial<Clip>) => void
   onContinuousChangeStart?: () => void
   onContinuousChangeEnd?: () => void
-  onOpenPianoRoll?: () => void
+  onOpenEditor?: (destination: ClipEditorDestination) => void
 }
 
 type TimeField = 'bars' | 'beats' | 'sixteenths'
@@ -19,6 +34,22 @@ type TimeField = 'bars' | 'beats' | 'sixteenths'
 const getClipType = (clip: Clip): 'audio' | 'midi' => (clip.type === 'midi' ? 'midi' : 'audio')
 
 const formatClipType = (clip: Clip): string => (getClipType(clip) === 'midi' ? 'MIDI' : 'Audio')
+
+const CLIP_EDITOR_DESTINATIONS: Record<ClipEditorDestinationId, ClipEditorDestination> = {
+  piano: {
+    id: 'piano',
+    label: 'Open in Piano Roll',
+  },
+  drum: {
+    id: 'drum',
+    label: 'Open in Drum Editor',
+  },
+}
+
+export const getClipEditorDestination = (track: ClipInspectorTrack): ClipEditorDestination =>
+  track.instrument?.kind === 'drumKit'
+    ? CLIP_EDITOR_DESTINATIONS.drum
+    : CLIP_EDITOR_DESTINATIONS.piano
 
 const getAudioAssetStatus = (clip: Clip): string => {
   if (clip.audioMissing) return 'Missing'
@@ -113,9 +144,10 @@ export const ClipInspector = ({
   onClipChange,
   onContinuousChangeStart,
   onContinuousChangeEnd,
-  onOpenPianoRoll,
+  onOpenEditor,
 }: ClipInspectorProps) => {
   const isMidi = getClipType(clip) === 'midi'
+  const editorDestination = getClipEditorDestination(track)
 
   return (
     <div className="track-inspector clip-inspector">
@@ -150,15 +182,6 @@ export const ClipInspector = ({
           value={clip.duration}
           onChange={(duration) => onClipChange?.({ duration })}
         />
-
-        <label className="clip-inspector__control clip-inspector__control--color">
-          <span>Color</span>
-          <input
-            type="color"
-            value={clip.color}
-            onChange={(event) => onClipChange?.({ color: event.target.value })}
-          />
-        </label>
       </section>
 
       <section className="instrument-panel" aria-label={`${formatClipType(clip)} clip details`}>
@@ -168,8 +191,12 @@ export const ClipInspector = ({
               <span>Notes</span>
               <strong>{clip.notes?.length ?? 0}</strong>
             </div>
-            <button type="button" className="clip-inspector__action" onClick={onOpenPianoRoll}>
-              Open in Piano Roll
+            <button
+              type="button"
+              className="clip-inspector__action"
+              onClick={() => onOpenEditor?.(editorDestination)}
+            >
+              {editorDestination.label}
             </button>
           </>
         ) : (

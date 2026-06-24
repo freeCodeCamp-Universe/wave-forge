@@ -1109,7 +1109,7 @@ describe('App undo and redo history', () => {
     fireEvent.change(screen.getAllByLabelText('Bar')[0], { target: { value: '2' } })
     fireEvent.change(screen.getAllByLabelText('Bar')[1], { target: { value: '1' } })
     fireEvent.change(screen.getAllByLabelText('Beat')[1], { target: { value: '2' } })
-    fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#99c9ff' } })
+    expect(screen.queryByLabelText('Color')).not.toBeInTheDocument()
 
     expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
 
@@ -1119,7 +1119,25 @@ describe('App undo and redo history', () => {
     expect(clip.name).toBe('Hook Notes')
     expect(clip.startTime).toEqual({ bars: 2, beats: 0, sixteenths: 0 })
     expect(clip.duration).toEqual({ bars: 1, beats: 2, sixteenths: 0 })
-    expect(clip.color).toBe('#99c9ff')
+    expect(clip.color).toBe('#dbb8ff')
+  })
+
+  it('matches clip inspector editor launch labels to the selected track editor', async () => {
+    render(<App />)
+    await createMidiClipWithNote()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Piano Roll' }))
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Add Drum Track' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New MIDI Clip' }))
+
+    expect(screen.queryByRole('button', { name: 'Open in Piano Roll' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Drum Editor' }))
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
   })
 
   it('renames a timeline clip from a custom context menu modal', async () => {

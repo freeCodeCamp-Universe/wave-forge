@@ -3264,11 +3264,7 @@ button.mixer-slot {
   inset: 0 auto 0 0;
   width: calc(var(--quick-send-level, 0) * 100%);
   border-radius: inherit;
-  background: linear-gradient(
-    90deg,
-    rgba(153, 201, 255, 0.48),
-    rgba(153, 201, 255, 0.94)
-  );
+  background: linear-gradient(90deg, rgba(153, 201, 255, 0.48), rgba(153, 201, 255, 0.94));
 }
 
 .timeline-quick-send__level-thumb {
@@ -5347,15 +5343,6 @@ button.mixer-slot {
   font-family: var(--font-mono);
   font-size: 0.64rem;
   text-align: right;
-}
-
-.clip-inspector__control--color input {
-  width: 44px;
-  height: 28px;
-  padding: 0;
-  border: 1px solid var(--border-color, #3b3b4f);
-  border-radius: 3px;
-  background: transparent;
 }
 
 .clip-inspector__meta {

@@ -52,7 +52,7 @@ import { TopBar } from './features/ui/components/TopBar'
 import { AppHeader } from './features/ui/components/AppHeader'
 import { StartupProjectModal } from './features/ui/components/StartupProjectModal'
 import { TimelineContainer } from './features/ui/components/TimelineContainer'
-import { ClipInspector } from './features/ui/components/ClipInspector'
+import { ClipInspector, type ClipEditorDestination } from './features/ui/components/ClipInspector'
 import TrackInspector from './features/ui/components/TrackInspector'
 import { ProjectAssetManager } from './features/ui/components/ProjectAssetManager'
 import { RenderManager } from './features/ui/components/RenderManager'
@@ -4229,10 +4229,13 @@ function App() {
     [markProjectDirty, recordUndoSnapshot]
   )
 
-  const handleOpenSelectedClipInPianoRoll = useCallback(() => {
-    if (!selectedClip || selectedClip.type !== 'midi') return
-    setActiveTab(selectedClipTrack?.instrument?.kind === 'drumKit' ? 'drum' : 'piano')
-  }, [selectedClip, selectedClipTrack])
+  const handleOpenSelectedClipInEditor = useCallback(
+    (destination: ClipEditorDestination) => {
+      if (!selectedClip || selectedClip.type !== 'midi') return
+      setActiveTab(destination.id)
+    },
+    [selectedClip]
+  )
 
   const handleCreateMidiClip = useCallback(() => {
     const targetTrack =
@@ -6208,11 +6211,7 @@ function App() {
             id: `insert-automation-shape-${preset.id}`,
             label: preset.label,
             onSelect: () =>
-              handleInsertAutomationShapePreset(
-                contextMenu.target,
-                contextMenu.pointId,
-                preset.id
-              ),
+              handleInsertAutomationShapePreset(contextMenu.target, contextMenu.pointId, preset.id),
           })),
         },
         {
@@ -6337,11 +6336,15 @@ function App() {
       <div className="daw-workspace__inspector">
         <ClipInspector
           clip={selectedClip}
-          track={{ id: selectedClipTrack.id, name: selectedClipTrack.name }}
+          track={{
+            id: selectedClipTrack.id,
+            name: selectedClipTrack.name,
+            instrument: selectedClipTrack.instrument,
+          }}
           onClipChange={handleClipMetadataChange}
           onContinuousChangeStart={beginUndoGroup}
           onContinuousChangeEnd={endUndoGroup}
-          onOpenPianoRoll={handleOpenSelectedClipInPianoRoll}
+          onOpenEditor={handleOpenSelectedClipInEditor}
         />
       </div>
     ) : selectedTrack ? (

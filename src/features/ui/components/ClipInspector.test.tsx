@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { Clip } from '../../timeline/types'
-import { ClipInspector } from './ClipInspector'
+import { ClipInspector, getClipEditorDestination } from './ClipInspector'
 
 const midiClip: Clip = {
   id: 'clip-midi',
@@ -33,14 +33,18 @@ const audioClip: Clip = {
 }
 
 describe('ClipInspector', () => {
-  it('shows MIDI clip details and opens the piano roll', () => {
-    const onOpenPianoRoll = vi.fn()
+  it('shows MIDI clip details and opens melodic MIDI clips in the piano roll', () => {
+    const onOpenEditor = vi.fn()
 
     render(
       <ClipInspector
         clip={midiClip}
-        track={{ id: 'track-1', name: 'MIDI Track 1' }}
-        onOpenPianoRoll={onOpenPianoRoll}
+        track={{
+          id: 'track-1',
+          name: 'MIDI Track 1',
+          instrument: { kind: 'simple-synth' },
+        }}
+        onOpenEditor={onOpenEditor}
       />
     )
 
@@ -52,7 +56,52 @@ describe('ClipInspector', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Open in Piano Roll' }))
 
-    expect(onOpenPianoRoll).toHaveBeenCalledTimes(1)
+    expect(onOpenEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'piano', label: 'Open in Piano Roll' })
+    )
+  })
+
+  it('opens Drum Kit track clips in the drum editor', () => {
+    const onOpenEditor = vi.fn()
+
+    render(
+      <ClipInspector
+        clip={midiClip}
+        track={{
+          id: 'track-drums',
+          name: 'Drum Track 1',
+          instrument: { kind: 'drumKit' },
+        }}
+        onOpenEditor={onOpenEditor}
+      />
+    )
+
+    expect(screen.getByText('Drum Track 1')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open in Piano Roll' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open in Drum Editor' }))
+
+    expect(onOpenEditor).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'drum', label: 'Open in Drum Editor' })
+    )
+  })
+
+  it('keeps editor launch labels paired with their destinations', () => {
+    expect(
+      getClipEditorDestination({
+        id: 'track-1',
+        name: 'MIDI Track 1',
+        instrument: { kind: 'simple-synth' },
+      })
+    ).toEqual({ id: 'piano', label: 'Open in Piano Roll' })
+
+    expect(
+      getClipEditorDestination({
+        id: 'track-drums',
+        name: 'Drum Track 1',
+        instrument: { kind: 'drumKit' },
+      })
+    ).toEqual({ id: 'drum', label: 'Open in Drum Editor' })
   })
 
   it('shows audio waveform and asset status', () => {
@@ -87,13 +136,12 @@ describe('ClipInspector', () => {
 
     fireEvent.change(screen.getByDisplayValue('Audio Clip'), { target: { value: 'Lead Vocal' } })
     fireEvent.change(screen.getAllByLabelText('Bar')[0], { target: { value: '3' } })
-    fireEvent.change(screen.getByLabelText('Color'), { target: { value: '#99c9ff' } })
 
     expect(onClipChange).toHaveBeenCalledWith({ name: 'Lead Vocal' })
     expect(onClipChange).toHaveBeenCalledWith({
       startTime: { bars: 3, beats: 0, sixteenths: 0 },
     })
-    expect(onClipChange).toHaveBeenCalledWith({ color: '#99c9ff' })
+    expect(screen.queryByLabelText('Color')).not.toBeInTheDocument()
   })
 
   it('emits audio fade, curve, and gain edits from the inspector', () => {
