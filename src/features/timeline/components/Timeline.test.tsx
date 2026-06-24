@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Timeline } from './Timeline'
 import type { TimelineState } from '../types'
@@ -40,6 +40,25 @@ const createTimeline = (): TimelineState => ({
     },
   ],
 })
+
+const dispatchPointerLikeEvent = (
+  element: Element,
+  type: string,
+  options: { clientX: number; pointerId?: number }
+) => {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: options.clientX,
+  })
+  Object.defineProperty(event, 'pointerId', {
+    configurable: true,
+    value: options.pointerId ?? 1,
+  })
+  act(() => {
+    element.dispatchEvent(event)
+  })
+}
 
 describe('Timeline track controls', () => {
   let originalGetContext: HTMLCanvasElement['getContext']
@@ -171,19 +190,79 @@ describe('Timeline track controls', () => {
     const popover = screen.getByRole('dialog', { name: 'Quick sends for Track 1' })
     expect(onSelectTrack).not.toHaveBeenCalled()
     expect(within(popover).getByLabelText('Quick send bus for Track 1')).toHaveValue('aux-reverb')
-    expect(within(popover).getByLabelText('Quick send level for Track 1')).toHaveValue('0.25')
-
-    fireEvent.change(within(popover).getByLabelText('Quick send level for Track 1'), {
-      target: { value: '0.6' },
+    expect(within(popover).getByText('Send Level')).toBeInTheDocument()
+    expect(
+      popover.querySelector('.timeline-quick-send__level-head strong')
+    ).toHaveTextContent('25%')
+    const slider = within(popover).getByRole('slider', { name: 'Send level to Reverb' })
+    const setPointerCapture = vi.fn()
+    const releasePointerCapture = vi.fn()
+    Object.defineProperty(slider, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 100,
+        right: 300,
+        top: 0,
+        bottom: 34,
+        width: 200,
+        height: 34,
+        x: 100,
+        y: 0,
+        toJSON: () => {},
+      }),
     })
+    Object.defineProperty(slider, 'setPointerCapture', {
+      configurable: true,
+      value: setPointerCapture,
+    })
+    Object.defineProperty(slider, 'hasPointerCapture', {
+      configurable: true,
+      value: () => true,
+    })
+    Object.defineProperty(slider, 'releasePointerCapture', {
+      configurable: true,
+      value: releasePointerCapture,
+    })
+
+    expect(slider).toHaveAttribute('aria-valuenow', '25')
+
+    dispatchPointerLikeEvent(slider, 'pointerdown', { clientX: 220, pointerId: 1 })
+    dispatchPointerLikeEvent(slider, 'pointermove', { clientX: 340, pointerId: 1 })
+    dispatchPointerLikeEvent(slider, 'pointerup', { clientX: 340, pointerId: 1 })
+    expect(screen.getByRole('dialog', { name: 'Quick sends for Track 1' })).toBeInTheDocument()
+    expect(setPointerCapture).toHaveBeenCalledWith(1)
+    expect(releasePointerCapture).toHaveBeenCalledWith(1)
+
+    const dragData = new Map<string, string>()
+    const dataTransfer = {
+      effectAllowed: '',
+      dropEffect: '',
+      items: [],
+      setData: vi.fn((type: string, value: string) => dragData.set(type, value)),
+      getData: vi.fn((type: string) => dragData.get(type) ?? ''),
+    }
+    fireEvent.dragStart(slider, { dataTransfer })
+    expect(dataTransfer.setData).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(slider, { key: 'ArrowRight' })
+    fireEvent.keyDown(slider, { key: 'ArrowLeft', shiftKey: true })
+    fireEvent.keyDown(slider, { key: 'Home' })
+    fireEvent.keyDown(slider, { key: 'End' })
+    fireEvent.click(within(popover).getByRole('button', { name: '50%' }))
     fireEvent.click(within(popover).getByRole('button', { name: 'Pre' }))
     fireEvent.change(within(popover).getByLabelText('Quick send bus for Track 1'), {
       target: { value: 'aux-delay' },
     })
 
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.6)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 1)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.26)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.15)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.5)
     expect(onQuickSendModeChange).toHaveBeenCalledWith('track-1', 'send-reverb', 'pre')
     expect(onQuickSendCreate).toHaveBeenCalledWith('track-1', 'aux-delay')
+    expect(onSelectTrack).not.toHaveBeenCalled()
   })
 
   it('selects tracks from timeline headers without entering rename mode', () => {

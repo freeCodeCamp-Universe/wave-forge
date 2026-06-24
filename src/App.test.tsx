@@ -5,6 +5,25 @@ import App from './App'
 import { StorageService, createProject, createProjectListItem } from './features/storage'
 import { createClip, createTimePosition, createTrack } from './features/timeline/types'
 
+const dispatchPointerLikeEvent = (
+  element: Element,
+  type: string,
+  options: { clientX: number; pointerId?: number }
+) => {
+  const event = new MouseEvent(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: options.clientX,
+  })
+  Object.defineProperty(event, 'pointerId', {
+    configurable: true,
+    value: options.pointerId ?? 1,
+  })
+  act(() => {
+    element.dispatchEvent(event)
+  })
+}
+
 describe('audio types', () => {
   it('creates a default project', () => {
     const project = createDefaultProject()
@@ -2177,9 +2196,29 @@ describe('App track menu actions', () => {
     fireEvent.change(within(popover).getByLabelText('Quick send bus for Audio Track 1'), {
       target: { value: 'aux-reverb' },
     })
-    fireEvent.change(within(popover).getByLabelText('Quick send level for Audio Track 1'), {
-      target: { value: '0.45' },
+    const slider = within(popover).getByRole('slider', { name: 'Send level to Reverb' })
+    Object.defineProperty(slider, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({
+        left: 100,
+        right: 300,
+        top: 0,
+        bottom: 34,
+        width: 200,
+        height: 34,
+        x: 100,
+        y: 0,
+        toJSON: () => {},
+      }),
     })
+    Object.defineProperty(slider, 'setPointerCapture', { configurable: true, value: vi.fn() })
+    Object.defineProperty(slider, 'hasPointerCapture', {
+      configurable: true,
+      value: () => true,
+    })
+    Object.defineProperty(slider, 'releasePointerCapture', { configurable: true, value: vi.fn() })
+    dispatchPointerLikeEvent(slider, 'pointerdown', { clientX: 190, pointerId: 1 })
+    dispatchPointerLikeEvent(slider, 'pointerup', { clientX: 190, pointerId: 1 })
     fireEvent.click(within(popover).getByRole('button', { name: 'Pre' }))
 
     await saveProject()

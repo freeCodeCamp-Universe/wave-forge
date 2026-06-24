@@ -5,6 +5,7 @@ import {
   useCallback,
   type CSSProperties,
   type DragEvent,
+  type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
 import { ChevronDown, MapPin, Search, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
@@ -111,6 +112,21 @@ const AUTOMATION_PICKER_GROUPS: AutomationPickerGroupName[] = [
   'Devices',
   'Other',
 ]
+const QUICK_SEND_LEVEL_PRESETS = [0, 0.25, 0.5, 1] as const
+const TRACK_DRAG_BLOCKING_SELECTOR = [
+  'button',
+  'input',
+  'select',
+  'textarea',
+  '[role="slider"]',
+  '[role="button"]',
+  '[contenteditable="true"]',
+  '.timeline-quick-send',
+  '.timeline-track-controls__send',
+  '.timeline-track-controls__automation-stack',
+  '.timeline-track-controls__automation-lane',
+  '.track-strip__buttons',
+].join(',')
 
 const getAutomationPickerGroup = (target: AutomationTarget): AutomationPickerGroupName => {
   if (target.type === 'track-volume' || target.type === 'track-pan') return 'Track'
@@ -118,6 +134,29 @@ const getAutomationPickerGroup = (target: AutomationTarget): AutomationPickerGro
   if (target.type === 'send-level') return 'Sends'
   if (target.type === 'effect-param') return 'Devices'
   return 'Other'
+}
+
+const formatQuickSendLevel = (level: number): string =>
+  `${Math.round(Math.max(0, Math.min(1, level)) * 100)}%`
+
+const clampQuickSendLevel = (level: number): number => {
+  if (!Number.isFinite(level)) return 0
+  return Math.max(0, Math.min(1, Math.round(level * 100) / 100))
+}
+
+const getQuickSendLevelFromPointer = (
+  event: ReactPointerEvent<HTMLElement>,
+  element: HTMLElement
+): number => {
+  const rect = element.getBoundingClientRect()
+  if (rect.width <= 0) return 0
+  return clampQuickSendLevel((event.clientX - rect.left) / rect.width)
+}
+
+const shouldBlockTrackDrag = (target: EventTarget | null, dragRoot: Element): boolean => {
+  if (!(target instanceof Element)) return false
+  const blocker = target.closest(TRACK_DRAG_BLOCKING_SELECTOR)
+  return Boolean(blocker && blocker !== dragRoot)
 }
 
 const getAutomationPickerLabel = (target: AutomationTarget): string => {
@@ -307,6 +346,10 @@ export const Timeline = ({
     trackId: string
     destinationChannelId: string
   } | null>(null)
+  const [quickSendLevelDrag, setQuickSendLevelDrag] = useState<{
+    trackId: string
+    sendId: string
+  } | null>(null)
   const [automationPickerTrackId, setAutomationPickerTrackId] = useState<string | null>(null)
   const [automationPickerSearch, setAutomationPickerSearch] = useState('')
   const canvasAreaRef = useRef<HTMLDivElement>(null)
@@ -383,6 +426,32 @@ export const Timeline = ({
   }, [automationPickerTrackId, closeAutomationPicker])
 
   useEffect(() => {
+    if (!quickSendPopover) return
+
+    const handlePointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null
+      if (
+        target?.closest('.timeline-quick-send') ||
+        target?.closest('.timeline-track-controls__send')
+      ) {
+        return
+      }
+      setQuickSendPopover(null)
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setQuickSendPopover(null)
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [quickSendPopover])
+
+  useEffect(() => {
     setScrollX(0)
   }, [playheadFollowResetKey, setScrollX])
 
@@ -430,6 +499,12 @@ export const Timeline = ({
   }, [])
 
   const handleTrackDragStart = useCallback((event: DragEvent, trackId: string) => {
+    if (shouldBlockTrackDrag(event.target, event.currentTarget)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
+
     event.dataTransfer.effectAllowed = 'move'
     event.dataTransfer.setData('application/x-waveforge-track', trackId)
     setTrackDragState({ sourceTrackId: trackId, dropIndex: -1 })
@@ -819,6 +894,11 @@ export const Timeline = ({
             const activeQuickSend = quickSendControls?.sends.find(
               (send) => send.destinationChannelId === activeQuickSendDestinationId
             )
+            const activeQuickSendDestination = quickSendDestinations.find(
+              (destination) => destination.id === activeQuickSendDestinationId
+            )
+            const activeQuickSendDestinationName =
+              activeQuickSend?.destinationName ?? activeQuickSendDestination?.name ?? 'bus'
             const trackTop = getTrackTop(
               timeline,
               index,
@@ -977,6 +1057,12 @@ export const Timeline = ({
                       className="timeline-quick-send"
                       role="dialog"
                       aria-label={`Quick sends for ${track.name}`}
+                      draggable={false}
+                      onDragStart={(event) => {
+                        event.preventDefault()
+                        event.stopPropagation()
+                      }}
+                      onPointerDown={(event) => event.stopPropagation()}
                       onClick={(event) => event.stopPropagation()}
                       onKeyDown={(event) => {
                         if (event.key === 'Escape') {
@@ -985,6 +1071,10 @@ export const Timeline = ({
                         }
                       }}
                     >
+                      <div className="timeline-quick-send__header">
+                        <span>Destination</span>
+                        <strong>{activeQuickSendDestinationName}</strong>
+                      </div>
                       <label className="timeline-quick-send__field">
                         <span>Bus</span>
                         <select
@@ -1013,28 +1103,149 @@ export const Timeline = ({
                           ))}
                         </select>
                       </label>
-                      <label className="timeline-quick-send__field">
-                        <span>Level</span>
-                        <input
-                          type="range"
-                          min="0"
-                          max="1"
-                          step="0.01"
-                          value={activeQuickSend?.level ?? 0}
-                          disabled={!activeQuickSend}
-                          aria-label={`Quick send level for ${track.name}`}
-                          onChange={(event) => {
+                      <div className="timeline-quick-send__level">
+                        <div className="timeline-quick-send__level-head">
+                          <span>Send Level</span>
+                          <strong>{formatQuickSendLevel(activeQuickSend?.level ?? 0)}</strong>
+                        </div>
+                        <div
+                          className={`timeline-quick-send__level-slider${
+                            quickSendLevelDrag?.sendId === activeQuickSend?.id
+                              ? ' timeline-quick-send__level-slider--dragging'
+                              : ''
+                          }`}
+                          role="slider"
+                          tabIndex={activeQuickSend ? 0 : -1}
+                          aria-label={`Send level to ${activeQuickSendDestinationName}`}
+                          aria-disabled={!activeQuickSend}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={Math.round((activeQuickSend?.level ?? 0) * 100)}
+                          aria-valuetext={formatQuickSendLevel(activeQuickSend?.level ?? 0)}
+                          style={
+                            {
+                              '--quick-send-level': activeQuickSend?.level ?? 0,
+                            } as CSSProperties
+                          }
+                          draggable={false}
+                          onDragStart={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                          }}
+                          onPointerDown={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (!activeQuickSend) return
+
+                            event.currentTarget.setPointerCapture?.(event.pointerId)
+                            setQuickSendLevelDrag({
+                              trackId: track.id,
+                              sendId: activeQuickSend.id,
+                            })
+                            onQuickSendLevelChange?.(
+                              track.id,
+                              activeQuickSend.id,
+                              getQuickSendLevelFromPointer(event, event.currentTarget)
+                            )
+                          }}
+                          onPointerUp={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (
+                              activeQuickSend &&
+                              event.currentTarget.hasPointerCapture?.(event.pointerId)
+                            ) {
+                              event.currentTarget.releasePointerCapture?.(event.pointerId)
+                            }
+                            setQuickSendLevelDrag(null)
+                          }}
+                          onPointerCancel={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            setQuickSendLevelDrag(null)
+                          }}
+                          onPointerLeave={(event) => {
+                            if (
+                              activeQuickSend &&
+                              event.currentTarget.hasPointerCapture?.(event.pointerId)
+                            ) {
+                              return
+                            }
+                            setQuickSendLevelDrag(null)
+                          }}
+                          onClick={(event) => event.stopPropagation()}
+                          onDoubleClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
                             if (activeQuickSend) {
-                              onQuickSendLevelChange?.(
-                                track.id,
-                                activeQuickSend.id,
-                                parseFloat(event.target.value)
-                              )
+                              onQuickSendLevelChange?.(track.id, activeQuickSend.id, 0.5)
                             }
                           }}
-                        />
-                        <em>{Math.round((activeQuickSend?.level ?? 0) * 100)}%</em>
-                      </label>
+                          onPointerMove={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            if (
+                              !activeQuickSend ||
+                              quickSendLevelDrag?.trackId !== track.id ||
+                              quickSendLevelDrag.sendId !== activeQuickSend.id
+                            ) {
+                              return
+                            }
+
+                            onQuickSendLevelChange?.(
+                              track.id,
+                              activeQuickSend.id,
+                              getQuickSendLevelFromPointer(event, event.currentTarget)
+                            )
+                          }}
+                          onKeyDown={(event) => {
+                            if (!activeQuickSend) return
+
+                            const smallStep = event.shiftKey ? 0.1 : 0.01
+                            let nextLevel: number | null = null
+
+                            if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+                              nextLevel = activeQuickSend.level - smallStep
+                            } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+                              nextLevel = activeQuickSend.level + smallStep
+                            } else if (event.key === 'Home') {
+                              nextLevel = 0
+                            } else if (event.key === 'End') {
+                              nextLevel = 1
+                            }
+
+                            if (nextLevel === null) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            onQuickSendLevelChange?.(
+                              track.id,
+                              activeQuickSend.id,
+                              clampQuickSendLevel(nextLevel)
+                            )
+                          }}
+                        >
+                          <span className="timeline-quick-send__level-track" aria-hidden="true">
+                            <span className="timeline-quick-send__level-fill" />
+                            <span className="timeline-quick-send__level-thumb" />
+                          </span>
+                        </div>
+                        <div className="timeline-quick-send__presets" aria-label="Send level presets">
+                          {QUICK_SEND_LEVEL_PRESETS.map((level) => (
+                            <button
+                              key={level}
+                              type="button"
+                              disabled={!activeQuickSend}
+                              onClick={() => {
+                                if (activeQuickSend) {
+                                  onQuickSendLevelChange?.(track.id, activeQuickSend.id, level)
+                                }
+                              }}
+                            >
+                              {formatQuickSendLevel(level)}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                       <div
                         className="timeline-quick-send__mode"
                         role="group"
