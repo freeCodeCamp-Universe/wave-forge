@@ -340,7 +340,12 @@ describe('App file menu open project', () => {
     expect(await screen.findByRole('dialog', { name: 'Projects' })).toBeInTheDocument()
     expect((await screen.findAllByText('Session One')).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Session Two').length).toBeGreaterThan(0)
-    expect(screen.getByText(/2 tracks · 3 clips/)).toBeInTheDocument()
+    const projectList = screen.getByRole('region', { name: 'Project list' })
+    const detailsPanel = screen.getByRole('region', { name: 'Selected project details' })
+    expect(within(detailsPanel).getByText('Track Count')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('2')).toBeInTheDocument()
+    expect(within(projectList).queryByText(/2 tracks/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/3 clips/)).not.toBeInTheDocument()
   })
 
   it('shows an empty state when there are no saved projects', async () => {
@@ -367,8 +372,11 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Session One' }))
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Delete saved project: Session One' })
+      within(screen.getByRole('menu', { name: 'Session One actions' })).getByRole('menuitem', {
+        name: 'Delete',
+      })
     )
     expect(screen.getByRole('dialog', { name: 'Delete this saved project?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
@@ -391,8 +399,11 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Session One' }))
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Delete saved project: Session One' })
+      within(screen.getByRole('menu', { name: 'Session One actions' })).getByRole('menuitem', {
+        name: 'Delete',
+      })
     )
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Delete this saved project?' })).getByRole(
@@ -508,14 +519,17 @@ describe('App file menu open project', () => {
     await screen.findByText('Saved Session')
 
     clickOpenSavedProject()
+    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Saved Session' }))
     fireEvent.click(
-      await screen.findByRole('button', { name: 'Delete saved project: Saved Session' })
+      within(screen.getByRole('menu', { name: 'Saved Session actions' })).getByRole('menuitem', {
+        name: 'Delete',
+      })
     )
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
 
     await waitFor(() => expect(storageMocks.deleteSavedProject).toHaveBeenCalledWith('project-1'))
     expect(await screen.findByText('Saved Session *')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close Projects' }))
 
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Save ⌘S' }))

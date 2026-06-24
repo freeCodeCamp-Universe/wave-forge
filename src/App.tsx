@@ -1,6 +1,6 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileJson, Package, Trash2 } from 'lucide-react'
+import { FileJson, MoreHorizontal, Package, X } from 'lucide-react'
 import type {
   AutomationPoint,
   AutomationTarget,
@@ -436,6 +436,26 @@ const formatProjectModifiedDate = (timestamp: number): string =>
     timeStyle: 'short',
   })
 
+const formatProjectRelativeDate = (timestamp: number): string => {
+  const now = Date.now()
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const date = new Date(timestamp)
+  const day = new Date(date)
+  day.setHours(0, 0, 0, 0)
+  const dayDifference = Math.round((today.getTime() - day.getTime()) / 86_400_000)
+
+  if (dayDifference === 0) return 'Today'
+  if (dayDifference === 1) return 'Yesterday'
+  if (dayDifference > 1 && dayDifference < 7) return `${dayDifference} days ago`
+  if (dayDifference >= 7 && dayDifference < 14) return '1 week ago'
+  if (dayDifference >= 14 && dayDifference < 35) {
+    return `${Math.floor(dayDifference / 7)} weeks ago`
+  }
+
+  return formatProjectModifiedDate(timestamp)
+}
+
 const formatProjectMetadataDate = (value: string | undefined): string => {
   if (!value) return '-'
   const timestamp = new Date(value).getTime()
@@ -864,7 +884,9 @@ function App() {
   const [savedProjectItems, setSavedProjectItems] = useState<ProjectListItem[]>([])
   const [isSavedProjectListLoading, setIsSavedProjectListLoading] = useState(false)
   const [projectBrowserSearch, setProjectBrowserSearch] = useState('')
-  const [projectBrowserSort, setProjectBrowserSort] = useState<ProjectBrowserSort>('date-desc')
+  const [projectBrowserSort] = useState<ProjectBrowserSort>('date-desc')
+  const [selectedProjectDetailsId, setSelectedProjectDetailsId] = useState<string | null>(null)
+  const [openProjectActionMenuId, setOpenProjectActionMenuId] = useState<string | null>(null)
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
   const [pendingRecentProjectId, setPendingRecentProjectId] = useState<string | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(readRecentProjects)
@@ -1506,10 +1528,6 @@ function App() {
 
     return selectedIds.filter((clipId) => timelineClipIds.has(clipId))
   }, [selectedClipId, selectedClipIds, timeline.tracks])
-  const recentProjectItems = useMemo(
-    () => [...savedProjectItems].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 3),
-    [savedProjectItems]
-  )
   const fileMenuRecentProjects = useMemo(
     () =>
       recentProjects.map((project) => ({
@@ -1539,10 +1557,62 @@ function App() {
       }
     })
   }, [projectBrowserSearch, projectBrowserSort, savedProjectItems])
+  useEffect(() => {
+    if (!openProjectActionMenuId) return
+
+    const closeProjectActionMenu = (event: PointerEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest('.app-project-picker__action-menu')
+      ) {
+        return
+      }
+
+      setOpenProjectActionMenuId(null)
+    }
+
+    const closeProjectActionMenuOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setOpenProjectActionMenuId(null)
+      }
+    }
+
+    document.addEventListener('pointerdown', closeProjectActionMenu)
+    document.addEventListener('keydown', closeProjectActionMenuOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeProjectActionMenu)
+      document.removeEventListener('keydown', closeProjectActionMenuOnEscape)
+    }
+  }, [openProjectActionMenuId])
   const duplicateProjectNameCounts = useMemo(
     () => getDuplicateProjectNameCounts(savedProjectItems),
     [savedProjectItems]
   )
+  const selectedProjectDetails = useMemo(
+    () =>
+      selectedProjectDetailsId
+        ? (savedProjectItems.find((item) => item.id === selectedProjectDetailsId) ?? null)
+        : null,
+    [savedProjectItems, selectedProjectDetailsId]
+  )
+  const selectedProjectDetailsHasDuplicateName =
+    selectedProjectDetails !== null &&
+    (duplicateProjectNameCounts.get(selectedProjectDetails.name.trim()) ?? 0) > 1
+  useEffect(() => {
+    if (visibleProjectItems.length === 0) {
+      if (selectedProjectDetailsId) {
+        setSelectedProjectDetailsId(null)
+      }
+      return
+    }
+
+    if (
+      !selectedProjectDetailsId ||
+      !visibleProjectItems.some((item) => item.id === selectedProjectDetailsId)
+    ) {
+      setSelectedProjectDetailsId(visibleProjectItems[0].id)
+    }
+  }, [selectedProjectDetailsId, visibleProjectItems])
   const selectedTrack = useMemo(
     () => timeline.tracks.find((track) => track.id === selectedTrackId) ?? null,
     [selectedTrackId, timeline.tracks]
@@ -2442,7 +2512,24 @@ function App() {
     setRenamingSavedProjectId(null)
     setRenamingSavedProjectName('')
     setRenamingSavedProjectError(null)
+    setSelectedProjectDetailsId(null)
+    setOpenProjectActionMenuId(null)
   }, [])
+
+  useEffect(() => {
+    if (!isSavedProjectPickerOpen || pendingDeleteSavedProjectId) return
+
+    const closeProjectsOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        closeSavedProjectPicker()
+      }
+    }
+
+    document.addEventListener('keydown', closeProjectsOnEscape)
+    return () => {
+      document.removeEventListener('keydown', closeProjectsOnEscape)
+    }
+  }, [closeSavedProjectPicker, isSavedProjectPickerOpen, pendingDeleteSavedProjectId])
 
   const loadSavedProjectById = useCallback(
     async (savedProjectId: string) => {
@@ -2471,10 +2558,12 @@ function App() {
   )
 
   const handleSavedProjectDeleteRequest = useCallback((savedProjectId: string) => {
+    setOpenProjectActionMenuId(null)
     setPendingDeleteSavedProjectId(savedProjectId)
   }, [])
 
   const handleSavedProjectRenameRequest = useCallback((item: ProjectListItem) => {
+    setOpenProjectActionMenuId(null)
     setRenamingSavedProjectId(item.id)
     setRenamingSavedProjectName(item.name)
     setRenamingSavedProjectError(null)
@@ -7506,16 +7595,31 @@ function App() {
           </div>
         )}
         {isSavedProjectPickerOpen && !pendingDeleteSavedProjectId && (
-          <div className="app-confirm-modal__backdrop" role="presentation">
+          <div
+            className="app-confirm-modal__backdrop"
+            role="presentation"
+            onClick={closeSavedProjectPicker}
+          >
             <div
               className="app-confirm-modal app-project-browser"
               role="dialog"
               aria-modal="true"
               aria-labelledby="saved-project-picker-title"
+              onClick={(event) => event.stopPropagation()}
             >
-              <h2 id="saved-project-picker-title" className="app-confirm-modal__title">
-                Projects
-              </h2>
+              <div className="app-project-browser__header">
+                <h2 id="saved-project-picker-title" className="app-confirm-modal__title">
+                  Projects
+                </h2>
+                <button
+                  type="button"
+                  className="app-project-browser__close-btn"
+                  aria-label="Close Projects"
+                  onClick={closeSavedProjectPicker}
+                >
+                  <X size={16} strokeWidth={2.2} aria-hidden="true" />
+                </button>
+              </div>
               <div className="app-project-browser__toolbar">
                 <label className="app-project-browser__field">
                   <span>Search</span>
@@ -7526,61 +7630,15 @@ function App() {
                     placeholder="Search projects"
                   />
                 </label>
-                <label className="app-project-browser__field">
-                  <span>Sort</span>
-                  <select
-                    className="app-project-browser__input"
-                    value={projectBrowserSort}
-                    onChange={(event) =>
-                      setProjectBrowserSort(event.target.value as ProjectBrowserSort)
-                    }
-                  >
-                    <option value="date-desc">Date modified, newest</option>
-                    <option value="date-asc">Date modified, oldest</option>
-                    <option value="name-asc">Name, A-Z</option>
-                    <option value="name-desc">Name, Z-A</option>
-                  </select>
-                </label>
               </div>
               {isSavedProjectListLoading ? (
                 <p className="app-confirm-modal__copy">Loading saved projects…</p>
               ) : savedProjectItems.length === 0 ? (
                 <p className="app-confirm-modal__copy">No saved projects yet</p>
               ) : (
-                <>
-                  {recentProjectItems.length > 0 && !projectBrowserSearch.trim() ? (
-                    <section className="app-project-browser__section" aria-label="Recent projects">
-                      <h3 className="app-project-browser__section-title">Recent</h3>
-                      <div className="app-project-browser__recent-list">
-                        {recentProjectItems.map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            className="app-project-browser__recent-card"
-                            onClick={() => handleSavedProjectSelect(item.id)}
-                          >
-                            <span className="app-project-browser__thumb" aria-hidden="true">
-                              {item.thumbnailUrl ? (
-                                <img src={item.thumbnailUrl} alt="" />
-                              ) : (
-                                <span>{item.name.slice(0, 2).toUpperCase()}</span>
-                              )}
-                            </span>
-                            <span className="app-project-picker__name">{item.name}</span>
-                            <span className="app-project-picker__meta">
-                              Modified {formatProjectModifiedDate(item.updatedAt)}
-                            </span>
-                            <span className="app-project-picker__meta">
-                              {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'} ·{' '}
-                              {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    </section>
-                  ) : null}
+                <div className="app-project-browser__content">
                   <section className="app-project-browser__section" aria-label="Project list">
-                    <h3 className="app-project-browser__section-title">All Projects</h3>
+                    <h3 className="app-project-browser__section-title">Projects</h3>
                     {visibleProjectItems.length === 0 ? (
                       <p className="app-confirm-modal__copy">No projects match your search.</p>
                     ) : (
@@ -7589,166 +7647,203 @@ function App() {
                           const isRenaming = renamingSavedProjectId === item.id
                           const isDuplicateName =
                             (duplicateProjectNameCounts.get(item.name.trim()) ?? 0) > 1
+                          const isSelected = selectedProjectDetailsId === item.id
 
                           return (
                             <div
                               key={item.id}
                               className={`app-project-picker__item${
                                 isDuplicateName ? ' app-project-picker__item--duplicate' : ''
-                              }`}
+                              }${isSelected ? ' app-project-picker__item--selected' : ''}`}
                             >
-                              <div className="app-project-browser__thumb" aria-hidden="true">
-                                {item.thumbnailUrl ? (
-                                  <img src={item.thumbnailUrl} alt="" />
-                                ) : (
-                                  <span>{item.name.slice(0, 2).toUpperCase()}</span>
-                                )}
-                              </div>
-                              <div className="app-project-picker__open-btn">
-                                {isRenaming ? (
-                                  <form
-                                    className="app-project-browser__rename-form"
-                                    onSubmit={(event) => {
-                                      event.preventDefault()
-                                      void confirmRenameSavedProject()
+                              {isRenaming ? (
+                                <form
+                                  className="app-project-browser__rename-form"
+                                  onSubmit={(event) => {
+                                    event.preventDefault()
+                                    void confirmRenameSavedProject()
+                                  }}
+                                >
+                                  <input
+                                    className="app-project-browser__input"
+                                    value={renamingSavedProjectName}
+                                    onChange={(event) => {
+                                      setRenamingSavedProjectName(event.target.value)
+                                      setRenamingSavedProjectError(null)
                                     }}
+                                    aria-label={`Rename project: ${item.name}`}
+                                    autoFocus
+                                  />
+                                  {renamingSavedProjectError ? (
+                                    <span className="app-project-browser__error" role="alert">
+                                      {renamingSavedProjectError}
+                                    </span>
+                                  ) : null}
+                                  <div className="app-project-browser__inline-actions">
+                                    <button type="submit" className="app-project-picker__action">
+                                      Save
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="app-project-picker__action"
+                                      onClick={cancelRenameSavedProject}
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                </form>
+                              ) : (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="app-project-picker__select-btn"
+                                    aria-pressed={isSelected}
+                                    onClick={() => setSelectedProjectDetailsId(item.id)}
+                                    onDoubleClick={() => handleSavedProjectSelect(item.id)}
                                   >
-                                    <input
-                                      className="app-project-browser__input"
-                                      value={renamingSavedProjectName}
-                                      onChange={(event) => {
-                                        setRenamingSavedProjectName(event.target.value)
-                                        setRenamingSavedProjectError(null)
-                                      }}
-                                      aria-label={`Rename project: ${item.name}`}
-                                      autoFocus
-                                    />
-                                    {renamingSavedProjectError ? (
-                                      <span className="app-project-browser__error" role="alert">
-                                        {renamingSavedProjectError}
-                                      </span>
-                                    ) : null}
-                                    <div className="app-project-browser__inline-actions">
-                                      <button type="submit" className="app-project-picker__action">
-                                        Save
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="app-project-picker__action"
-                                        onClick={cancelRenameSavedProject}
+                                    <span className="app-project-picker__name-wrap">
+                                      <span className="app-project-picker__name">{item.name}</span>
+                                      {isDuplicateName ? (
+                                        <span className="app-project-browser__duplicate-badge">
+                                          Duplicate
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                    <span className="app-project-picker__date">
+                                      {formatProjectRelativeDate(item.updatedAt)}
+                                    </span>
+                                  </button>
+                                  <div className="app-project-picker__action-menu">
+                                    <button
+                                      type="button"
+                                      className="app-project-picker__more-btn"
+                                      aria-label={`More actions for ${item.name}`}
+                                      aria-haspopup="menu"
+                                      aria-expanded={openProjectActionMenuId === item.id}
+                                      onClick={() =>
+                                        setOpenProjectActionMenuId((current) =>
+                                          current === item.id ? null : item.id
+                                        )
+                                      }
+                                    >
+                                      <MoreHorizontal
+                                        size={16}
+                                        strokeWidth={2.2}
+                                        aria-hidden="true"
+                                      />
+                                    </button>
+                                    {openProjectActionMenuId === item.id ? (
+                                      <div
+                                        className="app-project-picker__action-menu-panel"
+                                        role="menu"
+                                        aria-label={`${item.name} actions`}
                                       >
-                                        Cancel
-                                      </button>
-                                    </div>
-                                  </form>
-                                ) : (
-                                  <>
-                                    <span className="app-project-picker__name">{item.name}</span>
-                                    {isDuplicateName ? (
-                                      <span className="app-project-browser__duplicate-badge">
-                                        Duplicate name · updated{' '}
-                                        {formatProjectModifiedDate(item.updatedAt)} · id{' '}
-                                        {item.id.slice(0, 8)}
-                                      </span>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          className="app-project-picker__action-menu-item"
+                                          onClick={() => handleSavedProjectRenameRequest(item)}
+                                        >
+                                          Rename
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          className="app-project-picker__action-menu-item"
+                                          onClick={() => {
+                                            setOpenProjectActionMenuId(null)
+                                            void handleSavedProjectDuplicate(item.id)
+                                          }}
+                                        >
+                                          Duplicate
+                                        </button>
+                                        <button
+                                          type="button"
+                                          role="menuitem"
+                                          className="app-project-picker__action-menu-item app-project-picker__action-menu-item--danger"
+                                          onClick={() => handleSavedProjectDeleteRequest(item.id)}
+                                        >
+                                          Delete
+                                        </button>
+                                      </div>
                                     ) : null}
-                                    <span className="app-project-picker__meta">
-                                      Modified {formatProjectModifiedDate(item.updatedAt)}
-                                    </span>
-                                    <span className="app-project-picker__meta">
-                                      {item.trackCount} {item.trackCount === 1 ? 'track' : 'tracks'}{' '}
-                                      · {item.clipCount} {item.clipCount === 1 ? 'clip' : 'clips'} ·{' '}
-                                      {formatProjectDuration(item.durationSeconds)}
-                                    </span>
-                                    <dl className="app-project-browser__metadata">
-                                      <div>
-                                        <dt>Author</dt>
-                                        <dd>{item.author || '-'}</dd>
-                                      </div>
-                                      <div>
-                                        <dt>Genre</dt>
-                                        <dd>{item.genre || '-'}</dd>
-                                      </div>
-                                      <div>
-                                        <dt>Notes</dt>
-                                        <dd>{item.notes || '-'}</dd>
-                                      </div>
-                                      <div>
-                                        <dt>BPM</dt>
-                                        <dd>{item.bpm ?? '-'}</dd>
-                                      </div>
-                                      <div>
-                                        <dt>Time Signature</dt>
-                                        <dd>
-                                          {item.timeSignature
-                                            ? `${item.timeSignature[0]}/${item.timeSignature[1]}`
-                                            : '-'}
-                                        </dd>
-                                      </div>
-                                      <div>
-                                        <dt>Created</dt>
-                                        <dd>{formatProjectMetadataDate(item.createdDate)}</dd>
-                                      </div>
-                                      <div>
-                                        <dt>Last Modified</dt>
-                                        <dd>{formatProjectMetadataDate(item.lastModified)}</dd>
-                                      </div>
-                                    </dl>
-                                  </>
-                                )}
-                              </div>
-                              {!isRenaming ? (
-                                <div className="app-project-picker__actions">
-                                  <button
-                                    type="button"
-                                    className="app-project-picker__action"
-                                    onClick={() => handleSavedProjectSelect(item.id)}
-                                  >
-                                    Open
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="app-project-picker__action"
-                                    onClick={() => handleSavedProjectRenameRequest(item)}
-                                  >
-                                    Rename
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="app-project-picker__action"
-                                    onClick={() => {
-                                      void handleSavedProjectDuplicate(item.id)
-                                    }}
-                                  >
-                                    Duplicate
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="app-project-picker__delete-btn"
-                                    onClick={() => handleSavedProjectDeleteRequest(item.id)}
-                                    title={`Delete saved project: ${item.name}`}
-                                    aria-label={`Delete saved project: ${item.name}`}
-                                  >
-                                    <Trash2 size={14} strokeWidth={2.2} aria-hidden="true" />
-                                  </button>
-                                </div>
-                              ) : null}
+                                  </div>
+                                </>
+                              )}
                             </div>
                           )
                         })}
                       </div>
                     )}
                   </section>
-                </>
+                  <section
+                    className="app-project-browser__details-panel"
+                    aria-label="Selected project details"
+                  >
+                    <h3 className="app-project-browser__section-title">Details</h3>
+                    {selectedProjectDetails ? (
+                      <>
+                        <p className="app-project-browser__details-name">
+                          {selectedProjectDetails.name}
+                        </p>
+                        <dl className="app-project-browser__details-list">
+                          <div>
+                            <dt>Track Count</dt>
+                            <dd>{selectedProjectDetails.trackCount}</dd>
+                          </div>
+                          <div>
+                            <dt>Duration</dt>
+                            <dd>{formatProjectDuration(selectedProjectDetails.durationSeconds)}</dd>
+                          </div>
+                          <div>
+                            <dt>BPM</dt>
+                            <dd>{selectedProjectDetails.bpm ?? '-'}</dd>
+                          </div>
+                          <div>
+                            <dt>Time Signature</dt>
+                            <dd>
+                              {selectedProjectDetails.timeSignature
+                                ? `${selectedProjectDetails.timeSignature[0]}/${selectedProjectDetails.timeSignature[1]}`
+                                : '-'}
+                            </dd>
+                          </div>
+                          {selectedProjectDetailsHasDuplicateName ? (
+                            <>
+                              <div>
+                                <dt>Duplicate Details</dt>
+                                <dd>
+                                  Updated{' '}
+                                  {formatProjectModifiedDate(selectedProjectDetails.updatedAt)}
+                                </dd>
+                              </div>
+                              <div>
+                                <dt>Project ID</dt>
+                                <dd>{selectedProjectDetails.id}</dd>
+                              </div>
+                            </>
+                          ) : null}
+                        </dl>
+                      </>
+                    ) : (
+                      <p className="app-confirm-modal__copy">Select a project to see details.</p>
+                    )}
+                  </section>
+                  <div className="app-project-browser__footer">
+                    <button
+                      type="button"
+                      className="app-project-browser__open-btn"
+                      disabled={!selectedProjectDetails}
+                      onClick={() => {
+                        if (selectedProjectDetails) {
+                          handleSavedProjectSelect(selectedProjectDetails.id)
+                        }
+                      }}
+                    >
+                      Open
+                    </button>
+                  </div>
+                </div>
               )}
-              <div className="app-confirm-modal__actions">
-                <button
-                  type="button"
-                  className="app-confirm-modal__btn"
-                  onClick={closeSavedProjectPicker}
-                >
-                  Cancel
-                </button>
-              </div>
             </div>
           </div>
         )}

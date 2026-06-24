@@ -690,7 +690,35 @@ describe('App Project Browser', () => {
     )
   }
 
-  it('shows saved project metadata, recent projects, search, and sorting', async () => {
+  it('closes the project browser without a footer cancel button', async () => {
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([])
+
+    render(<App />)
+    await openProjectBrowser()
+
+    let dialog = screen.getByRole('dialog', { name: 'Projects' })
+    expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close Projects' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Projects' })).not.toBeInTheDocument()
+    )
+
+    await openProjectBrowser()
+    fireEvent.keyDown(document, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Projects' })).not.toBeInTheDocument()
+    )
+
+    await openProjectBrowser()
+    dialog = screen.getByRole('dialog', { name: 'Projects' })
+    fireEvent.click(dialog.parentElement as HTMLElement)
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Projects' })).not.toBeInTheDocument()
+    )
+  })
+
+  it('shows a compact project browser with selected project details and search', async () => {
     const alpha = createSavedProject('alpha', 'Alpha Session', 1000)
     const beta = createSavedProject('beta', 'Beta Session', 2000)
     beta.metadata = {
@@ -714,29 +742,32 @@ describe('App Project Browser', () => {
     const projectList = screen.getByRole('region', { name: 'Project list' })
     expect(within(projectList).getByText('Beta Session')).toBeInTheDocument()
     expect(within(projectList).getByText('Alpha Session')).toBeInTheDocument()
-    expect(screen.getByText('Recent')).toBeInTheDocument()
-    expect(screen.getAllByText(/1 track · 1 clip · 0:01/).length).toBeGreaterThan(0)
-    expect(within(projectList).getAllByText('Jessica Wilkins').length).toBeGreaterThan(0)
-    expect(within(projectList).getAllByText('House').length).toBeGreaterThan(0)
-    expect(within(projectList).getAllByText('Main room arrangement.').length).toBeGreaterThan(0)
-    expect(within(projectList).getAllByText('128').length).toBeGreaterThan(0)
-    expect(within(projectList).getAllByText('3/4').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Recent')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Sort')).not.toBeInTheDocument()
+    expect(within(projectList).queryByText(/1 track · 0:01/)).not.toBeInTheDocument()
+    expect(within(projectList).queryByText('Jessica Wilkins')).not.toBeInTheDocument()
+    expect(within(projectList).queryByText('House')).not.toBeInTheDocument()
+    expect(within(projectList).queryByText('Main room arrangement.')).not.toBeInTheDocument()
+    expect(within(projectList).queryByText('3/4')).not.toBeInTheDocument()
+
+    const detailsPanel = screen.getByRole('region', { name: 'Selected project details' })
+    expect(within(detailsPanel).getByText('Details')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Beta Session')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Track Count')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Duration')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('BPM')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('128')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Time Signature')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('3/4')).toBeInTheDocument()
+    expect(within(projectList).queryByText('Jessica Wilkins')).not.toBeInTheDocument()
 
     fireEvent.change(screen.getByPlaceholderText('Search projects'), {
       target: { value: 'Alpha' },
     })
 
     expect(within(projectList).getByText('Alpha Session')).toBeInTheDocument()
-    expect(screen.queryByText('Beta Session')).not.toBeInTheDocument()
-
-    fireEvent.change(screen.getByPlaceholderText('Search projects'), { target: { value: '' } })
-    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name-asc' } })
-
-    const projectNames = within(projectList)
-      .getAllByText(/Session$/)
-      .map((element) => element.textContent)
-      .filter(Boolean)
-    expect(projectNames.indexOf('Alpha Session')).toBeLessThan(projectNames.indexOf('Beta Session'))
+    expect(within(projectList).queryByText('Beta Session')).not.toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Alpha Session')).toBeInTheDocument()
   })
 
   it('renders duplicate project names with distinguishing metadata', async () => {
@@ -752,9 +783,15 @@ describe('App Project Browser', () => {
 
     const projectList = screen.getByRole('region', { name: 'Project list' })
     expect(within(projectList).getAllByText('My Song')).toHaveLength(2)
-    expect(within(projectList).getAllByText(/Modified /)).toHaveLength(2)
-    expect(within(projectList).getAllByText(/1 track · 1 clip · 0:01/)).toHaveLength(2)
-    expect(within(projectList).getAllByText(/Duplicate name · updated/)).toHaveLength(2)
+    expect(within(projectList).queryByText(/Modified /)).not.toBeInTheDocument()
+    expect(within(projectList).queryByText(/1 track · 0:01/)).not.toBeInTheDocument()
+    expect(within(projectList).getAllByText('Duplicate')).toHaveLength(2)
+    expect(within(projectList).queryByText(/Duplicate name · updated/)).not.toBeInTheDocument()
+
+    const detailsPanel = screen.getByRole('region', { name: 'Selected project details' })
+    expect(within(detailsPanel).getByText('Duplicate Details')).toBeInTheDocument()
+    expect(within(detailsPanel).getByText(/Updated /)).toBeInTheDocument()
+    expect(within(detailsPanel).getByText('Project ID')).toBeInTheDocument()
   })
 
   it('opens, renames, duplicates, and deletes saved projects from the browser', async () => {
@@ -767,7 +804,16 @@ describe('App Project Browser', () => {
     render(<App />)
     await openProjectBrowser()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
+    const openAlphaProjectMenu = () => {
+      fireEvent.click(screen.getByRole('button', { name: 'More actions for Alpha Session' }))
+      return screen.getByRole('menu', { name: 'Alpha Session actions' })
+    }
+
+    expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument()
+
+    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Rename' }))
     fireEvent.change(screen.getByLabelText('Rename project: Alpha Session'), {
       target: { value: 'Renamed Session' },
     })
@@ -780,7 +826,7 @@ describe('App Project Browser', () => {
       )
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
+    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Duplicate' }))
     await waitFor(() => {
       const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
       expect(calls[calls.length - 1]?.[0]).toEqual(
@@ -788,14 +834,14 @@ describe('App Project Browser', () => {
       )
     })
 
-    fireEvent.click(screen.getByLabelText('Delete saved project: Alpha Session'))
+    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Delete' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
 
     await waitFor(() => {
       expect(StorageService.prototype.deleteProject).toHaveBeenCalledWith('alpha')
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close Projects' }))
     await openProjectBrowser()
     fireEvent.click(screen.getByRole('button', { name: 'Open' }))
 
