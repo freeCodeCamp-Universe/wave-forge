@@ -1003,7 +1003,7 @@ export class MultiTrackPlaybackEngine {
       )
       if (!sampleBuffer) return null
 
-      const sampler = instrumentManager.createInstrument(instrumentId, {
+      const sampler = instrumentManager.create(instrumentId, {
         context: audioContext,
         output,
         settings: chain.track.instrument,
@@ -1014,7 +1014,7 @@ export class MultiTrackPlaybackEngine {
       return sampler
     }
 
-    const synth = instrumentManager.createInstrument(instrumentId, {
+    const synth = instrumentManager.create(instrumentId, {
       context: audioContext,
       output,
       settings: chain.track.instrument,

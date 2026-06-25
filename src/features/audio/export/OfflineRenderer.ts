@@ -741,7 +741,7 @@ export class OfflineRenderer {
     const instrumentGain = context.createGain()
     instrumentGain.gain.value = instrument?.volume ?? 0.8
     instrumentGain.connect(trackInput)
-    const synth = instrumentManager.createInstrument(instrumentId, {
+    const synth = instrumentManager.create(instrumentId, {
       context,
       output: instrumentGain,
       settings: instrument,

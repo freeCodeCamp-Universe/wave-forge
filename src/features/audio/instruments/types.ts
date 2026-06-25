@@ -1,6 +1,6 @@
 import type { TrackInstrumentSettings, TrackInstrumentWaveform } from '../../timeline/types'
 
-export type InstrumentId =
+export type BuiltInInstrumentId =
   | 'simple-synth'
   | 'drum-kit'
   | 'sampler'
@@ -11,6 +11,8 @@ export type InstrumentId =
   | 'strings'
   | 'lead'
   | 'pad'
+
+export type InstrumentId = BuiltInInstrumentId | (string & {})
 
 export type InstrumentCategory = 'synth' | 'keys' | 'drums' | 'sample' | 'bass' | 'ensemble'
 
@@ -55,6 +57,7 @@ export interface InstrumentFactoryContext {
   output: AudioNode
   settings?: TrackInstrumentSettings
   sampleBuffer?: AudioBuffer
+  cacheKey?: string
 }
 
 export interface InstrumentDefinition {

@@ -9,6 +9,7 @@ export {
 } from './InstrumentManager'
 export { type ManagedInstrument } from './InstrumentAdapter'
 export type {
+  BuiltInInstrumentId,
   Instrument,
   InstrumentAdsrDefaults,
   InstrumentCategory,

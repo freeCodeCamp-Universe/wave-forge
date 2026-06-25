@@ -97,7 +97,7 @@ const createSimpleSynthForTrack = (track: Track): LiveMidiSynth | null => {
   output.gain.value = (track.instrument?.volume ?? 0.8) * track.volume
   output.connect(context.destination)
 
-  const synth = instrumentManager.createInstrument(instrumentId, {
+  const synth = instrumentManager.create(instrumentId, {
     context,
     output,
     settings: track.instrument,

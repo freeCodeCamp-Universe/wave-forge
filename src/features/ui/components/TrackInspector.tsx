@@ -21,6 +21,8 @@ import {
   getLegacyInstrumentKind,
   instrumentManager,
   isInstrumentId,
+  type InstrumentCategory,
+  type InstrumentDefinition,
   type InstrumentId,
 } from '../../audio/instruments'
 import type {
@@ -68,6 +70,63 @@ const SAMPLER_PARAMETER_LABELS = [
   'trim',
   'envelope',
 ]
+
+const INSTRUMENT_SELECT_GROUPS: Array<{
+  category: InstrumentCategory
+  label: string
+  instrumentOrder: string[]
+}> = [
+  {
+    category: 'keys',
+    label: 'Keyboard',
+    instrumentOrder: ['grand-piano', 'electric-piano', 'organ'],
+  },
+  {
+    category: 'ensemble',
+    label: 'Strings',
+    instrumentOrder: ['strings'],
+  },
+  {
+    category: 'bass',
+    label: 'Bass',
+    instrumentOrder: ['bass'],
+  },
+  {
+    category: 'synth',
+    label: 'Synth',
+    instrumentOrder: ['lead', 'pad', 'simple-synth'],
+  },
+  {
+    category: 'drums',
+    label: 'Drums',
+    instrumentOrder: ['drum-kit'],
+  },
+  {
+    category: 'sample',
+    label: 'Sampler',
+    instrumentOrder: ['sampler'],
+  },
+]
+
+const createInstrumentSelectGroups = (definitions: InstrumentDefinition[]) =>
+  INSTRUMENT_SELECT_GROUPS.map((group) => {
+    const instrumentOrder = new Map(
+      group.instrumentOrder.map((instrumentId, index) => [instrumentId, index])
+    )
+    const options = definitions
+      .filter((definition) => definition.metadata.category === group.category)
+      .sort((left, right) => {
+        const leftOrder = instrumentOrder.get(left.id) ?? Number.MAX_SAFE_INTEGER
+        const rightOrder = instrumentOrder.get(right.id) ?? Number.MAX_SAFE_INTEGER
+        if (leftOrder !== rightOrder) return leftOrder - rightOrder
+        return left.name.localeCompare(right.name)
+      })
+
+    return {
+      label: group.label,
+      options,
+    }
+  }).filter((group) => group.options.length > 0)
 
 type InspectorTrack = {
   id: string
@@ -266,11 +325,14 @@ const TrackInspector = ({
   }
   const activeInstrumentId = track.instrumentId ?? getInstrumentIdFromKind(instrument.kind)
   const instrumentOptions = instrumentManager.getDefinitions()
+  const instrumentOptionIds = new Set(instrumentOptions.map((option) => option.id))
+  const groupedInstrumentOptions = createInstrumentSelectGroups(instrumentOptions)
   const handleInstrumentSelect = (value: string) => {
-    const instrumentId = isInstrumentId(value)
-      ? value
-      : getInstrumentIdFromKind(value as TrackInstrumentSettings['kind'])
-    const definition = instrumentManager.getDefinition(instrumentId)
+    const instrumentId =
+      isInstrumentId(value) || instrumentOptionIds.has(value)
+        ? value
+        : getInstrumentIdFromKind(value as TrackInstrumentSettings['kind'])
+    const definition = instrumentManager.get(instrumentId)
     const presetSettings = definition.metadata.presets[0]?.settings ?? {}
     onInstrumentChange?.({
       ...presetSettings,
@@ -891,10 +953,14 @@ const TrackInspector = ({
                   aria-label="Overview instrument"
                   onChange={(event) => handleInstrumentSelect(event.target.value)}
                 >
-                  {instrumentOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
+                  {groupedInstrumentOptions.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>
@@ -1082,10 +1148,14 @@ const TrackInspector = ({
                   value={activeInstrumentId}
                   onChange={(event) => handleInstrumentSelect(event.target.value)}
                 >
-                  {instrumentOptions.map((option) => (
-                    <option key={option.id} value={option.id}>
-                      {option.name}
-                    </option>
+                  {groupedInstrumentOptions.map((group) => (
+                    <optgroup key={group.label} label={group.label}>
+                      {group.options.map((option) => (
+                        <option key={option.id} value={option.id}>
+                          {option.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   ))}
                 </select>
               </label>

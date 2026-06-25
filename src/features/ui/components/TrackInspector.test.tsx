@@ -139,6 +139,35 @@ describe('TrackInspector', () => {
     expect(onInstrumentChange).toHaveBeenCalledWith({ volume: 0.25 })
   })
 
+  it('groups instrument choices by family', () => {
+    render(<TrackInspector track={createInspectorTrack()} />)
+
+    const instrumentTypeSelect = screen.getByLabelText('Instrument Type')
+    const groups = Array.from(instrumentTypeSelect.querySelectorAll('optgroup'))
+
+    expect(groups.map((group) => group.label)).toEqual([
+      'Keyboard',
+      'Strings',
+      'Bass',
+      'Synth',
+      'Drums',
+      'Sampler',
+    ])
+    expect(
+      groups.map((group) => ({
+        label: group.label,
+        options: Array.from(group.querySelectorAll('option')).map((option) => option.textContent),
+      }))
+    ).toEqual([
+      { label: 'Keyboard', options: ['Grand Piano', 'Electric Piano', 'Organ'] },
+      { label: 'Strings', options: ['Strings'] },
+      { label: 'Bass', options: ['Bass'] },
+      { label: 'Synth', options: ['Lead', 'Pad', 'Simple Synth'] },
+      { label: 'Drums', options: ['Drum Kit'] },
+      { label: 'Sampler', options: ['Sampler'] },
+    ])
+  })
+
   it('allows selecting Drum Kit as a MIDI track instrument', () => {
     const onInstrumentChange = vi.fn()
 
