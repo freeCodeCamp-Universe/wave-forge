@@ -789,15 +789,100 @@ describe('App file menu keyboard shortcuts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     fireEvent.click(screen.getByRole('button', { name: 'Keyboard Shortcuts ?' }))
 
-    expect(screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
-    expect(screen.getByText('Duplicate selected clips')).toBeInTheDocument()
+    let dialog = screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Search shortcuts')).toBeInTheDocument()
+
+    for (const sectionName of [
+      'General',
+      'Project',
+      'Transport',
+      'Timeline',
+      'Markers',
+      'Automation',
+      'Piano Roll',
+      'Drum Editor',
+      'Mixer',
+      'Track Inspector',
+      'Project Browser',
+    ]) {
+      expect(within(dialog).getByText(sectionName)).toBeInTheDocument()
+    }
+
+    expect(within(dialog).getByText('Cmd/Ctrl+S')).toBeInTheDocument()
+    expect(within(dialog).getByText('Save project')).toBeInTheDocument()
+    expect(within(dialog).getByText('Duplicate selected clips')).toBeInTheDocument()
+    expect(within(dialog).getByText('PRE/POST ArrowLeft')).toBeInTheDocument()
+
+    fireEvent.change(within(dialog).getByLabelText('Search shortcuts'), {
+      target: { value: 'marker' },
+    })
+
+    expect(within(dialog).getByText('Markers')).toBeInTheDocument()
+    expect(within(dialog).getByText('Create marker at playhead')).toBeInTheDocument()
+    expect(within(dialog).queryByText('Mixer')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog', { name: 'Keyboard Shortcuts' })).not.toBeInTheDocument()
 
     const event = dispatchShortcut('?')
     expect(event.defaultPrevented).toBe(true)
-    expect(screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })).toBeInTheDocument()
+    dialog = screen.getByRole('dialog', { name: 'Keyboard Shortcuts' })
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByLabelText('Search shortcuts')).toHaveValue('')
+  })
+
+  it('opens the Quick Start Guide from the Help menu', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Quick Start Guide' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'Quick Start Guide' })
+
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByText('Creating a project')).toBeInTheDocument()
+    expect(within(dialog).getByText('Recording audio')).toBeInTheDocument()
+    expect(within(dialog).getByText('Recording MIDI')).toBeInTheDocument()
+    expect(within(dialog).getByText('Creating drum tracks')).toBeInTheDocument()
+    expect(within(dialog).getByText('Using the mixer')).toBeInTheDocument()
+    expect(within(dialog).getByText('Exporting audio')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText('Use File > New Project to start clean, or rename the current project from the header.')
+    ).toBeInTheDocument()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog', { name: 'Quick Start Guide' })).not.toBeInTheDocument()
+  })
+
+  it('opens the About WaveForge dialog from the Help menu', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Help' }))
+    fireEvent.click(screen.getByRole('button', { name: 'About WaveForge' }))
+
+    const dialog = screen.getByRole('dialog', { name: 'About WaveForge' })
+
+    expect(dialog).toBeInTheDocument()
+    expect(within(dialog).getByText('>')).toBeInTheDocument()
+    expect(within(dialog).getByText('Version')).toBeInTheDocument()
+    expect(within(dialog).getByText('0.0.1')).toBeInTheDocument()
+    expect(within(dialog).getByText('Build date')).toBeInTheDocument()
+    expect(within(dialog).getByText('Tech stack')).toBeInTheDocument()
+    expect(within(dialog).getByText('React')).toBeInTheDocument()
+    expect(within(dialog).getByText('TypeScript')).toBeInTheDocument()
+    expect(within(dialog).getByText('Vite')).toBeInTheDocument()
+    expect(within(dialog).getByText('Web Audio API')).toBeInTheDocument()
+    expect(within(dialog).getByText(/Copyright © .* WaveForge\./)).toBeInTheDocument()
+    expect(within(dialog).getByRole('link', { name: 'GitHub' })).toHaveAttribute(
+      'href',
+      'https://github.com/jdwilkin4/wave-forge'
+    )
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('dialog', { name: 'About WaveForge' })).not.toBeInTheDocument()
   })
 
   it('ignores file shortcuts from inputs', () => {

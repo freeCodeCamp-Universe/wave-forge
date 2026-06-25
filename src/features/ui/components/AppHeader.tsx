@@ -54,7 +54,9 @@ export interface AppHeaderProps {
   onTimelineZoomIn?: () => void
   onTimelineZoomOut?: () => void
   onTimelineFitToWindow?: () => void
+  onShowQuickStartGuide?: () => void
   onShowShortcuts?: () => void
+  onShowAbout?: () => void
   onUndo?: () => void
   onRedo?: () => void
   onCut?: () => void
@@ -153,7 +155,9 @@ export function AppHeader({
   onTimelineZoomIn,
   onTimelineZoomOut,
   onTimelineFitToWindow,
+  onShowQuickStartGuide,
   onShowShortcuts,
+  onShowAbout,
   onUndo,
   onRedo,
   onCut,
@@ -662,10 +666,16 @@ export function AppHeader({
             {openMenu === 'help' && (
               <div className="app-header__dropdown" role="menu">
                 <DropdownItem
+                  label="Quick Start Guide"
+                  onClick={() => handleItem(onShowQuickStartGuide)}
+                />
+                <DropdownItem
                   label="Keyboard Shortcuts"
                   shortcut="?"
                   onClick={() => handleItem(onShowShortcuts)}
                 />
+                <DropdownSeparator />
+                <DropdownItem label="About WaveForge" onClick={() => handleItem(onShowAbout)} />
               </div>
             )}
           </div>

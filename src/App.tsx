@@ -1,6 +1,18 @@
 import './App.css'
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { FileJson, MoreHorizontal, Package, X } from 'lucide-react'
+import {
+  Download,
+  Drum,
+  FileJson,
+  FolderPlus,
+  Mic,
+  MoreHorizontal,
+  Music,
+  Package,
+  SlidersHorizontal,
+  X,
+  type LucideIcon,
+} from 'lucide-react'
 import type {
   AutomationPoint,
   AutomationTarget,
@@ -271,6 +283,258 @@ const shortcutOverlaySections = [
 interface KeyboardShortcutOverlayProps {
   activeWorkspace: 'arrangement' | 'piano' | 'drum' | 'mixer'
 }
+
+interface ShortcutReferenceItem {
+  shortcut: string
+  description: string
+}
+
+interface ShortcutReferenceSection {
+  title: string
+  items: ShortcutReferenceItem[]
+}
+
+interface QuickStartGuideSection {
+  title: string
+  Icon: LucideIcon
+  steps: string[]
+}
+
+const quickStartGuideSections: QuickStartGuideSection[] = [
+  {
+    title: 'Creating a project',
+    Icon: FolderPlus,
+    steps: [
+      'Use File > New Project to start clean, or rename the current project from the header.',
+      'Add audio, MIDI, drum, folder, or bus tracks from the Track menu.',
+    ],
+  },
+  {
+    title: 'Recording audio',
+    Icon: Mic,
+    steps: [
+      'Select an audio track, arm it with R, then choose your input in the transport.',
+      'Press Shift+R to record, and Space to stop.',
+    ],
+  },
+  {
+    title: 'Recording MIDI',
+    Icon: Music,
+    steps: [
+      'Select a MIDI track and choose a MIDI input from the transport.',
+      'Arm the track, record with Shift+R, then edit captured notes in Piano Roll.',
+    ],
+  },
+  {
+    title: 'Creating drum tracks',
+    Icon: Drum,
+    steps: [
+      'Use Track > Add Drum Track to create a drum kit track.',
+      'Open Drum Editor to place hits, adjust velocity, and build patterns.',
+    ],
+  },
+  {
+    title: 'Using the mixer',
+    Icon: SlidersHorizontal,
+    steps: [
+      'Press 4 or open Mixer to balance volume, pan, sends, buses, and inserts.',
+      'Use Alt for fine adjustments and Shift for coarse adjustments on mixer controls.',
+    ],
+  },
+  {
+    title: 'Exporting audio',
+    Icon: Download,
+    steps: [
+      'Use File > Export WAV for a full mix, or Export Stems for separated tracks.',
+      'Review the export preview, then render and download the finished audio.',
+    ],
+  },
+]
+
+const appTechStack = ['React', 'TypeScript', 'Vite', 'Web Audio API']
+
+const formatAboutBuildDate = (value: string): string => {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return 'Development build'
+
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date)
+}
+
+const appVersion = typeof __APP_VERSION__ === 'undefined' ? '0.0.1' : __APP_VERSION__
+const appBuildDate = typeof __APP_BUILD_DATE__ === 'undefined' ? '' : __APP_BUILD_DATE__
+const appBuildDateLabel = formatAboutBuildDate(appBuildDate)
+const appCopyrightYear =
+  Number.isNaN(new Date(appBuildDate).getTime())
+    ? new Date().getFullYear()
+    : new Date(appBuildDate).getFullYear()
+const appGitHubUrl =
+  typeof __APP_GITHUB_URL__ === 'undefined'
+    ? 'https://github.com/jdwilkin4/wave-forge'
+    : __APP_GITHUB_URL__.trim()
+
+const keyboardShortcutReference: ShortcutReferenceSection[] = [
+  {
+    title: 'General',
+    items: [
+      { shortcut: '?', description: 'Open Keyboard Shortcuts' },
+      { shortcut: 'Shift hold', description: 'Show contextual keyboard hints' },
+      { shortcut: 'Esc', description: 'Close open menus, dialogs, popovers, or clear selection' },
+      { shortcut: 'Enter / Space', description: 'Activate focused buttons and selectable rows' },
+      { shortcut: 'Tab / Shift+Tab', description: 'Move keyboard focus forward or backward' },
+    ],
+  },
+  {
+    title: 'Project',
+    items: [
+      { shortcut: 'Cmd/Ctrl+N', description: 'New project' },
+      { shortcut: 'Cmd/Ctrl+O', description: 'Open project file' },
+      { shortcut: 'Cmd/Ctrl+S', description: 'Save project' },
+      { shortcut: 'Cmd/Ctrl+Shift+S', description: 'Save project copy' },
+      { shortcut: 'Cmd/Ctrl+Z', description: 'Undo' },
+      { shortcut: 'Cmd/Ctrl+Shift+Z', description: 'Redo' },
+      { shortcut: 'Cmd/Ctrl+Y', description: 'Redo' },
+    ],
+  },
+  {
+    title: 'Transport',
+    items: [
+      { shortcut: 'Space', description: 'Play / pause' },
+      { shortcut: 'Shift+Space', description: 'Play from selection' },
+      { shortcut: 'Space during recording', description: 'Stop recording' },
+      { shortcut: 'Return', description: 'Go to project start' },
+      { shortcut: 'Home', description: 'Move playhead to beginning' },
+      { shortcut: 'End', description: 'Move playhead to project end' },
+      { shortcut: '.', description: 'Stop and return to play start' },
+      { shortcut: 'R', description: 'Arm selected track' },
+      { shortcut: 'Shift+R', description: 'Start recording' },
+      { shortcut: 'T', description: 'Tap tempo' },
+      { shortcut: 'BPM ArrowUp / ArrowDown', description: 'Adjust BPM input' },
+      { shortcut: 'BPM Shift+ArrowUp / Shift+ArrowDown', description: 'Adjust BPM by 10' },
+      { shortcut: 'BPM Alt+ArrowUp / Alt+ArrowDown', description: 'Adjust BPM by 0.1' },
+      { shortcut: 'BPM Enter', description: 'Commit BPM edit' },
+      { shortcut: 'BPM Esc', description: 'Cancel BPM edit' },
+    ],
+  },
+  {
+    title: 'Timeline',
+    items: [
+      { shortcut: '1', description: 'Switch to Timeline' },
+      { shortcut: 'Cmd/Ctrl+A', description: 'Select all clips' },
+      { shortcut: 'Cmd/Ctrl+Shift+A', description: 'Deselect all' },
+      { shortcut: 'Esc', description: 'Clear selection' },
+      { shortcut: 'Shift+Click', description: 'Add clip to selection' },
+      { shortcut: 'Cmd/Ctrl+Click', description: 'Toggle clip selection' },
+      { shortcut: 'Cmd/Ctrl+C', description: 'Copy selected clips' },
+      { shortcut: 'Cmd/Ctrl+X', description: 'Cut selected clips' },
+      { shortcut: 'Cmd/Ctrl+V', description: 'Paste clips' },
+      { shortcut: 'Cmd/Ctrl+D', description: 'Duplicate selected clips' },
+      { shortcut: 'Cmd/Ctrl+E', description: 'Split selected clip at playhead' },
+      { shortcut: 'Delete / Backspace', description: 'Delete selected clips' },
+      { shortcut: 'ArrowLeft / ArrowRight', description: 'Nudge selected clips by a small step' },
+      { shortcut: 'Shift+ArrowLeft / Shift+ArrowRight', description: 'Nudge selected clips by a larger step' },
+      { shortcut: 'L', description: 'Toggle loop' },
+      { shortcut: 'S', description: 'Toggle timeline snap' },
+      { shortcut: 'Cmd/Ctrl+=', description: 'Zoom timeline in' },
+      { shortcut: 'Cmd/Ctrl+-', description: 'Zoom timeline out' },
+      { shortcut: 'Cmd/Ctrl+0', description: 'Fit timeline to window' },
+      { shortcut: 'Enter / Space on track row', description: 'Select focused track' },
+    ],
+  },
+  {
+    title: 'Markers',
+    items: [
+      { shortcut: 'M', description: 'Create marker at playhead' },
+      { shortcut: 'Shift+M', description: 'Open Marker Manager' },
+      { shortcut: '[', description: 'Jump to previous marker' },
+      { shortcut: ']', description: 'Jump to next marker' },
+      { shortcut: 'Marker Enter', description: 'Commit marker rename' },
+      { shortcut: 'Marker Esc', description: 'Cancel marker rename' },
+    ],
+  },
+  {
+    title: 'Automation',
+    items: [
+      { shortcut: 'A', description: 'Show or hide automation lanes' },
+      { shortcut: 'Delete / Backspace', description: 'Delete selected automation point' },
+      { shortcut: 'ContextMenu', description: 'Open automation point context menu' },
+      { shortcut: 'Shift+F10', description: 'Open automation point context menu' },
+      { shortcut: 'Esc', description: 'Close automation picker' },
+      { shortcut: 'Alt+Drag', description: 'Fine automation point adjustment' },
+      { shortcut: 'Shift+Drag', description: 'Coarse automation point adjustment' },
+    ],
+  },
+  {
+    title: 'Piano Roll',
+    items: [
+      { shortcut: '2', description: 'Switch to Piano Roll' },
+      { shortcut: 'Cmd/Ctrl+D', description: 'Duplicate selected notes' },
+      { shortcut: 'Delete / Backspace', description: 'Delete selected note' },
+      { shortcut: 'ArrowLeft / ArrowRight', description: 'Nudge selected notes' },
+      { shortcut: 'ArrowUp / ArrowDown', description: 'Transpose selected notes by semitone' },
+      { shortcut: 'Shift+ArrowUp / Shift+ArrowDown', description: 'Transpose selected notes by octave' },
+      { shortcut: '] / [', description: 'Adjust selected note velocity' },
+      { shortcut: 'Q', description: 'Quantize selected notes' },
+    ],
+  },
+  {
+    title: 'Drum Editor',
+    items: [
+      { shortcut: '3', description: 'Switch to Drum Editor' },
+      { shortcut: 'Cmd/Ctrl+D', description: 'Duplicate selected drum hits' },
+      { shortcut: 'Delete / Backspace', description: 'Delete selected drum hit' },
+      { shortcut: 'ArrowLeft / ArrowRight', description: 'Nudge selected drum hits' },
+      { shortcut: '] / [', description: 'Adjust selected drum hit velocity' },
+      { shortcut: 'Q', description: 'Quantize selected drum hits' },
+    ],
+  },
+  {
+    title: 'Mixer',
+    items: [
+      { shortcut: '4', description: 'Switch to Mixer' },
+      { shortcut: 'Tab', description: 'Focus next mixer strip' },
+      { shortcut: 'Shift+Tab', description: 'Focus previous mixer strip' },
+      { shortcut: 'Enter / Space', description: 'Select focused mixer strip' },
+      { shortcut: 'ArrowUp / ArrowDown', description: 'Move between controls in a strip' },
+      { shortcut: 'Fader Arrow keys', description: 'Adjust volume' },
+      { shortcut: 'Pan Arrow keys', description: 'Adjust pan' },
+      { shortcut: 'Send Arrow keys', description: 'Adjust send level' },
+      { shortcut: 'Shift+Arrow keys', description: 'Coarse adjustment for focused mixer control' },
+      { shortcut: 'Alt+Arrow keys', description: 'Fine adjustment for focused mixer control' },
+      { shortcut: 'Home', description: 'Set focused mixer slider to minimum or hard left' },
+      { shortcut: 'End', description: 'Set focused mixer slider to maximum or hard right' },
+      { shortcut: 'Double-click fader', description: 'Reset volume to unity' },
+      { shortcut: 'Double-click pan', description: 'Reset pan to center' },
+      { shortcut: 'Double-click send', description: 'Reset send level' },
+      { shortcut: 'PRE/POST ArrowLeft', description: 'Set send mode to PRE' },
+      { shortcut: 'PRE/POST ArrowRight', description: 'Set send mode to POST' },
+      { shortcut: 'PRE/POST Space', description: 'Toggle send mode' },
+      { shortcut: 'PRE/POST Enter', description: 'Activate focused send mode' },
+    ],
+  },
+  {
+    title: 'Track Inspector',
+    items: [
+      { shortcut: 'Track name Enter', description: 'Commit track name edit' },
+      { shortcut: 'Track name Esc', description: 'Cancel track name edit' },
+      { shortcut: 'Esc', description: 'Close send destination popover' },
+      { shortcut: 'Parameter Arrow keys', description: 'Adjust focused instrument or effect control' },
+      { shortcut: 'Alt+Arrow keys', description: 'Fine parameter adjustment' },
+      { shortcut: 'Shift+Arrow keys', description: 'Coarse parameter adjustment' },
+    ],
+  },
+  {
+    title: 'Project Browser',
+    items: [
+      { shortcut: 'Cmd/Ctrl+O', description: 'Open project file from anywhere' },
+      { shortcut: 'Enter / Space', description: 'Activate focused browser buttons or menu items' },
+      { shortcut: 'Esc', description: 'Close project browser or action menu' },
+      { shortcut: 'Tab / Shift+Tab', description: 'Move through project browser controls' },
+    ],
+  },
+]
 
 function KeyboardShortcutOverlay({ activeWorkspace }: KeyboardShortcutOverlayProps) {
   return (
@@ -965,7 +1229,10 @@ function App() {
   const [pendingInstrumentChange, setPendingInstrumentChange] =
     useState<PendingInstrumentChange | null>(null)
   const [timeSignatureControlResetKey, setTimeSignatureControlResetKey] = useState(0)
+  const [isQuickStartGuideOpen, setIsQuickStartGuideOpen] = useState(false)
   const [isShortcutCheatSheetOpen, setIsShortcutCheatSheetOpen] = useState(false)
+  const [isAboutDialogOpen, setIsAboutDialogOpen] = useState(false)
+  const [shortcutSearchQuery, setShortcutSearchQuery] = useState('')
   const [isMarkerManagerOpen, setIsMarkerManagerOpen] = useState(false)
   const [isBusManagerOpen, setIsBusManagerOpen] = useState(false)
   const [userBusPresets, setUserBusPresets] = useState<MixerBusPreset[]>(loadUserBusPresets)
@@ -1179,8 +1446,15 @@ function App() {
     () => issueTimelineViewCommand('fit'),
     [issueTimelineViewCommand]
   )
+  const handleShowQuickStartGuide = useCallback(() => setIsQuickStartGuideOpen(true), [])
+  const handleCloseQuickStartGuide = useCallback(() => setIsQuickStartGuideOpen(false), [])
   const handleShowShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(true), [])
-  const handleCloseShortcuts = useCallback(() => setIsShortcutCheatSheetOpen(false), [])
+  const handleCloseShortcuts = useCallback(() => {
+    setIsShortcutCheatSheetOpen(false)
+    setShortcutSearchQuery('')
+  }, [])
+  const handleShowAboutDialog = useCallback(() => setIsAboutDialogOpen(true), [])
+  const handleCloseAboutDialog = useCallback(() => setIsAboutDialogOpen(false), [])
   const handleShowProjectSettings = useCallback(() => {
     setProjectSettingsDraft(
       createProjectSettingsDraft({
@@ -7128,6 +7402,27 @@ function App() {
     recoveryUpdatedAt === null ? '-' : formatProjectModifiedDate(recoveryUpdatedAt)
   const recoveryDelayLabel =
     recoveryUpdatedAt === null ? null : formatRecoveryDelay(recoverySavedAt, recoveryUpdatedAt)
+  const filteredKeyboardShortcutSections = useMemo(() => {
+    const normalizedQuery = shortcutSearchQuery.trim().toLowerCase()
+    if (!normalizedQuery) return keyboardShortcutReference
+
+    return keyboardShortcutReference
+      .map((section) => {
+        const sectionMatches = section.title.toLowerCase().includes(normalizedQuery)
+        const items = sectionMatches
+          ? section.items
+          : section.items.filter((item) =>
+              `${item.shortcut} ${item.description}`.toLowerCase().includes(normalizedQuery)
+            )
+
+        return { ...section, items }
+      })
+      .filter((section) => section.items.length > 0)
+  }, [shortcutSearchQuery])
+  const shortcutResultCount = filteredKeyboardShortcutSections.reduce(
+    (total, section) => total + section.items.length,
+    0
+  )
 
   return (
     <div className="app">
@@ -7192,7 +7487,9 @@ function App() {
         onTimelineZoomIn={handleTimelineZoomIn}
         onTimelineZoomOut={handleTimelineZoomOut}
         onTimelineFitToWindow={handleTimelineFitToWindow}
+        onShowQuickStartGuide={handleShowQuickStartGuide}
         onShowShortcuts={handleShowShortcuts}
+        onShowAbout={handleShowAboutDialog}
         onAddTrack={() => handleAddTrack('audio')}
         onAddMidiTrack={() => handleAddTrack('midi')}
         onAddDrumTrack={() => handleAddTrack('midi', 'drum')}
@@ -8312,6 +8609,54 @@ function App() {
             </div>
           </div>
         )}
+        {isQuickStartGuideOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-quick-start-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="quick-start-guide-title"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  handleCloseQuickStartGuide()
+                }
+              }}
+            >
+              <h2 id="quick-start-guide-title" className="app-confirm-modal__title">
+                Quick Start Guide
+              </h2>
+              <p className="app-confirm-modal__copy">
+                A fast path through the core WaveForge workflow.
+              </p>
+              <div className="app-quick-start-modal__grid">
+                {quickStartGuideSections.map(({ title, Icon, steps }) => (
+                  <section className="app-quick-start-modal__section" key={title}>
+                    <div className="app-quick-start-modal__section-header">
+                      <span className="app-quick-start-modal__icon" aria-hidden="true">
+                        <Icon size={18} strokeWidth={2} />
+                      </span>
+                      <h3>{title}</h3>
+                    </div>
+                    <ol>
+                      {steps.map((step) => (
+                        <li key={step}>{step}</li>
+                      ))}
+                    </ol>
+                  </section>
+                ))}
+              </div>
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleCloseQuickStartGuide}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {isShortcutCheatSheetOpen && (
           <div className="app-confirm-modal__backdrop" role="presentation">
             <div
@@ -8323,112 +8668,114 @@ function App() {
               <h2 id="keyboard-shortcuts-title" className="app-confirm-modal__title">
                 Keyboard Shortcuts
               </h2>
-              <div className="app-shortcuts-modal__grid">
-                <section>
-                  <h3>Transport</h3>
-                  <dl>
-                    <div>
-                      <dt>Space</dt>
-                      <dd>Play / pause</dd>
-                    </div>
-                    <div>
-                      <dt>Shift+Space</dt>
-                      <dd>Play from selection</dd>
-                    </div>
-                    <div>
-                      <dt>Return / Home</dt>
-                      <dd>Go to project start</dd>
-                    </div>
-                    <div>
-                      <dt>End</dt>
-                      <dd>Move playhead to project end</dd>
-                    </div>
-                    <div>
-                      <dt>Period</dt>
-                      <dd>Stop and return to play start</dd>
-                    </div>
-                    <div>
-                      <dt>R</dt>
-                      <dd>Arm selected track</dd>
-                    </div>
-                    <div>
-                      <dt>Shift+R</dt>
-                      <dd>Start recording</dd>
-                    </div>
-                    <div>
-                      <dt>Space during recording</dt>
-                      <dd>Stop recording</dd>
-                    </div>
-                  </dl>
-                </section>
-                <section>
-                  <h3>Timeline</h3>
-                  <dl>
-                    <div>
-                      <dt>Delete / Backspace</dt>
-                      <dd>Delete selected clips</dd>
-                    </div>
-                    <div>
-                      <dt>Cmd/Ctrl+D</dt>
-                      <dd>Duplicate selected clips</dd>
-                    </div>
-                    <div>
-                      <dt>Left / Right</dt>
-                      <dd>Nudge selected clips</dd>
-                    </div>
-                    <div>
-                      <dt>Cmd/Ctrl+E</dt>
-                      <dd>Split selected clip at playhead</dd>
-                    </div>
-                    <div>
-                      <dt>L</dt>
-                      <dd>Toggle loop</dd>
-                    </div>
-                    <div>
-                      <dt>Cmd/Ctrl+= / Cmd/Ctrl+-</dt>
-                      <dd>Zoom timeline</dd>
-                    </div>
-                    <div>
-                      <dt>S</dt>
-                      <dd>Toggle snap</dd>
-                    </div>
-                  </dl>
-                </section>
-                <section>
-                  <h3>Piano Roll</h3>
-                  <dl>
-                    <div>
-                      <dt>Cmd/Ctrl+D</dt>
-                      <dd>Duplicate selected notes</dd>
-                    </div>
-                    <div>
-                      <dt>Left / Right</dt>
-                      <dd>Nudge selected notes</dd>
-                    </div>
-                    <div>
-                      <dt>Up / Down</dt>
-                      <dd>Transpose semitone</dd>
-                    </div>
-                    <div>
-                      <dt>Shift+Up / Shift+Down</dt>
-                      <dd>Transpose octave</dd>
-                    </div>
-                    <div>
-                      <dt>] / [</dt>
-                      <dd>Adjust velocity</dd>
-                    </div>
-                    <div>
-                      <dt>Q</dt>
-                      <dd>Quantize selected notes</dd>
-                    </div>
-                  </dl>
-                </section>
-              </div>
+              <label className="app-shortcuts-modal__search">
+                <span>Search shortcuts</span>
+                <input
+                  type="search"
+                  value={shortcutSearchQuery}
+                  onChange={(event) => setShortcutSearchQuery(event.target.value)}
+                  placeholder="Search by shortcut or action"
+                  autoFocus
+                />
+              </label>
+              <p className="app-shortcuts-modal__count" aria-live="polite">
+                {shortcutResultCount === 1
+                  ? '1 shortcut'
+                  : `${shortcutResultCount} shortcuts`}
+              </p>
+              {filteredKeyboardShortcutSections.length > 0 ? (
+                <div className="app-shortcuts-modal__grid">
+                  {filteredKeyboardShortcutSections.map((section) => (
+                    <section className="app-shortcuts-modal__section" key={section.title}>
+                      <h3>{section.title}</h3>
+                      <dl>
+                        {section.items.map((item) => (
+                          <div key={`${section.title}-${item.shortcut}-${item.description}`}>
+                            <dt>{item.shortcut}</dt>
+                            <dd>{item.description}</dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </section>
+                  ))}
+                </div>
+              ) : (
+                <p className="app-shortcuts-modal__empty" role="status">
+                  No shortcuts match your search.
+                </p>
+              )}
               <div className="app-confirm-modal__actions">
                 <button
                   type="button"
                   className="app-confirm-modal__btn app-confirm-modal__btn--primary"
                   onClick={handleCloseShortcuts}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isAboutDialogOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal app-about-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="about-waveforge-title"
+              onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                  handleCloseAboutDialog()
+                }
+              }}
+            >
+              <div className="app-about-modal__brand">
+                <span className="app-about-modal__logo" aria-hidden="true">
+                  &gt;
+                </span>
+                <div>
+                  <h2 id="about-waveforge-title" className="app-confirm-modal__title">
+                    About WaveForge
+                  </h2>
+                  <p className="app-about-modal__tagline">Browser-based music production studio.</p>
+                </div>
+              </div>
+              <dl className="app-about-modal__details">
+                <div>
+                  <dt>Version</dt>
+                  <dd>{appVersion}</dd>
+                </div>
+                <div>
+                  <dt>Build date</dt>
+                  <dd>{appBuildDateLabel}</dd>
+                </div>
+              </dl>
+              <section className="app-about-modal__section" aria-labelledby="about-tech-stack">
+                <h3 id="about-tech-stack">Tech stack</h3>
+                <ul className="app-about-modal__stack">
+                  {appTechStack.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ul>
+              </section>
+              <p className="app-about-modal__copyright">
+                Copyright © {appCopyrightYear} WaveForge.
+              </p>
+              {appGitHubUrl ? (
+                <a
+                  className="app-about-modal__link"
+                  href={appGitHubUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  GitHub
+                </a>
+              ) : null}
+              <div className="app-confirm-modal__actions">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleCloseAboutDialog}
                 >
                   Close
                 </button>
