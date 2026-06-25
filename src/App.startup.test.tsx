@@ -67,6 +67,12 @@ const createLoadedProject = (name = 'Loaded Project', id = 'loaded-id'): Project
   }
 }
 
+const formatProjectModifiedDate = (timestamp: number): string =>
+  new Date(timestamp).toLocaleString([], {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  })
+
 describe('App startup project modal', () => {
   beforeEach(() => {
     sessionStorage.removeItem(STARTUP_PROJECT_MODAL_SESSION_KEY)
@@ -198,28 +204,44 @@ describe('App startup project modal', () => {
     expect(screen.getByText('Renamed Session *')).toBeInTheDocument()
   })
 
-  it('shows a recovery prompt when a newer recovery snapshot exists', async () => {
-    const savedProject = createLoadedProject('Saved Session', 'project-1')
-    savedProject.updatedAt = 100
-    const recoveryProject = createLoadedProject('Recovered Session', 'project-1')
-    recoveryProject.updatedAt = 200
+  it('shows a user-focused recovery prompt when newer unsaved work exists', async () => {
+    const savedProject = createLoadedProject('Midnight Jam', 'k')
+    savedProject.updatedAt = 60_000
+    const recoveryProject = createLoadedProject('Recovered Session', 'k')
+    recoveryProject.updatedAt = 300_000
     storageMocks.getRecoverableSnapshot.mockResolvedValue({
       snapshot: {
-        id: 'recovery:project-1',
-        projectId: 'project-1',
+        id: 'recovery:k',
+        projectId: 'k',
         project: recoveryProject,
         createdAt: 150,
-        updatedAt: 200,
+        updatedAt: 300_000,
       },
       savedProject,
     })
 
     render(<App />)
 
-    expect(await screen.findByRole('dialog', { name: 'Recover Project?' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('dialog', { name: 'Recover Unsaved Changes?' })
+    ).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    expect(screen.getByText('WaveForge found unsaved work from your previous session.'))
+      .toBeInTheDocument()
+    expect(screen.getByText('Project')).toBeInTheDocument()
+    expect(screen.getByText('Midnight Jam')).toBeInTheDocument()
+    expect(screen.getByText('Last Saved')).toBeInTheDocument()
+    expect(screen.getByText(formatProjectModifiedDate(60_000))).toBeInTheDocument()
+    expect(screen.getByText('Recovered Version')).toBeInTheDocument()
+    expect(screen.getByText(formatProjectModifiedDate(300_000))).toBeInTheDocument()
+    expect(screen.getByText('The recovered version contains changes made after your last save.'))
+      .toBeInTheDocument()
+    expect(screen.getByText('Recovered 4 minutes after your last save.')).toBeInTheDocument()
+    expect(screen.queryByText('recovery snapshot')).not.toBeInTheDocument()
+    expect(screen.queryByText('k')).not.toBeInTheDocument()
+    expect(screen.queryByText('recovery:k')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Recover Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Recover Unsaved Work' }))
 
     expect(screen.getByText('Recovered Session *')).toBeInTheDocument()
     expect(storageMocks.deleteRecoverySnapshot).not.toHaveBeenCalled()
@@ -243,8 +265,8 @@ describe('App startup project modal', () => {
 
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Recover Project?' })
-    fireEvent.click(screen.getByRole('button', { name: 'Open Saved Version' }))
+    await screen.findByRole('dialog', { name: 'Recover Unsaved Changes?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open Last Saved Version' }))
 
     expect(screen.getByText('Saved Session')).toBeInTheDocument()
     expect(screen.queryByText('Saved Session *')).not.toBeInTheDocument()
@@ -267,11 +289,36 @@ describe('App startup project modal', () => {
 
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Recover Project?' })
-    expect(screen.getByRole('button', { name: 'Open Saved Version' })).toBeDisabled()
+    await screen.findByRole('dialog', { name: 'Recover Unsaved Changes?' })
+    expect(screen.getByRole('button', { name: 'Open Last Saved Version' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: 'Discard Recovery' }))
 
     expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
     expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+  })
+
+  it('skips recovery when saved and recovered timestamps are identical', async () => {
+    const savedProject = createLoadedProject('Midnight Jam', 'project-1')
+    savedProject.updatedAt = 200
+    const recoveryProject = createLoadedProject('Midnight Jam', 'project-1')
+    recoveryProject.updatedAt = 200
+    storageMocks.getRecoverableSnapshot.mockResolvedValue({
+      snapshot: {
+        id: 'recovery:project-1',
+        projectId: 'project-1',
+        project: recoveryProject,
+        createdAt: 150,
+        updatedAt: 200,
+      },
+      savedProject,
+    })
+
+    render(<App />)
+
+    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Recover Unsaved Changes?' })).not.toBeInTheDocument()
+    await waitFor(() => {
+      expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
+    })
   })
 })

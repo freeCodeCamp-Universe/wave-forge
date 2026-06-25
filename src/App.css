@@ -474,6 +474,7 @@
   display: grid;
   gap: 0.4rem;
   margin-top: 0.9rem;
+  margin-bottom: 0.9rem;
   padding: 0.65rem;
   border: 1px solid var(--border-color);
   border-radius: 4px;
@@ -481,6 +482,27 @@
   color: var(--secondary-color);
   font-family: var(--font-mono);
   font-size: 0.78rem;
+}
+
+.app-recovery-modal__meta div {
+  display: grid;
+  grid-template-columns: minmax(8rem, auto) minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: baseline;
+}
+
+.app-recovery-modal__meta dt {
+  color: var(--tertiary-color);
+  font-weight: 700;
+}
+
+.app-recovery-modal__meta dd {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--primary-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .app-recovery-modal__actions {

@@ -462,6 +462,22 @@ const formatProjectMetadataDate = (value: string | undefined): string => {
   return Number.isNaN(timestamp) ? '-' : formatProjectModifiedDate(timestamp)
 }
 
+const formatRecoveryDelay = (savedAt: number | null, recoveredAt: number): string | null => {
+  if (savedAt === null || recoveredAt <= savedAt) return null
+
+  const differenceMs = recoveredAt - savedAt
+  const minuteDifference = Math.round(differenceMs / 60_000)
+  if (minuteDifference < 1) return 'Recovered less than a minute after your last save.'
+  if (minuteDifference === 1) return 'Recovered 1 minute after your last save.'
+  if (minuteDifference < 60) {
+    return `Recovered ${minuteDifference} minutes after your last save.`
+  }
+
+  const hourDifference = Math.round(minuteDifference / 60)
+  if (hourDifference === 1) return 'Recovered 1 hour after your last save.'
+  return `Recovered ${hourDifference} hours after your last save.`
+}
+
 const formatProjectDuration = (seconds: number): string => {
   if (!Number.isFinite(seconds) || seconds <= 0) return '0:00'
 
@@ -2947,6 +2963,16 @@ function App() {
 
       if (isCanceled) return
 
+      if (
+        recoveryPrompt?.savedProject &&
+        recoveryPrompt.savedProject.updatedAt >= recoveryPrompt.snapshot.updatedAt
+      ) {
+        void deleteRecoverySnapshot(recoveryPrompt.snapshot.id)
+        setPendingRecoveryPrompt(null)
+        setIsRecoveryCheckComplete(true)
+        return
+      }
+
       setPendingRecoveryPrompt(recoveryPrompt)
       setIsRecoveryCheckComplete(true)
     })()
@@ -2956,6 +2982,7 @@ function App() {
     }
   }, [
     cleanupRecoverySnapshots,
+    deleteRecoverySnapshot,
     getRecoverableSnapshot,
     hasActiveProject,
     isStartupProjectModalComplete,
@@ -6848,6 +6875,19 @@ function App() {
     />
   )
 
+  const recoveryProjectName =
+    pendingRecoveryPrompt?.savedProject?.name ??
+    pendingRecoveryPrompt?.snapshot.project.name ??
+    'Untitled Project'
+  const recoverySavedAt = pendingRecoveryPrompt?.savedProject?.updatedAt ?? null
+  const recoverySavedLabel =
+    recoverySavedAt === null ? 'No saved version' : formatProjectModifiedDate(recoverySavedAt)
+  const recoveryUpdatedAt = pendingRecoveryPrompt?.snapshot.updatedAt ?? null
+  const recoveryUpdatedLabel =
+    recoveryUpdatedAt === null ? '-' : formatProjectModifiedDate(recoveryUpdatedAt)
+  const recoveryDelayLabel =
+    recoveryUpdatedAt === null ? null : formatRecoveryDelay(recoverySavedAt, recoveryUpdatedAt)
+
   return (
     <div className="app">
       <AppHeader
@@ -6956,31 +6996,38 @@ function App() {
               aria-labelledby="project-recovery-title"
             >
               <h2 id="project-recovery-title" className="app-confirm-modal__title">
-                Recover Project?
+                Recover Unsaved Changes?
               </h2>
               <p className="app-confirm-modal__copy">
-                A recovery snapshot for {pendingRecoveryPrompt.snapshot.project.name} is newer than
-                the last saved project.
+                WaveForge found unsaved work from your previous session.
               </p>
-              <div className="app-recovery-modal__meta">
-                <span>
-                  Recovery:{' '}
-                  {new Date(pendingRecoveryPrompt.snapshot.updatedAt).toLocaleTimeString()}
-                </span>
-                <span>
-                  Saved:{' '}
-                  {pendingRecoveryPrompt.savedProject
-                    ? new Date(pendingRecoveryPrompt.savedProject.updatedAt).toLocaleTimeString()
-                    : 'No saved version'}
-                </span>
-              </div>
+              <dl className="app-recovery-modal__meta">
+                <div>
+                  <dt>Project</dt>
+                  <dd>{recoveryProjectName}</dd>
+                </div>
+                <div>
+                  <dt>Last Saved</dt>
+                  <dd>{recoverySavedLabel}</dd>
+                </div>
+                <div>
+                  <dt>Recovered Version</dt>
+                  <dd>{recoveryUpdatedLabel}</dd>
+                </div>
+              </dl>
+              <p className="app-confirm-modal__copy">
+                The recovered version contains changes made after your last save.
+              </p>
+              {recoveryDelayLabel ? (
+                <p className="app-confirm-modal__copy">{recoveryDelayLabel}</p>
+              ) : null}
               <div className="app-confirm-modal__actions app-recovery-modal__actions">
                 <button
                   type="button"
                   className="app-confirm-modal__btn app-confirm-modal__btn--primary"
                   onClick={handleRecoverProject}
                 >
-                  Recover Project
+                  Recover Unsaved Work
                 </button>
                 <button
                   type="button"
@@ -6988,7 +7035,7 @@ function App() {
                   onClick={handleOpenSavedRecoveryVersion}
                   disabled={!pendingRecoveryPrompt.savedProject}
                 >
-                  Open Saved Version
+                  Open Last Saved Version
                 </button>
                 <button
                   type="button"
