@@ -98,6 +98,7 @@ export interface TrackInstrumentSettings {
   sampleMissing?: boolean
   sampleWaveformData?: number[]
   sampleDuration?: number
+  presetId?: string
   rootPitch?: number
   attackSeconds?: number
   decaySeconds?: number

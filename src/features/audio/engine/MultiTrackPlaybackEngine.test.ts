@@ -24,6 +24,8 @@ import {
 } from '../../mixer/operations'
 import { setAutomationPoint } from '../../timeline/automation'
 import { DrumKitInstrument, SimpleSynth, SamplerInstrument } from '../synth'
+import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
+import { GrandPianoInstrument } from '../instruments/GrandPiano'
 
 const getToneGainMock = () =>
   Tone.Gain as unknown as {
@@ -695,6 +697,116 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
       scheduledCallback(42)
 
       expect(triggerSpy).toHaveBeenCalledWith(36, 42, 0.125, 110)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through ElectricPianoInstrument for Electric Piano tracks', async () => {
+    const triggerSpy = vi.spyOn(ElectricPianoInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'ep-clip',
+      'Electric Piano Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'chord-note',
+          pitch: 64,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 96,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Electric Piano', 'midi'),
+          instrumentId: 'electric-piano',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'triangle',
+            volume: 0.8,
+            presetId: 'soft-ep',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(64, 42, 0.5, 96)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through GrandPianoInstrument for Grand Piano tracks', async () => {
+    const triggerSpy = vi.spyOn(GrandPianoInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'piano-clip',
+      'Grand Piano Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'piano-note',
+          pitch: 67,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 104,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Grand Piano', 'midi'),
+          instrumentId: 'grand-piano',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'triangle',
+            volume: 0.8,
+            presetId: 'concert-grand',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(67, 42, 0.5, 104)
       expect(synthTriggerSpy).not.toHaveBeenCalled()
     } finally {
       engine.dispose()

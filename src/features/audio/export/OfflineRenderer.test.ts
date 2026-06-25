@@ -27,6 +27,8 @@ import {
   getOfflineRenderTailSeconds,
 } from './OfflineRenderer'
 import { DrumKitInstrument } from '../synth/DrumKitInstrument'
+import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
+import { GrandPianoInstrument } from '../instruments/GrandPiano'
 
 const createTimeline = (): TimelineState => ({
   tracks: [],
@@ -1417,6 +1419,120 @@ describe('OfflineRenderer', () => {
       expect(triggerSpy).toHaveBeenCalledWith(38, 0, 0.125, 110)
       expect(createBufferMock).toHaveBeenCalled()
       expect(createBufferSourceMock).toHaveBeenCalled()
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Electric Piano export through ElectricPianoInstrument', async () => {
+    const triggerSpy = vi.spyOn(ElectricPianoInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'ep-track',
+        name: 'Electric Piano',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'electric-piano',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'triangle',
+          volume: 0.8,
+          presetId: 'bright-ep',
+        },
+        clips: [
+          {
+            id: 'ep-clip',
+            name: 'Electric Piano Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 64,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 96,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(64, 0, 0.5, 96)
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Grand Piano export through GrandPianoInstrument', async () => {
+    const triggerSpy = vi.spyOn(GrandPianoInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'piano-track',
+        name: 'Grand Piano',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'grand-piano',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'triangle',
+          volume: 0.8,
+          presetId: 'concert-grand',
+        },
+        clips: [
+          {
+            id: 'piano-clip',
+            name: 'Grand Piano Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 67,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 104,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(67, 0, 0.5, 104)
       expect(createOscillatorMock).toHaveBeenCalled()
     } finally {
       triggerSpy.mockRestore()
