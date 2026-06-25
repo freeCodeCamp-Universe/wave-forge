@@ -24,6 +24,25 @@ const dispatchPointerLikeEvent = (
   })
 }
 
+const mockHorizontalSliderRect = (element: Element, width = 200) => {
+  Object.defineProperty(element, 'getBoundingClientRect', {
+    configurable: true,
+    value: () => ({
+      left: 0,
+      right: width,
+      top: 0,
+      bottom: 24,
+      width,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => {},
+    }),
+  })
+  Object.defineProperty(element, 'setPointerCapture', { configurable: true, value: vi.fn() })
+  Object.defineProperty(element, 'releasePointerCapture', { configurable: true, value: vi.fn() })
+}
+
 describe('audio types', () => {
   it('creates a default project', () => {
     const project = createDefaultProject()
@@ -2131,9 +2150,10 @@ describe('App track menu actions', () => {
       busName!.compareDocumentPosition(masterName!) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
 
-    fireEvent.change(screen.getByLabelText('Audio Track 1 send to Bus 1'), {
-      target: { value: '0.5' },
-    })
+    const sendLevel = screen.getByRole('slider', { name: 'Audio Track 1 send to Bus 1' })
+    mockHorizontalSliderRect(sendLevel)
+    dispatchPointerLikeEvent(sendLevel, 'pointerdown', { clientX: 100, pointerId: 1 })
+    dispatchPointerLikeEvent(sendLevel, 'pointerup', { clientX: 100, pointerId: 1 })
 
     await saveProject()
     const saved = getLastSavedProject()
@@ -2193,9 +2213,10 @@ describe('App track menu actions', () => {
     openTrackMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Add Bus Track ›' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delay Bus' }))
-    fireEvent.change(screen.getByLabelText('Audio Track 1 send to Bus 1'), {
-      target: { value: '0.5' },
-    })
+    const sendLevel = screen.getByRole('slider', { name: 'Audio Track 1 send to Bus 1' })
+    mockHorizontalSliderRect(sendLevel)
+    dispatchPointerLikeEvent(sendLevel, 'pointerdown', { clientX: 100, pointerId: 1 })
+    dispatchPointerLikeEvent(sendLevel, 'pointerup', { clientX: 100, pointerId: 1 })
 
     fireEvent.click(screen.getByRole('button', { name: 'View' }))
     fireEvent.click(screen.getByRole('button', { name: 'Bus Manager' }))
@@ -2254,7 +2275,7 @@ describe('App track menu actions', () => {
     expect(
       screen
         .getAllByLabelText('Audio Track 1 send to Delay')
-        .some((input) => (input as HTMLInputElement).value === '0.5')
+        .some((slider) => slider.getAttribute('aria-valuenow') === '0.5')
     ).toBe(true)
 
     const delayJumpButtons = within(manager).getAllByRole('button', {
@@ -2343,8 +2364,15 @@ describe('App track menu actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
     const mixerChannels = screen.getByLabelText('Mixer channels')
 
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Delay')).toHaveValue('0.65')
-    expect(within(mixerChannels).getByLabelText('Audio Track 1 Delay send mode')).toHaveValue('pre')
+    expect(within(mixerChannels).getByLabelText('Audio Track 1 send to Delay')).toHaveAttribute(
+      'aria-valuenow',
+      '0.65'
+    )
+    expect(
+      within(mixerChannels).getByRole('button', {
+        name: 'Audio Track 1 Delay pre send mode',
+      })
+    ).toHaveAttribute('aria-pressed', 'true')
     expect(within(mixerChannels).getByLabelText('Audio Track 1 output routing')).toHaveValue(
       'aux-bus-1'
     )

@@ -70,6 +70,10 @@ const formatCompactPanValue = (pan: number): string => {
   return `${side}${Math.round(Math.abs(normalizedPan) * 100)}`
 }
 
+const getLevelPercent = (value: number): number => clamp(value, 0, 1) * 100
+
+const formatLevelPercent = (value: number): string => `${Math.round(getLevelPercent(value))}%`
+
 const applyPanCenterDetent = (pan: number, fine: boolean): number => {
   const clampedPan = clamp(pan, -1, 1)
   const distanceFromCenter = Math.abs(clampedPan)
@@ -175,6 +179,127 @@ interface TrackPanControlProps {
   onChange?: (pan: number) => void
   onContinuousChangeStart?: () => void
   onContinuousChangeEnd?: () => void
+}
+
+interface MixerSendLevelControlProps {
+  label: string
+  value: number
+  onChange?: (level: number) => void
+}
+
+const MixerSendLevelControl = ({ label, value, onChange }: MixerSendLevelControlProps) => {
+  const railRef = useRef<HTMLDivElement>(null)
+  const isDraggingRef = useRef(false)
+  const dragStartRef = useRef({ clientX: 0, value: 0 })
+  const [isDragging, setIsDragging] = useState(false)
+  const levelValue = Number(clamp(value, 0, 1).toFixed(2))
+  const levelPercent = getLevelPercent(levelValue)
+  const valueText = formatLevelPercent(levelValue)
+
+  const commitLevel = (nextLevel: number) => {
+    onChange?.(Number(clamp(nextLevel, 0, 1).toFixed(2)))
+  }
+
+  const updateFromPointer = (event: PointerEvent<HTMLDivElement>) => {
+    const rail = railRef.current
+    if (!rail) return
+
+    const rect = rail.getBoundingClientRect()
+    const width = rect.width || 1
+    const nextLevel = event.shiftKey
+      ? dragStartRef.current.value + ((event.clientX - dragStartRef.current.clientX) / width) * 0.35
+      : (event.clientX - rect.left) / width
+
+    commitLevel(nextLevel)
+  }
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    isDraggingRef.current = true
+    dragStartRef.current = { clientX: event.clientX, value: levelValue }
+    setIsDragging(true)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    if (!event.shiftKey) updateFromPointer(event)
+  }
+
+  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current) return
+    event.stopPropagation()
+    isDraggingRef.current = false
+    setIsDragging(false)
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    let nextLevel: number | null = null
+    const step = event.shiftKey || event.altKey ? 0.01 : 0.05
+
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      nextLevel = levelValue - step
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      nextLevel = levelValue + step
+    } else if (event.key === 'Home') {
+      nextLevel = 0
+    } else if (event.key === 'End') {
+      nextLevel = 1
+    }
+
+    if (nextLevel === null) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    commitLevel(nextLevel)
+  }
+
+  const resetLevel = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    commitLevel(0)
+  }
+
+  return (
+    <div
+      className={`mixer-send-level${isDragging ? ' mixer-send-level--dragging' : ''}`}
+      style={{ '--send-level-percent': `${levelPercent}%` } as CSSProperties}
+    >
+      <div
+        ref={railRef}
+        className="mixer-send-level__rail"
+        role="slider"
+        tabIndex={0}
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={1}
+        aria-valuenow={levelValue}
+        aria-valuetext={valueText}
+        title={`Send level: ${valueText}`}
+        onPointerDown={handlePointerDown}
+        onPointerMove={(event) => {
+          if (!isDraggingRef.current) return
+          event.stopPropagation()
+          updateFromPointer(event)
+        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onBlur={() => {
+          if (!isDraggingRef.current) return
+          isDraggingRef.current = false
+          setIsDragging(false)
+        }}
+        onDoubleClick={resetLevel}
+        onKeyDown={handleKeyDown}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="mixer-send-level__line" aria-hidden="true" />
+        <span className="mixer-send-level__fill" aria-hidden="true" />
+        <span className="mixer-send-level__indicator" aria-hidden="true" />
+        <span className="mixer-send-level__tooltip" aria-hidden="true">
+          {valueText}
+        </span>
+      </div>
+    </div>
+  )
 }
 
 const TrackPanControl = ({
@@ -645,50 +770,57 @@ export const TrackList = memo(
                     {track.sends && track.sends.length > 0 ? (
                       track.sends.map((send) => {
                         const destinationLabel = send.destinationName ?? send.destinationChannelId
-                        const destinationStyle = send.destinationColor
-                          ? { color: send.destinationColor }
-                          : undefined
+                        const destinationStyle = {
+                          '--send-destination-color':
+                            send.destinationColor ?? 'var(--accent-blue, #99c9ff)',
+                        } as CSSProperties
 
                         return (
                           <label className="mixer-send" key={send.id}>
-                            <span style={destinationStyle}>
-                              {destinationLabel}
+                            <span className="mixer-send__header">
+                              <span className="mixer-send__destination" style={destinationStyle}>
+                                <span
+                                  className="mixer-send__destination-chip"
+                                  aria-hidden="true"
+                                />
+                                {destinationLabel}
+                              </span>
+                              <span className="mixer-send__value">
+                                {formatLevelPercent(send.level)}
+                              </span>
                             </span>
-                            <input
-                              type="range"
-                              min="0"
-                              max="1"
-                              step="0.01"
+                            <MixerSendLevelControl
                               value={send.level}
-                              title={`Send level: ${Math.round(send.level * 100)}%`}
-                              aria-label={`${track.name} send to ${destinationLabel}`}
-                              onClick={(event) => event.stopPropagation()}
-                              onChange={(event) =>
+                              label={`${track.name} send to ${destinationLabel}`}
+                              onChange={(level) =>
                                 onSendLevelChange?.(
                                   track.id,
                                   send.id,
-                                  parseFloat(event.target.value)
+                                  level
                                 )
                               }
                             />
-                            <select
+                            <span
                               className="mixer-send__mode"
-                              value={send.mode ?? 'post'}
-                              title={`${destinationLabel} send mode`}
+                              role="group"
                               aria-label={`${track.name} ${destinationLabel} send mode`}
-                              onClick={(event) => event.stopPropagation()}
-                              onChange={(event) => {
-                                event.stopPropagation()
-                                onSendModeChange?.(
-                                  track.id,
-                                  send.id,
-                                  event.target.value as MixerSendMode
-                                )
-                              }}
                             >
-                              <option value="post">Post</option>
-                              <option value="pre">Pre</option>
-                            </select>
+                              {(['pre', 'post'] as const).map((mode) => (
+                                <button
+                                  className={`mixer-send__mode-option${(send.mode ?? 'post') === mode ? ' mixer-send__mode-option--active' : ''}`}
+                                  type="button"
+                                  aria-label={`${track.name} ${destinationLabel} ${mode} send mode`}
+                                  aria-pressed={(send.mode ?? 'post') === mode}
+                                  key={mode}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    onSendModeChange?.(track.id, send.id, mode)
+                                  }}
+                                >
+                                  {mode.toUpperCase()}
+                                </button>
+                              ))}
+                            </span>
                           </label>
                         )
                       })

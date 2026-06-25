@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { TrackControlButtons, TrackList, type TrackListItem } from './TrackList'
 
@@ -447,6 +447,290 @@ describe('TrackList', () => {
 
     rerender(<TrackList tracks={[createTrack({ pan: 0.22 })]} />)
     expect(container.querySelector('.track-pan-control__value')).toHaveTextContent('R22')
+  })
+
+  it('updates send levels from the custom mixer send control', () => {
+    const onSendLevelChange = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.2,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+          }),
+        ]}
+        onSendLevelChange={onSendLevelChange}
+      />
+    )
+
+    const sendLevel = screen.getByRole('slider', { name: 'Track 1 send to Reverb' })
+    vi.spyOn(sendLevel, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(sendLevel, 'setPointerCapture', { configurable: true, value: vi.fn() })
+    Object.defineProperty(sendLevel, 'releasePointerCapture', { configurable: true, value: vi.fn() })
+
+    expect(sendLevel).toHaveAttribute('aria-valuetext', '20%')
+
+    fireEvent(sendLevel, new MouseEvent('pointerdown', { bubbles: true, clientX: 75 }))
+    fireEvent(sendLevel, new MouseEvent('pointerup', { bubbles: true }))
+
+    expect(onSendLevelChange).toHaveBeenCalledWith('track-1', 'send-1', 0.75)
+  })
+
+  it('keeps the displayed send amount in sync while dragging', () => {
+    let sendLevelValue = 0.35
+    const onSendLevelChange = vi.fn((_trackId: string, _sendId: string, level: number) => {
+      sendLevelValue = level
+    })
+
+    const renderTrackList = () => (
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: sendLevelValue,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+          }),
+        ]}
+        onSendLevelChange={onSendLevelChange}
+      />
+    )
+
+    const { container, rerender } = render(renderTrackList())
+    const sendLevel = screen.getByRole('slider', { name: 'Track 1 send to Reverb' })
+    vi.spyOn(sendLevel, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(sendLevel, 'setPointerCapture', { configurable: true, value: vi.fn() })
+
+    expect(container.querySelector('.mixer-send__value')).toHaveTextContent('35%')
+
+    fireEvent(sendLevel, new MouseEvent('pointerdown', { bubbles: true, clientX: 18 }))
+    rerender(renderTrackList())
+
+    expect(container.querySelector('.mixer-send__value')).toHaveTextContent('18%')
+  })
+
+  it('lays out mixer sends as compact cards with destination, value, level, and mode rows', () => {
+    const { container } = render(
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                destinationColor: '#dbb8ff',
+                level: 0.42,
+                muted: false,
+                mode: 'pre',
+              },
+            ],
+          }),
+        ]}
+      />
+    )
+
+    const send = container.querySelector('.mixer-send')
+
+    expect(send?.querySelector('.mixer-send__destination')).toHaveTextContent('Reverb')
+    expect(send?.querySelector('.mixer-send__destination')).toHaveStyle({
+      '--send-destination-color': '#dbb8ff',
+    })
+    expect(send?.querySelector('.mixer-send__destination-chip')).not.toBeNull()
+    expect(send?.querySelector('.mixer-send__value')).toHaveTextContent('42%')
+    expect(send?.querySelector('.mixer-send__flow')).toBeNull()
+    expect(within(send as HTMLElement).getByRole('slider', { name: 'Track 1 send to Reverb' }))
+      .toBeInTheDocument()
+    expect(within(send as HTMLElement).getByRole('button', {
+      name: 'Track 1 Reverb pre send mode',
+    })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('updates send mode from the segmented mixer send control', () => {
+    const onSendModeChange = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.42,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+          }),
+        ]}
+        onSendModeChange={onSendModeChange}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' }))
+
+    expect(onSendModeChange).toHaveBeenCalledWith('track-1', 'send-1', 'pre')
+  })
+
+  it('marks the selected mixer send mode as active for both PRE and POST', () => {
+    const renderTrackList = (mode: 'pre' | 'post') => (
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.42,
+                muted: false,
+                mode,
+              },
+            ],
+          }),
+        ]}
+      />
+    )
+
+    const { rerender } = render(renderTrackList('pre'))
+
+    let preMode = screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' })
+    let postMode = screen.getByRole('button', { name: 'Track 1 Reverb post send mode' })
+
+    expect(preMode).toHaveAttribute('aria-pressed', 'true')
+    expect(preMode).toHaveClass('mixer-send__mode-option--active')
+    expect(postMode).toHaveAttribute('aria-pressed', 'false')
+    expect(postMode).not.toHaveClass('mixer-send__mode-option--active')
+
+    rerender(renderTrackList('post'))
+
+    preMode = screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' })
+    postMode = screen.getByRole('button', { name: 'Track 1 Reverb post send mode' })
+
+    expect(postMode).toHaveAttribute('aria-pressed', 'true')
+    expect(postMode).toHaveClass('mixer-send__mode-option--active')
+    expect(preMode).toHaveAttribute('aria-pressed', 'false')
+    expect(preMode).not.toHaveClass('mixer-send__mode-option--active')
+  })
+
+  it('supports fine send dragging, keyboard adjustment, and double-click reset', () => {
+    const onSendLevelChange = vi.fn()
+
+    const { rerender } = render(
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.4,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+          }),
+        ]}
+        onSendLevelChange={onSendLevelChange}
+      />
+    )
+
+    const sendLevel = screen.getByRole('slider', { name: 'Track 1 send to Reverb' })
+    vi.spyOn(sendLevel, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(sendLevel, 'setPointerCapture', { configurable: true, value: vi.fn() })
+
+    fireEvent(
+      sendLevel,
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 50, shiftKey: true })
+    )
+    fireEvent(
+      sendLevel,
+      new MouseEvent('pointermove', { bubbles: true, clientX: 70, shiftKey: true })
+    )
+
+    expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.47)
+
+    rerender(
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.5,
+                muted: false,
+                mode: 'post',
+              },
+            ],
+          }),
+        ]}
+        onSendLevelChange={onSendLevelChange}
+      />
+    )
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 send to Reverb' }), {
+      key: 'ArrowRight',
+    })
+    expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.55)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 send to Reverb' }), {
+      key: 'ArrowLeft',
+      shiftKey: true,
+    })
+    expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.49)
+
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Track 1 send to Reverb' }))
+    expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0)
   })
 
   it('supports fine pan dragging, keyboard commands, and double-click center reset', () => {
