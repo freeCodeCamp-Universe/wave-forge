@@ -37,6 +37,13 @@
 
   --header-height: 38px;
   --font-base: 18px;
+  --app-viewport-height: 100vh;
+}
+
+@supports (height: 100dvh) {
+  :root {
+    --app-viewport-height: 100dvh;
+  }
 }
 
 * {
@@ -46,13 +53,19 @@
 }
 
 html {
-  height: 100%;
+  height: 100vh;
+  height: var(--app-viewport-height);
+  min-height: 100vh;
+  min-height: var(--app-viewport-height);
   font-size: var(--font-base);
   overflow: hidden;
 }
 
 body {
-  height: 100%;
+  height: 100vh;
+  height: var(--app-viewport-height);
+  min-height: 100vh;
+  min-height: var(--app-viewport-height);
   overflow: hidden;
   font-family: var(--font-sans);
   line-height: 1.5;
@@ -66,7 +79,8 @@ body {
 
 #root {
   width: 100%;
-  height: 100%;
+  height: 100vh;
+  height: var(--app-viewport-height);
   min-height: 0;
 }
 

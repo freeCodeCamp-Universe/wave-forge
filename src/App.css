@@ -3,16 +3,21 @@
   --wf-type-label: 0.75rem;
   --wf-type-control: 0.78rem;
   --wf-type-title: 0.82rem;
+  --wf-mobile-type-caption: 0.72rem;
+  --wf-mobile-type-label: 0.75rem;
+  --wf-mobile-type-control: 0.8rem;
   --wf-control-height-xs: 1.55rem;
   --wf-control-height-sm: 1.75rem;
+  --wf-touch-target-sm: 2.2rem;
+  --wf-touch-target-md: 2.45rem;
   --wf-space-1: 0.25rem;
   --wf-space-2: 0.4rem;
   --wf-space-3: 0.5rem;
   --wf-space-4: 0.75rem;
   display: flex;
   flex-direction: column;
-  height: 100vh;
-  min-height: 100vh;
+  height: var(--app-viewport-height);
+  min-height: var(--app-viewport-height);
   overflow: hidden;
 }
 
@@ -634,7 +639,7 @@
 
 .app-project-settings-modal {
   width: min(620px, 100%);
-  max-height: min(720px, calc(100vh - 2rem));
+  max-height: min(720px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
@@ -741,13 +746,13 @@
 
 .app-shortcuts-modal {
   width: min(980px, 100%);
-  max-height: min(680px, calc(100vh - 2rem));
+  max-height: min(680px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
 .app-quick-start-modal {
   width: min(860px, 100%);
-  max-height: min(680px, calc(100vh - 2rem));
+  max-height: min(680px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
@@ -1033,7 +1038,7 @@
 
 .app-marker-manager-modal {
   width: min(780px, 100%);
-  max-height: min(620px, calc(100vh - 2rem));
+  max-height: min(620px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
@@ -1134,7 +1139,7 @@
 
 .app-asset-manager-modal {
   width: min(900px, 100%);
-  max-height: min(680px, calc(100vh - 2rem));
+  max-height: min(680px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
@@ -1279,12 +1284,12 @@
 }
 
 .app-project-picker {
-  max-height: min(520px, calc(100vh - 2rem));
+  max-height: min(520px, calc(var(--app-viewport-height) - 2rem));
 }
 
 .app-project-browser {
   width: min(620px, 100%);
-  max-height: min(760px, calc(100vh - 2rem));
+  max-height: min(760px, calc(var(--app-viewport-height) - 2rem));
   overflow: auto;
 }
 
@@ -1659,7 +1664,7 @@
   flex: 1;
   display: flex;
   flex-direction: column;
-  height: calc(100vh - 48px);
+  height: calc(var(--app-viewport-height) - 48px);
   min-height: 0;
   overflow: hidden;
 }
@@ -4313,7 +4318,7 @@ button.mixer-slot:focus-visible,
   cursor: not-allowed;
 }
 
-@media (max-width: 900px) {
+@media (max-width: 700px) {
   .daw-workspace {
     flex-direction: column;
   }
@@ -4326,14 +4331,15 @@ button.mixer-slot:focus-visible,
 
   .daw-workspace__inspector {
     flex: 0 0 auto;
-    width: auto;
+    width: 100%;
     min-width: 0;
     min-height: 140px;
     max-width: none;
-    max-height: min(260px, 34vh);
+    max-height: min(320px, 40vh);
     border-left: 0;
     border-top: 1px solid var(--border-color);
-    overflow: auto;
+    overflow-x: hidden;
+    overflow-y: auto;
   }
 }
 
@@ -9065,6 +9071,8 @@ button.mixer-slot:focus-visible,
 
   .workspace-tab {
     flex: 0 0 auto;
+    min-height: var(--wf-touch-target-sm);
+    padding: 0.5rem 0.8rem;
   }
 
   .app-project-picker__item {
@@ -9099,6 +9107,11 @@ button.mixer-slot:focus-visible,
     padding: 7px 8px;
   }
 
+  .timeline__toolbar-btn {
+    width: var(--wf-touch-target-sm);
+    height: var(--wf-touch-target-sm);
+  }
+
   .timeline__toolbar-label--spaced {
     margin-left: 0;
   }
@@ -9107,10 +9120,110 @@ button.mixer-slot:focus-visible,
     min-width: 42px;
   }
 
+  .timeline__toolbar-label,
+  .timeline__toolbar-value,
+  .project-complexity,
+  .render-manager__header span,
+  .render-manager__kind,
+  .render-manager__status,
+  .render-manager__percent,
+  .render-manager__empty-action,
+  .status-bar,
+  .recording-destination,
+  .transport-bpm-label,
+  .transport-tap-button,
+  .transport-validation-message,
+  .transport-count-in-select,
+  .transport-midi__label,
+  .transport-midi__select,
+  .transport-capture-button,
+  .transport-midi-capture__label,
+  .transport-midi-capture__select,
+  .track-strip__label,
+  .track-strip__value,
+  .mixer-channel__slot-label,
+  .mixer-send__mode-option,
+  .mixer-routing-block__label,
+  .mixer-routing-row,
+  .inspector-section__header,
+  .track-inspector-search input,
+  .track-inspector-search__empty,
+  .track-inspector-overview__header,
+  .track-inspector-overview__field span,
+  .track-inspector-overview__field em,
+  .instrument-control__label,
+  .instrument-control__value,
+  .clip-inspector__control span,
+  .clip-inspector__meta span,
+  .clip-inspector__time-group legend,
+  .clip-inspector__time-control span,
+  .device__param label {
+    font-size: var(--wf-mobile-type-caption);
+  }
+
+  .app-header__project-name,
+  .app-header__project-name-input,
+  .transport-daw-input,
+  .transport-signature__slash,
+  .timeline__toolbar-command,
+  .render-manager__header h2,
+  .render-manager__label,
+  .render-manager__clear-btn,
+  .render-manager__cancel-btn,
+  .mixer-display-toolbar__button,
+  .mixer-search input,
+  .mixer-channel__name,
+  .mixer-slot,
+  .mixer-insert-pill,
+  .mixer-insert-param select,
+  .mixer-routing-select,
+  .track-inspector__title,
+  .track-inspector__name-control,
+  .track-inspector-overview__field strong,
+  .track-inspector-overview__field input[type='text'],
+  .track-inspector-overview__field select,
+  .instrument-control__select,
+  .instrument-control__button,
+  .clip-inspector__control input[type='text'],
+  .clip-inspector__time-control input,
+  .clip-inspector__action,
+  .device__name,
+  .device__power {
+    font-size: var(--wf-mobile-type-control);
+  }
+
   .timeline__toolbar-actions {
     flex: 1 0 100%;
     justify-content: flex-start;
     margin-left: 0;
+  }
+
+  .timeline__toolbar-command,
+  .piano-roll__tool-btn,
+  .piano-roll__clear-btn {
+    min-height: var(--wf-touch-target-sm);
+    padding-inline: 0.7rem;
+  }
+
+  .piano-roll__icon-btn {
+    min-width: var(--wf-touch-target-sm);
+    height: var(--wf-touch-target-sm);
+  }
+
+  .transport-btn,
+  .track-btn,
+  .timeline-track-controls__row .track-btn,
+  .track-strip__section--utilities .track-btn {
+    min-width: var(--wf-touch-target-sm);
+    width: var(--wf-touch-target-sm);
+    min-height: var(--wf-touch-target-sm);
+    height: var(--wf-touch-target-sm);
+  }
+
+  .mixer-display-toolbar__button,
+  .mixer-send__mode-option,
+  .mixer-routing-select {
+    min-height: var(--wf-touch-target-sm);
   }
 
   .piano-roll__header {
@@ -9182,8 +9295,15 @@ button.mixer-slot:focus-visible,
   }
 
   .transport-btn {
-    width: 30px;
-    height: 30px;
+    width: var(--wf-touch-target-md);
+    height: var(--wf-touch-target-md);
+    min-width: var(--wf-touch-target-md);
+    min-height: var(--wf-touch-target-md);
+  }
+
+  .workspace-tab {
+    min-height: var(--wf-touch-target-md);
+    padding-inline: 0.9rem;
   }
 
   .transport-time {
@@ -9203,7 +9323,17 @@ button.mixer-slot:focus-visible,
   }
 
   .timeline__toolbar-command {
-    padding-inline: 8px;
+    min-height: var(--wf-touch-target-md);
+    padding-inline: 10px;
+  }
+
+  .timeline__toolbar-actions .timeline__toolbar-command {
+    flex: 0 0 auto;
+  }
+
+  .timeline__toolbar-btn {
+    width: var(--wf-touch-target-md);
+    height: var(--wf-touch-target-md);
   }
 
   .daw-tracks-panel .track-strip {
@@ -9232,5 +9362,142 @@ button.mixer-slot:focus-visible,
 
   .daw-workspace__inspector {
     max-height: min(320px, 42vh);
+  }
+}
+
+@media (max-height: 500px) and (orientation: landscape) {
+  .app-header {
+    padding-inline: 0.55rem;
+  }
+
+  .app-header__menu-trigger {
+    height: 1.65rem;
+    padding-block: 0.12rem;
+  }
+
+  .daw-toolbar {
+    min-height: 0;
+    align-items: flex-start;
+    padding: 0.2rem 0.5rem;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .transport {
+    gap: 0.28rem;
+  }
+
+  .transport__row {
+    row-gap: 0.25rem;
+  }
+
+  .transport__row--primary,
+  .transport__row--secondary {
+    gap: 0.3rem 0.55rem;
+  }
+
+  .transport-btn {
+    width: 1.85rem;
+    height: 1.85rem;
+    min-width: 1.85rem;
+    min-height: 1.85rem;
+  }
+
+  .transport-time {
+    min-width: 4rem;
+    font-size: 0.8rem;
+  }
+
+  .transport-bpm-input,
+  .transport-signature__input,
+  .transport-count-in-select,
+  .transport-midi__select,
+  .transport-midi-capture__select,
+  .transport-capture-button,
+  .transport-tap-button {
+    height: 1.55rem;
+    min-height: 1.55rem;
+  }
+
+  .recording-destination,
+  .status-stack,
+  .project-complexity,
+  .render-manager {
+    margin-top: 0.2rem;
+  }
+
+  .workspace-tabs {
+    gap: 0.35rem;
+    padding: 0 0.5rem;
+  }
+
+  .workspace-tab {
+    min-height: 1.75rem;
+    padding: 0.28rem 0.65rem;
+  }
+
+  .daw-workspace {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .daw-workspace__inspector {
+    flex: 0 0 auto;
+    max-height: 30vh;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0.3rem;
+  }
+
+  .track-inspector__header {
+    padding: 0.35rem 0.55rem;
+  }
+
+  .track-inspector__body {
+    padding: 0.35rem 0.55rem 0.55rem;
+  }
+
+  .timeline__toolbar {
+    min-height: 0;
+    gap: 0.25rem;
+    padding: 0.25rem 0.4rem;
+  }
+
+  .timeline__toolbar-btn {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .timeline__toolbar-command {
+    min-height: 1.75rem;
+    padding-inline: 0.45rem;
+  }
+
+  .piano-roll__header {
+    gap: 0.3rem;
+    padding: 0.25rem 0.45rem;
+  }
+
+  .piano-roll__control-group {
+    min-height: 1.75rem;
+    padding-block: 0.16rem;
+  }
+
+  .piano-roll__tool-btn,
+  .piano-roll__clear-btn {
+    min-height: 1.75rem;
+  }
+
+  .piano-roll__icon-btn {
+    min-width: 1.75rem;
+    height: 1.75rem;
+  }
+
+  .mixer-display-toolbar {
+    padding: 0.25rem 0.4rem;
+  }
+
+  .mixer-tab-scroll {
+    padding: 0.35rem;
   }
 }
