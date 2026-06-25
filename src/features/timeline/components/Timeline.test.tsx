@@ -180,9 +180,9 @@ describe('Timeline track controls', () => {
     expect(onSelectTrack).not.toHaveBeenCalled()
     expect(within(popover).getByLabelText('Quick send bus for Track 1')).toHaveValue('aux-reverb')
     expect(within(popover).getByText('Send Level')).toBeInTheDocument()
-    expect(
-      popover.querySelector('.timeline-quick-send__level-head strong')
-    ).toHaveTextContent('25%')
+    expect(popover.querySelector('.timeline-quick-send__level-head strong')).toHaveTextContent(
+      '25%'
+    )
     const slider = within(popover).getByRole('slider', { name: 'Send level to Reverb' })
     const setPointerCapture = vi.fn()
     const releasePointerCapture = vi.fn()
@@ -235,6 +235,7 @@ describe('Timeline track controls', () => {
 
     fireEvent.keyDown(slider, { key: 'ArrowRight' })
     fireEvent.keyDown(slider, { key: 'ArrowLeft', shiftKey: true })
+    fireEvent.keyDown(slider, { key: 'ArrowRight', altKey: true })
     fireEvent.keyDown(slider, { key: 'Home' })
     fireEvent.keyDown(slider, { key: 'End' })
     fireEvent.click(within(popover).getByRole('button', { name: '50%' }))
@@ -245,8 +246,9 @@ describe('Timeline track controls', () => {
 
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.6)
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 1)
-    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.26)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.3)
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.15)
+    expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.26)
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0)
     expect(onQuickSendLevelChange).toHaveBeenCalledWith('track-1', 'send-reverb', 0.5)
     expect(onQuickSendModeChange).toHaveBeenCalledWith('track-1', 'send-reverb', 'pre')
@@ -910,7 +912,9 @@ describe('Timeline track controls', () => {
       .getByRole('button', { name: 'Select track: Track 1' })
       .closest('.timeline-track-controls__track')
     const stack = firstTrackGroup?.querySelector('.timeline-track-controls__automation-stack')
-    const picker = firstTrackGroup?.querySelector('.timeline-track-controls__automation-picker-wrap')
+    const picker = firstTrackGroup?.querySelector(
+      '.timeline-track-controls__automation-picker-wrap'
+    )
     const laneRows = firstTrackGroup?.querySelectorAll('.timeline-track-controls__automation-lane')
 
     expect(stack).toHaveClass('timeline-track-controls__automation-stack')
@@ -1014,9 +1018,9 @@ describe('Timeline track controls', () => {
         name: 'Open Sends automation submenu for Track 1',
       })
     ).toHaveAttribute('aria-haspopup', 'menu')
-    expect(
-      within(sendRegion).getByRole('menu', { name: 'Sends automation options' })
-    ).toHaveClass('timeline-automation-picker__submenu--right')
+    expect(within(sendRegion).getByRole('menu', { name: 'Sends automation options' })).toHaveClass(
+      'timeline-automation-picker__submenu--right'
+    )
 
     const addedVolume = within(picker).getByRole('button', {
       name: 'Volume automation already added for Track 1',
@@ -1105,6 +1109,33 @@ describe('Timeline track controls', () => {
     )
 
     expect(lane?.points).toHaveLength(1)
+  })
+
+  it('uses Alt/Option for fine automation point dragging', () => {
+    const onAutomationChange = vi.fn()
+
+    render(
+      <Timeline
+        timeline={createTimeline()}
+        selectedClipId={null}
+        onSelectedClipChange={vi.fn()}
+        automationVisible={true}
+        onAutomationChange={onAutomationChange}
+      />
+    )
+
+    const canvas = document.querySelector('canvas')!
+    fireEvent.mouseDown(canvas, { clientX: 280, clientY: 130 })
+    fireEvent.mouseMove(canvas, { clientX: 360, clientY: 122, altKey: true })
+    fireEvent.mouseUp(canvas)
+
+    const createdTimeline = onAutomationChange.mock.calls[0]?.[0] as TimelineState
+    const movedTimeline = onAutomationChange.mock.calls[1]?.[0] as TimelineState
+    const createdPoint = createdTimeline.tracks[0].automationLanes?.[0].points[0]
+    const movedPoint = movedTimeline.tracks[0].automationLanes?.[0].points[0]
+
+    expect(movedPoint!.beat - createdPoint!.beat).toBeGreaterThan(0)
+    expect(movedPoint!.beat - createdPoint!.beat).toBeLessThanOrEqual(0.5)
   })
 
   it('drags automation curve handles between points', () => {
@@ -1471,6 +1502,63 @@ describe('Timeline track controls', () => {
     })
 
     expect(onSelectedClipIdsChange).toHaveBeenCalledWith(['clip-1', 'clip-2'])
+  })
+
+  it('toggles clips in the current selection with command-click', () => {
+    const onSelectedClipIdsChange = vi.fn()
+    const timeline = createTimeline()
+    timeline.tracks[0].clips = [
+      createClip(
+        'clip-1',
+        'Clip 1',
+        { bars: 1, beats: 0, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+      createClip(
+        'clip-2',
+        'Clip 2',
+        { bars: 1, beats: 2, sixteenths: 0 },
+        { bars: 0, beats: 1, sixteenths: 0 },
+        '#99c9ff'
+      ),
+    ]
+
+    const { rerender } = render(
+      <Timeline
+        timeline={timeline}
+        selectedClipId="clip-2"
+        selectedClipIds={['clip-1', 'clip-2']}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 305,
+      clientY: 57,
+      metaKey: true,
+    })
+
+    expect(onSelectedClipIdsChange).toHaveBeenLastCalledWith(['clip-1'])
+
+    rerender(
+      <Timeline
+        timeline={timeline}
+        selectedClipId="clip-1"
+        selectedClipIds={['clip-1']}
+        onSelectedClipChange={vi.fn()}
+        onSelectedClipIdsChange={onSelectedClipIdsChange}
+      />
+    )
+
+    fireEvent.mouseDown(document.querySelector('canvas')!, {
+      clientX: 305,
+      clientY: 57,
+      ctrlKey: true,
+    })
+
+    expect(onSelectedClipIdsChange).toHaveBeenLastCalledWith(['clip-1', 'clip-2'])
   })
 
   it('moves selected clips together as a group', () => {

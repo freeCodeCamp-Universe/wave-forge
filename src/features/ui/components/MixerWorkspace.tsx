@@ -217,7 +217,7 @@ const MixerWorkspace = memo(
                 ...send,
                 destinationName: auxBusNames.get(send.destinationChannelId),
                 destinationColor: auxBusColors.get(send.destinationChannelId),
-            })) ?? [],
+              })) ?? [],
             outputChannelId: mixerChannel?.outputChannelId ?? mixerState.masterChannel.id,
             outputDestinations: mixerChannel ? getOutputDestinations(mixerChannel.id) : [],
           }
@@ -234,7 +234,7 @@ const MixerWorkspace = memo(
       )
     }, [trackListItems, trimmedSearchQuery])
     return (
-      <div className="mixer-workspace">
+      <div className="mixer-workspace" role="region" aria-label="Mixer">
         <div className="mixer-display-toolbar" aria-label="Mixer display mode">
           <button
             type="button"

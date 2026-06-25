@@ -7,13 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import {
-  ChevronDown,
-  ChevronRight,
-  Folder,
-  Route,
-  Snowflake,
-} from 'lucide-react'
+import { ChevronDown, ChevronRight, Folder, Route, Snowflake } from 'lucide-react'
 import { TrackMeter } from './TrackMeter'
 import { MixerInsertSlots, type MixerInsertEffectOption } from './MixerInsertSlots'
 import { MixerFader } from './MixerFader'
@@ -42,6 +36,75 @@ const TRACK_COLORS = [
   'var(--accent-yellow)',
   'var(--accent-red)',
 ]
+
+const MIXER_STRIP_CONTROL_SELECTOR = [
+  'button:not(:disabled)',
+  '[role="slider"]',
+  'select:not(:disabled)',
+  'summary',
+  'input:not(:disabled)',
+  '[tabindex]:not([tabindex="-1"])',
+].join(',')
+
+const isTextEntryTarget = (target: HTMLElement): boolean => {
+  const tagName = target.tagName.toLowerCase()
+
+  return (
+    tagName === 'input' ||
+    tagName === 'select' ||
+    tagName === 'textarea' ||
+    target.isContentEditable ||
+    target.getAttribute('contenteditable') === 'true'
+  )
+}
+
+const shouldPreserveArrowKeyBehavior = (target: HTMLElement): boolean =>
+  Boolean(target.closest('[role="slider"]')) || isTextEntryTarget(target)
+
+const getMixerStripControls = (strip: HTMLElement): HTMLElement[] =>
+  Array.from(strip.querySelectorAll<HTMLElement>(MIXER_STRIP_CONTROL_SELECTOR)).filter(
+    (control) => control !== strip && !control.closest('.track-strip')?.isSameNode(control)
+  )
+
+const getClosestMixerStripControl = (target: HTMLElement): HTMLElement | null =>
+  target.closest<HTMLElement>(MIXER_STRIP_CONTROL_SELECTOR)
+
+const focusSiblingMixerStrip = (strip: HTMLElement, direction: 1 | -1): void => {
+  const panel = strip.closest('.daw-tracks-panel')
+  const strips = Array.from(
+    panel?.querySelectorAll<HTMLElement>('.track-strip[tabindex="0"]') ?? []
+  )
+  const currentIndex = strips.indexOf(strip)
+  if (currentIndex === -1 || strips.length === 0) return
+
+  const nextIndex = (currentIndex + direction + strips.length) % strips.length
+  strips[nextIndex]?.focus()
+}
+
+const focusMixerStripControl = (
+  strip: HTMLElement,
+  target: HTMLElement,
+  direction: 1 | -1
+): boolean => {
+  if (shouldPreserveArrowKeyBehavior(target)) return false
+
+  const controls = getMixerStripControls(strip)
+  if (controls.length === 0) return false
+
+  const currentControl = getClosestMixerStripControl(target)
+  const currentIndex = currentControl ? controls.indexOf(currentControl) : -1
+  const nextIndex =
+    currentIndex === -1
+      ? direction === 1
+        ? 0
+        : controls.length - 1
+      : Math.max(0, Math.min(controls.length - 1, currentIndex + direction))
+
+  if (nextIndex === currentIndex) return false
+
+  controls[nextIndex]?.focus()
+  return true
+}
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
@@ -206,7 +269,7 @@ const MixerSendLevelControl = ({ label, value, onChange }: MixerSendLevelControl
 
     const rect = rail.getBoundingClientRect()
     const width = rect.width || 1
-    const nextLevel = event.shiftKey
+    const nextLevel = event.altKey
       ? dragStartRef.current.value + ((event.clientX - dragStartRef.current.clientX) / width) * 0.35
       : (event.clientX - rect.left) / width
 
@@ -220,7 +283,7 @@ const MixerSendLevelControl = ({ label, value, onChange }: MixerSendLevelControl
     dragStartRef.current = { clientX: event.clientX, value: levelValue }
     setIsDragging(true)
     event.currentTarget.setPointerCapture?.(event.pointerId)
-    if (!event.shiftKey) updateFromPointer(event)
+    if (!event.altKey) updateFromPointer(event)
   }
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -233,7 +296,7 @@ const MixerSendLevelControl = ({ label, value, onChange }: MixerSendLevelControl
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     let nextLevel: number | null = null
-    const step = event.shiftKey || event.altKey ? 0.01 : 0.05
+    const step = event.altKey ? 0.01 : event.shiftKey ? 0.1 : 0.05
 
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
       nextLevel = levelValue - step
@@ -331,11 +394,11 @@ const TrackPanControl = ({
 
     const rect = rail.getBoundingClientRect()
     const width = rect.width || 1
-    const rawPan = event.shiftKey
+    const rawPan = event.altKey
       ? dragStartRef.current.value + ((event.clientX - dragStartRef.current.clientX) / width) * 0.5
       : ((event.clientX - rect.left) / width) * 2 - 1
 
-    commitPan(applyPanCenterDetent(rawPan, event.shiftKey))
+    commitPan(applyPanCenterDetent(rawPan, event.altKey))
   }
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
@@ -347,7 +410,7 @@ const TrackPanControl = ({
     setIsReturningToCenter(false)
     event.currentTarget.setPointerCapture?.(event.pointerId)
     onContinuousChangeStart?.()
-    if (!event.shiftKey) updateFromPointer(event)
+    if (!event.altKey) updateFromPointer(event)
   }
 
   const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
@@ -361,7 +424,7 @@ const TrackPanControl = ({
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     let nextPan: number | null = null
-    const step = event.shiftKey || event.altKey ? 0.01 : 0.05
+    const step = event.altKey ? 0.01 : event.shiftKey ? 0.1 : 0.05
 
     if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
       nextPan = panValue - step
@@ -617,7 +680,31 @@ export const TrackList = memo(
               role="button"
               tabIndex={0}
               onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') onSelectTrack?.(track.id)
+                if (e.key === 'Tab') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  focusSiblingMixerStrip(e.currentTarget, e.shiftKey ? -1 : 1)
+                  return
+                }
+
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault()
+                  onSelectTrack?.(track.id)
+                  return
+                }
+
+                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                  const didFocusControl = focusMixerStripControl(
+                    e.currentTarget,
+                    e.target as HTMLElement,
+                    e.key === 'ArrowDown' ? 1 : -1
+                  )
+
+                  if (didFocusControl) {
+                    e.preventDefault()
+                    e.stopPropagation()
+                  }
+                }
               }}
             >
               <div className="track-strip__name">
@@ -770,6 +857,38 @@ export const TrackList = memo(
                     {track.sends && track.sends.length > 0 ? (
                       track.sends.map((send) => {
                         const destinationLabel = send.destinationName ?? send.destinationChannelId
+                        const currentSendMode = send.mode ?? 'post'
+                        const commitSendMode = (mode: MixerSendMode) => {
+                          onSendModeChange?.(track.id, send.id, mode)
+                        }
+                        const handleSendModeKeyDown = (event: KeyboardEvent<HTMLSpanElement>) => {
+                          let nextMode: MixerSendMode | null = null
+
+                          if (event.key === 'ArrowLeft') {
+                            nextMode = 'pre'
+                          } else if (event.key === 'ArrowRight') {
+                            nextMode = 'post'
+                          } else if (event.key === ' ' || event.key === 'Spacebar') {
+                            nextMode = currentSendMode === 'pre' ? 'post' : 'pre'
+                          } else if (event.key === 'Enter') {
+                            const focusedMode = (event.target as HTMLElement).closest<HTMLElement>(
+                              '[data-send-mode]'
+                            )?.dataset.sendMode
+                            nextMode =
+                              focusedMode === 'pre' || focusedMode === 'post'
+                                ? focusedMode
+                                : currentSendMode
+                          }
+
+                          if (!nextMode) return
+
+                          event.preventDefault()
+                          event.stopPropagation()
+                          commitSendMode(nextMode)
+                          event.currentTarget
+                            .querySelector<HTMLElement>(`[data-send-mode="${nextMode}"]`)
+                            ?.focus()
+                        }
                         const destinationStyle = {
                           '--send-destination-color':
                             send.destinationColor ?? 'var(--accent-blue, #99c9ff)',
@@ -779,10 +898,7 @@ export const TrackList = memo(
                           <label className="mixer-send" key={send.id}>
                             <span className="mixer-send__header">
                               <span className="mixer-send__destination" style={destinationStyle}>
-                                <span
-                                  className="mixer-send__destination-chip"
-                                  aria-hidden="true"
-                                />
+                                <span className="mixer-send__destination-chip" aria-hidden="true" />
                                 {destinationLabel}
                               </span>
                               <span className="mixer-send__value">
@@ -792,29 +908,25 @@ export const TrackList = memo(
                             <MixerSendLevelControl
                               value={send.level}
                               label={`${track.name} send to ${destinationLabel}`}
-                              onChange={(level) =>
-                                onSendLevelChange?.(
-                                  track.id,
-                                  send.id,
-                                  level
-                                )
-                              }
+                              onChange={(level) => onSendLevelChange?.(track.id, send.id, level)}
                             />
                             <span
                               className="mixer-send__mode"
                               role="group"
                               aria-label={`${track.name} ${destinationLabel} send mode`}
+                              onKeyDown={handleSendModeKeyDown}
                             >
                               {(['pre', 'post'] as const).map((mode) => (
                                 <button
-                                  className={`mixer-send__mode-option${(send.mode ?? 'post') === mode ? ' mixer-send__mode-option--active' : ''}`}
+                                  className={`mixer-send__mode-option${currentSendMode === mode ? ' mixer-send__mode-option--active' : ''}`}
                                   type="button"
+                                  data-send-mode={mode}
                                   aria-label={`${track.name} ${destinationLabel} ${mode} send mode`}
-                                  aria-pressed={(send.mode ?? 'post') === mode}
+                                  aria-pressed={currentSendMode === mode}
                                   key={mode}
                                   onClick={(event) => {
                                     event.stopPropagation()
-                                    onSendModeChange?.(track.id, send.id, mode)
+                                    commitSendMode(mode)
                                   }}
                                 >
                                   {mode.toUpperCase()}

@@ -27,12 +27,7 @@ import {
   getTrackTop,
 } from './TimelineCanvas'
 import { RecordingWaveformPreview } from './RecordingWaveformPreview'
-import type {
-  AutomationTarget,
-  Clip,
-  TimelineState,
-  TimePosition,
-} from '../types'
+import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../types'
 import {
   getMeasureBeatLength,
   beatsToTimePosition,
@@ -84,12 +79,7 @@ type TimelineQuickSendControls = {
   destinations: TimelineQuickSendDestination[]
 }
 
-type AutomationPickerGroupName =
-  | 'Track'
-  | 'EQ'
-  | 'Sends'
-  | 'Devices'
-  | 'Other'
+type AutomationPickerGroupName = 'Track' | 'EQ' | 'Sends' | 'Devices' | 'Other'
 
 type AutomationPickerOption = {
   target: AutomationTarget
@@ -1181,13 +1171,13 @@ export const Timeline = ({
                           onKeyDown={(event) => {
                             if (!activeQuickSend) return
 
-                            const smallStep = event.shiftKey ? 0.1 : 0.01
+                            const step = event.altKey ? 0.01 : event.shiftKey ? 0.1 : 0.05
                             let nextLevel: number | null = null
 
                             if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
-                              nextLevel = activeQuickSend.level - smallStep
+                              nextLevel = activeQuickSend.level - step
                             } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
-                              nextLevel = activeQuickSend.level + smallStep
+                              nextLevel = activeQuickSend.level + step
                             } else if (event.key === 'Home') {
                               nextLevel = 0
                             } else if (event.key === 'End') {
@@ -1209,7 +1199,10 @@ export const Timeline = ({
                             <span className="timeline-quick-send__level-thumb" />
                           </span>
                         </div>
-                        <div className="timeline-quick-send__presets" aria-label="Send level presets">
+                        <div
+                          className="timeline-quick-send__presets"
+                          aria-label="Send level presets"
+                        >
                           {QUICK_SEND_LEVEL_PRESETS.map((level) => (
                             <button
                               key={level}

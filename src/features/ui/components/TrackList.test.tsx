@@ -241,6 +241,74 @@ describe('TrackList', () => {
     )
   })
 
+  it('navigates mixer strips with Tab and Shift+Tab and selects the focused strip with Enter', () => {
+    const onSelectTrack = vi.fn()
+    render(
+      <TrackList
+        tracks={[
+          createTrack({ id: 'track-1', name: 'Track 1' }),
+          createTrack({ id: 'track-2', name: 'Track 2' }),
+          createTrack({ id: 'track-3', name: 'Track 3' }),
+        ]}
+        onSelectTrack={onSelectTrack}
+      />
+    )
+
+    const firstStrip = screen.getByText('Track 1').closest('.track-strip') as HTMLElement
+    const secondStrip = screen.getByText('Track 2').closest('.track-strip') as HTMLElement
+    const thirdStrip = screen.getByText('Track 3').closest('.track-strip') as HTMLElement
+
+    firstStrip.focus()
+    fireEvent.keyDown(firstStrip, { key: 'Tab' })
+    expect(secondStrip).toHaveFocus()
+
+    fireEvent.keyDown(secondStrip, { key: 'Tab', shiftKey: true })
+    expect(firstStrip).toHaveFocus()
+
+    fireEvent.keyDown(firstStrip, { key: 'Tab', shiftKey: true })
+    expect(thirdStrip).toHaveFocus()
+
+    fireEvent.keyDown(thirdStrip, { key: 'Enter' })
+    expect(onSelectTrack).toHaveBeenCalledWith('track-3')
+  })
+
+  it('moves through mixer strip controls with ArrowUp and ArrowDown', () => {
+    render(<TrackList tracks={[createTrack({ id: 'track-1', name: 'Track 1' })]} />)
+
+    const strip = screen.getByText('Track 1').closest('.track-strip') as HTMLElement
+    const arm = screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
+    const mute = screen.getByRole('button', { name: 'Mute Track 1' })
+
+    strip.focus()
+    fireEvent.keyDown(strip, { key: 'ArrowDown' })
+    expect(arm).toHaveFocus()
+
+    fireEvent.keyDown(arm, { key: 'ArrowDown' })
+    expect(mute).toHaveFocus()
+
+    fireEvent.keyDown(mute, { key: 'ArrowUp' })
+    expect(arm).toHaveFocus()
+  })
+
+  it('preserves slider arrow key behavior inside mixer strips', () => {
+    const onVolumeChange = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[createTrack({ id: 'track-1', name: 'Track 1', volume: 0.5 })]}
+        onVolumeChange={onVolumeChange}
+      />
+    )
+
+    const fader = screen.getByRole('slider', { name: 'Track 1 volume' })
+
+    fader.focus()
+    fireEvent.keyDown(fader, { key: 'ArrowUp' })
+
+    expect(fader).toHaveFocus()
+    expect(onVolumeChange).toHaveBeenCalledWith('track-1', 0.51)
+  })
+
   it('renders the mixer channel edge color from the track color', () => {
     render(<TrackList tracks={[createTrack({ color: '#acd157' })]} />)
 
@@ -324,7 +392,9 @@ describe('TrackList', () => {
 
     expect(screen.getByText('Track 1')).toBeInTheDocument()
     expect(screen.getByLabelText('Track 1 pan')).toBeInTheDocument()
-    expect(container.querySelector('.track-strip--compact .track-pan-control--compact')).not.toBeNull()
+    expect(
+      container.querySelector('.track-strip--compact .track-pan-control--compact')
+    ).not.toBeNull()
     expect(container.querySelector('.track-strip--compact .track-pan-control__value')).toBeNull()
     expect(screen.getByLabelText('Track 1 volume')).toBeInTheDocument()
     expect(
@@ -341,7 +411,9 @@ describe('TrackList', () => {
     expect(bodySections[1]).toContain('track-strip__section--meter')
     expect(bodySections[2]).toContain('track-strip__section--fader')
     expect(bodySections[3]).toContain('track-strip__section--pan')
-    expect(container.querySelector('.track-strip--compact .track-strip__section--fader')).not.toBeNull()
+    expect(
+      container.querySelector('.track-strip--compact .track-strip__section--fader')
+    ).not.toBeNull()
     expect(
       container.querySelector('.track-strip--compact .track-strip__section--fader .mixer-fader')
     ).not.toBeNull()
@@ -485,7 +557,10 @@ describe('TrackList', () => {
       toJSON: () => ({}),
     })
     Object.defineProperty(sendLevel, 'setPointerCapture', { configurable: true, value: vi.fn() })
-    Object.defineProperty(sendLevel, 'releasePointerCapture', { configurable: true, value: vi.fn() })
+    Object.defineProperty(sendLevel, 'releasePointerCapture', {
+      configurable: true,
+      value: vi.fn(),
+    })
 
     expect(sendLevel).toHaveAttribute('aria-valuetext', '20%')
 
@@ -574,11 +649,14 @@ describe('TrackList', () => {
     expect(send?.querySelector('.mixer-send__destination-chip')).not.toBeNull()
     expect(send?.querySelector('.mixer-send__value')).toHaveTextContent('42%')
     expect(send?.querySelector('.mixer-send__flow')).toBeNull()
-    expect(within(send as HTMLElement).getByRole('slider', { name: 'Track 1 send to Reverb' }))
-      .toBeInTheDocument()
-    expect(within(send as HTMLElement).getByRole('button', {
-      name: 'Track 1 Reverb pre send mode',
-    })).toHaveAttribute('aria-pressed', 'true')
+    expect(
+      within(send as HTMLElement).getByRole('slider', { name: 'Track 1 send to Reverb' })
+    ).toBeInTheDocument()
+    expect(
+      within(send as HTMLElement).getByRole('button', {
+        name: 'Track 1 Reverb pre send mode',
+      })
+    ).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('updates send mode from the segmented mixer send control', () => {
@@ -607,6 +685,59 @@ describe('TrackList', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' }))
 
     expect(onSendModeChange).toHaveBeenCalledWith('track-1', 'send-1', 'pre')
+  })
+
+  it('supports keyboard control for the PRE/POST mixer send segment', () => {
+    const onSendModeChange = vi.fn()
+    const renderTrackList = (mode: 'pre' | 'post') => (
+      <TrackList
+        tracks={[
+          createTrack({
+            sends: [
+              {
+                id: 'send-1',
+                destinationChannelId: 'aux-reverb',
+                destinationName: 'Reverb',
+                level: 0.42,
+                muted: false,
+                mode,
+              },
+            ],
+          }),
+        ]}
+        onSendModeChange={onSendModeChange}
+      />
+    )
+
+    const { rerender } = render(renderTrackList('post'))
+
+    let preMode = screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' })
+    let postMode = screen.getByRole('button', { name: 'Track 1 Reverb post send mode' })
+
+    fireEvent.keyDown(postMode, { key: 'ArrowLeft' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'pre')
+    expect(preMode).toHaveFocus()
+
+    fireEvent.keyDown(preMode, { key: 'ArrowRight' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'post')
+    expect(postMode).toHaveFocus()
+
+    fireEvent.keyDown(postMode, { key: ' ' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'pre')
+
+    fireEvent.keyDown(preMode, { key: 'Enter' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'pre')
+
+    rerender(renderTrackList('pre'))
+
+    preMode = screen.getByRole('button', { name: 'Track 1 Reverb pre send mode' })
+    postMode = screen.getByRole('button', { name: 'Track 1 Reverb post send mode' })
+
+    fireEvent.keyDown(preMode, { key: 'Spacebar' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'post')
+
+    fireEvent.keyDown(postMode, { key: 'Enter' })
+    expect(onSendModeChange).toHaveBeenLastCalledWith('track-1', 'send-1', 'post')
   })
 
   it('marks the selected mixer send mode as active for both PRE and POST', () => {
@@ -689,11 +820,11 @@ describe('TrackList', () => {
 
     fireEvent(
       sendLevel,
-      new MouseEvent('pointerdown', { bubbles: true, clientX: 50, shiftKey: true })
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 50, altKey: true })
     )
     fireEvent(
       sendLevel,
-      new MouseEvent('pointermove', { bubbles: true, clientX: 70, shiftKey: true })
+      new MouseEvent('pointermove', { bubbles: true, clientX: 70, altKey: true })
     )
 
     expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.47)
@@ -727,6 +858,12 @@ describe('TrackList', () => {
       key: 'ArrowLeft',
       shiftKey: true,
     })
+    expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.4)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 send to Reverb' }), {
+      key: 'ArrowLeft',
+      altKey: true,
+    })
     expect(onSendLevelChange).toHaveBeenLastCalledWith('track-1', 'send-1', 0.49)
 
     fireEvent.doubleClick(screen.getByRole('slider', { name: 'Track 1 send to Reverb' }))
@@ -754,18 +891,27 @@ describe('TrackList', () => {
     })
     Object.defineProperty(pan, 'setPointerCapture', { configurable: true, value: vi.fn() })
 
-    fireEvent(
-      pan,
-      new MouseEvent('pointerdown', { bubbles: true, clientX: 50, shiftKey: true })
-    )
-    fireEvent(
-      pan,
-      new MouseEvent('pointermove', { bubbles: true, clientX: 70, shiftKey: true })
-    )
+    fireEvent(pan, new MouseEvent('pointerdown', { bubbles: true, clientX: 50, altKey: true }))
+    fireEvent(pan, new MouseEvent('pointermove', { bubbles: true, clientX: 70, altKey: true }))
 
     expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0.5)
 
     rerender(<TrackList tracks={[createTrack({ pan: 0 })]} onPanChange={onPanChange} />)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'ArrowRight' })
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0.05)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), {
+      key: 'ArrowRight',
+      shiftKey: true,
+    })
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0.1)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), {
+      key: 'ArrowLeft',
+      altKey: true,
+    })
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', -0.01)
 
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'End' })
     expect(onPanChange).toHaveBeenLastCalledWith('track-1', 1)

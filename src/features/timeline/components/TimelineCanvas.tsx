@@ -61,6 +61,8 @@ const MAX_CLIP_OVERLAP_LANES = 3
 const AUTOMATION_TOOLTIP_WIDTH = 120
 const AUTOMATION_TOOLTIP_HEIGHT = 24
 const AUTOMATION_TOOLTIP_OFFSET = 12
+const AUTOMATION_FINE_DRAG_SCALE = 0.25
+const AUTOMATION_COARSE_DRAG_SCALE = 2
 const TIMELINE_COLORS = {
   surface: '#1b1b32',
   surfaceSoft: '#202038',
@@ -2787,12 +2789,15 @@ export const TimelineCanvas = ({
     target: AutomationTarget
     laneId: string
     pointId: string
+    startX: number
+    startY: number
   } | null>(null)
   const automationCurveDragRef = useRef<{
     target: AutomationTarget
     laneId: string
     pointId: string
     nextPointId: string
+    startY: number
   } | null>(null)
   const selectedAutomationPointRef = useRef<{
     target: AutomationTarget
@@ -2909,8 +2914,29 @@ export const TimelineCanvas = ({
     onAutomationChangeRef.current?.(nextTimeline)
   }, [])
 
+  const getAdjustedAutomationDragPosition = useCallback(
+    (
+      drag: { startX: number; startY: number },
+      x: number,
+      y: number,
+      event: React.MouseEvent<HTMLCanvasElement>
+    ) => {
+      const scale = event.altKey
+        ? AUTOMATION_FINE_DRAG_SCALE
+        : event.shiftKey
+          ? AUTOMATION_COARSE_DRAG_SCALE
+          : 1
+
+      return {
+        x: drag.startX + (x - drag.startX) * scale,
+        y: drag.startY + (y - drag.startY) * scale,
+      }
+    },
+    []
+  )
+
   const updateDraggedAutomationPoint = useCallback(
-    (x: number, y: number) => {
+    (x: number, y: number, event: React.MouseEvent<HTMLCanvasElement>) => {
       const drag = automationDragRef.current
       if (!drag) return
 
@@ -2928,21 +2954,23 @@ export const TimelineCanvas = ({
       ].find((rect) => rect.laneId === drag.laneId)
       if (!laneRect) return
 
+      const adjustedPos = getAdjustedAutomationDragPosition(drag, x, y, event)
       const beat = onSnapEnabled
-        ? Math.round(Math.max(0, gridXToTime(x, viewportRef.current)) / SNAP_RESOLUTION) *
-          SNAP_RESOLUTION
-        : Math.max(0, gridXToTime(x, viewportRef.current))
-      const value = getAutomationValueFromY(y, laneRect)
+        ? Math.round(
+            Math.max(0, gridXToTime(adjustedPos.x, viewportRef.current)) / SNAP_RESOLUTION
+          ) * SNAP_RESOLUTION
+        : Math.max(0, gridXToTime(adjustedPos.x, viewportRef.current))
+      const value = getAutomationValueFromY(adjustedPos.y, laneRect)
 
       commitAutomationTimeline(
         updateAutomationPoint(timelineRef.current, drag.target, drag.pointId, beat, value)
       )
     },
-    [commitAutomationTimeline, onSnapEnabled]
+    [commitAutomationTimeline, getAdjustedAutomationDragPosition, onSnapEnabled]
   )
 
   const updateDraggedAutomationCurve = useCallback(
-    (y: number) => {
+    (y: number, event: React.MouseEvent<HTMLCanvasElement>) => {
       const drag = automationCurveDragRef.current
       if (!drag) return
 
@@ -2966,12 +2994,21 @@ export const TimelineCanvas = ({
       const next = points.find((point) => point.id === drag.nextPointId)
       if (!current || !next) return
 
+      const adjustedY =
+        drag.startY +
+        (y - drag.startY) *
+          (event.altKey
+            ? AUTOMATION_FINE_DRAG_SCALE
+            : event.shiftKey
+              ? AUTOMATION_COARSE_DRAG_SCALE
+              : 1)
+
       commitAutomationTimeline(
         updateAutomationPointCurve(
           timelineRef.current,
           drag.target,
           drag.pointId,
-          getAutomationCurveAmountFromY(y, current, next, laneRect)
+          getAutomationCurveAmountFromY(adjustedY, current, next, laneRect)
         )
       )
     },
@@ -3317,8 +3354,9 @@ export const TimelineCanvas = ({
             laneId: laneRect.laneId,
             pointId: curveHandle.id,
             nextPointId: nextCurvePoint.id,
+            startY: pos.y,
           }
-          updateDraggedAutomationCurve(pos.y)
+          updateDraggedAutomationCurve(pos.y, e)
           canvasRef.current!.style.cursor = 'ns-resize'
           return
         }
@@ -3349,6 +3387,8 @@ export const TimelineCanvas = ({
           target: laneRect.target,
           laneId: laneRect.laneId,
           pointId,
+          startX: pos.x,
+          startY: pos.y,
         }
         updateAutomationTooltip(
           pos,
@@ -3606,16 +3646,22 @@ export const TimelineCanvas = ({
             automationLaneTargetsByTrackRef.current
           ),
         ].find((rect) => rect.laneId === drag.laneId)
-        updateDraggedAutomationPoint(pos.x, pos.y)
+        updateDraggedAutomationPoint(pos.x, pos.y, e)
         if (laneRect) {
-          updateAutomationTooltip(pos, laneRect, getAutomationValueFromY(pos.y, laneRect), true)
+          const adjustedPos = getAdjustedAutomationDragPosition(drag, pos.x, pos.y, e)
+          updateAutomationTooltip(
+            pos,
+            laneRect,
+            getAutomationValueFromY(adjustedPos.y, laneRect),
+            true
+          )
         }
         canvasRef.current!.style.cursor = 'crosshair'
         return
       }
 
       if (automationCurveDragRef.current) {
-        updateDraggedAutomationCurve(pos.y)
+        updateDraggedAutomationCurve(pos.y, e)
         canvasRef.current!.style.cursor = 'ns-resize'
         return
       }

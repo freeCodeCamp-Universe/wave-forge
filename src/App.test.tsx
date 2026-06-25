@@ -1091,6 +1091,28 @@ describe('App undo and redo history', () => {
     expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
   })
 
+  it('orders keyboard navigation by workspace, inspector, mixer, then transport', async () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+
+    const timeline = screen.getByRole('region', { name: 'Timeline' })
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    const mixerTab = screen.getByRole('button', { name: 'Mixer' })
+    const transport = screen.getByRole('region', { name: 'Transport' })
+    const precedes = (before: Element, after: Element) =>
+      Boolean(before.compareDocumentPosition(after) & Node.DOCUMENT_POSITION_FOLLOWING)
+
+    expect(precedes(timeline, inspector)).toBe(true)
+    expect(precedes(inspector, mixerTab)).toBe(true)
+    expect(precedes(mixerTab, transport)).toBe(true)
+
+    fireEvent.click(mixerTab)
+    await waitFor(() => expect(screen.getByRole('region', { name: 'Mixer' })).toBeInTheDocument())
+
+    expect(precedes(screen.getByRole('region', { name: 'Mixer' }), transport)).toBe(true)
+  })
+
   it('shows the right inspector only when a track or clip is selected', async () => {
     render(<App />)
 

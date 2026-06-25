@@ -1419,6 +1419,7 @@
 }
 
 .daw-container {
+  position: relative;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1427,7 +1428,172 @@
   overflow: hidden;
 }
 
+.keyboard-shortcut-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  pointer-events: none;
+  display: grid;
+  grid-template-columns: minmax(11rem, 0.9fr) minmax(16rem, 1.25fr) minmax(11rem, 0.9fr);
+  grid-template-rows: minmax(4.5rem, auto) 1fr minmax(5rem, auto);
+  gap: 0.75rem;
+  padding: 0.8rem 1rem 1rem;
+  background:
+    linear-gradient(180deg, rgba(10, 10, 35, 0.24), rgba(10, 10, 35, 0.08) 42%),
+    linear-gradient(90deg, rgba(10, 10, 35, 0.18), rgba(10, 10, 35, 0));
+  animation: keyboard-shortcut-overlay-fade 0.12s ease-out;
+}
+
+.keyboard-shortcut-overlay__panel {
+  align-self: start;
+  width: min(100%, 18rem);
+  border: 1px solid rgba(153, 201, 255, 0.34);
+  border-radius: 6px;
+  background: rgba(27, 27, 50, 0.92);
+  box-shadow: 0 0 0 1px rgba(10, 10, 35, 0.82);
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  opacity: 0.96;
+}
+
+.keyboard-shortcut-overlay__panel--transport {
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: center;
+}
+
+.keyboard-shortcut-overlay__panel--timeline {
+  grid-column: 1;
+  grid-row: 2;
+  justify-self: start;
+  align-self: center;
+}
+
+.keyboard-shortcut-overlay__panel--mixer {
+  grid-column: 3;
+  grid-row: 2;
+  justify-self: end;
+  align-self: center;
+}
+
+.keyboard-shortcut-overlay__panel--piano {
+  grid-column: 2;
+  grid-row: 3;
+  justify-self: center;
+  align-self: end;
+}
+
+.keyboard-shortcut-overlay--mixer .keyboard-shortcut-overlay__panel--mixer,
+.keyboard-shortcut-overlay--arrangement .keyboard-shortcut-overlay__panel--timeline,
+.keyboard-shortcut-overlay--piano .keyboard-shortcut-overlay__panel--piano,
+.keyboard-shortcut-overlay--drum .keyboard-shortcut-overlay__panel--piano {
+  border-color: rgba(153, 201, 255, 0.64);
+  background: rgba(42, 42, 64, 0.96);
+}
+
+.keyboard-shortcut-overlay__title {
+  border-bottom: 1px solid rgba(153, 201, 255, 0.18);
+  color: #99c9ff;
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  line-height: 1;
+  padding: 0.48rem 0.55rem 0.38rem;
+  text-transform: uppercase;
+}
+
+.keyboard-shortcut-overlay__hints {
+  display: grid;
+  gap: 0.28rem;
+  padding: 0.48rem 0.55rem 0.55rem;
+}
+
+.keyboard-shortcut-overlay__hint {
+  display: grid;
+  grid-template-columns: minmax(4.6rem, max-content) 1fr;
+  align-items: center;
+  gap: 0.48rem;
+  color: var(--secondary-color);
+  font-size: 0.62rem;
+  line-height: 1.2;
+}
+
+.keyboard-shortcut-overlay__hint kbd {
+  min-width: 2rem;
+  border: 1px solid rgba(223, 223, 226, 0.22);
+  border-radius: 4px;
+  background: rgba(10, 10, 35, 0.76);
+  color: var(--primary-color);
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.24rem 0.34rem;
+  text-align: center;
+}
+
+.keyboard-shortcut-overlay__hint span {
+  color: var(--secondary-color);
+  overflow-wrap: anywhere;
+}
+
+@keyframes keyboard-shortcut-overlay-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 840px) {
+  .keyboard-shortcut-overlay {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, auto));
+    align-content: space-between;
+    padding: 0.55rem;
+  }
+
+  .keyboard-shortcut-overlay__panel {
+    width: 100%;
+  }
+
+  .keyboard-shortcut-overlay__panel--transport,
+  .keyboard-shortcut-overlay__panel--timeline,
+  .keyboard-shortcut-overlay__panel--mixer,
+  .keyboard-shortcut-overlay__panel--piano {
+    align-self: start;
+    justify-self: stretch;
+  }
+
+  .keyboard-shortcut-overlay__panel--transport {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .keyboard-shortcut-overlay__panel--timeline {
+    grid-column: 2;
+    grid-row: 1;
+  }
+
+  .keyboard-shortcut-overlay__panel--mixer {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .keyboard-shortcut-overlay__panel--piano {
+    grid-column: 2;
+    grid-row: 2;
+  }
+
+  .keyboard-shortcut-overlay__hint {
+    grid-template-columns: minmax(3.5rem, max-content) 1fr;
+  }
+}
+
 .daw-toolbar {
+  order: 1;
   min-height: 72px;
   flex-shrink: 0;
   background: var(--secondary-background);
@@ -1442,6 +1608,7 @@
 }
 
 .daw-workspace {
+  order: 3;
   flex: 1 1 0;
   display: flex;
   /* Required so flex children with height:100% resolve to a pixel value */
@@ -2940,8 +3107,8 @@
   height: var(--pan-line-height);
   border: 1px solid rgba(153, 201, 255, 0.24);
   border-radius: 999px;
-  background: linear-gradient(180deg, rgba(245, 246, 247, 0.06), transparent),
-    rgba(10, 10, 35, 0.96);
+  background:
+    linear-gradient(180deg, rgba(245, 246, 247, 0.06), transparent), rgba(10, 10, 35, 0.96);
   box-shadow:
     inset 0 1px 1px rgba(0, 0, 0, 0.48),
     0 1px 0 rgba(245, 246, 247, 0.04);
@@ -2976,8 +3143,12 @@
   height: var(--pan-indicator-size);
   border: 2px solid rgba(245, 246, 247, 0.94);
   border-radius: 50%;
-  background:
-    linear-gradient(180deg, rgba(245, 246, 247, 0.96), rgba(153, 201, 255, 0.94) 42%, rgba(54, 112, 184, 0.98));
+  background: linear-gradient(
+    180deg,
+    rgba(245, 246, 247, 0.96),
+    rgba(153, 201, 255, 0.94) 42%,
+    rgba(54, 112, 184, 0.98)
+  );
   box-shadow:
     0 2px 5px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(10, 10, 35, 0.75),
@@ -3426,8 +3597,7 @@ button.mixer-slot:focus-visible,
   border: 1px solid rgba(153, 201, 255, 0.18);
   border-radius: 5px;
   background:
-    linear-gradient(180deg, rgba(245, 246, 247, 0.03), transparent 34%),
-    rgba(10, 10, 35, 0.72);
+    linear-gradient(180deg, rgba(245, 246, 247, 0.03), transparent 34%), rgba(10, 10, 35, 0.72);
   box-shadow:
     inset 0 1px 0 rgba(245, 246, 247, 0.04),
     inset 0 -1px 0 rgba(10, 10, 35, 0.6);
@@ -3440,8 +3610,7 @@ button.mixer-slot:focus-visible,
 .mixer-send:focus-within {
   border-color: rgba(153, 201, 255, 0.38);
   background:
-    linear-gradient(180deg, rgba(153, 201, 255, 0.06), transparent 38%),
-    rgba(27, 27, 50, 0.86);
+    linear-gradient(180deg, rgba(153, 201, 255, 0.06), transparent 38%), rgba(27, 27, 50, 0.86);
 }
 
 .mixer-send__header {
@@ -3478,7 +3647,12 @@ button.mixer-slot:focus-visible,
   background: var(--send-destination-color, var(--accent-blue, #99c9ff));
   box-shadow:
     0 0 0 1px rgba(10, 10, 35, 0.72),
-    0 0 8px color-mix(in srgb, var(--send-destination-color, var(--accent-blue, #99c9ff)) 34%, transparent);
+    0 0 8px
+      color-mix(
+        in srgb,
+        var(--send-destination-color, var(--accent-blue, #99c9ff)) 34%,
+        transparent
+      );
 }
 
 .mixer-send__value {
@@ -3521,8 +3695,8 @@ button.mixer-slot:focus-visible,
 
 .mixer-send-level__line {
   border: 1px solid rgba(153, 201, 255, 0.24);
-  background: linear-gradient(180deg, rgba(245, 246, 247, 0.06), transparent),
-    rgba(10, 10, 35, 0.96);
+  background:
+    linear-gradient(180deg, rgba(245, 246, 247, 0.06), transparent), rgba(10, 10, 35, 0.96);
   box-shadow:
     inset 0 1px 1px rgba(0, 0, 0, 0.55),
     0 1px 0 rgba(245, 246, 247, 0.04);
@@ -3542,8 +3716,12 @@ button.mixer-slot:focus-visible,
   height: 13px;
   border: 2px solid rgba(245, 246, 247, 0.92);
   border-radius: 50%;
-  background:
-    linear-gradient(180deg, rgba(245, 246, 247, 0.96), rgba(153, 201, 255, 0.94) 44%, rgba(54, 112, 184, 0.98));
+  background: linear-gradient(
+    180deg,
+    rgba(245, 246, 247, 0.96),
+    rgba(153, 201, 255, 0.94) 44%,
+    rgba(54, 112, 184, 0.98)
+  );
   box-shadow:
     0 2px 5px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(10, 10, 35, 0.75),
@@ -7285,6 +7463,7 @@ button.mixer-slot:focus-visible,
 
 /* Workspace Tabs */
 .workspace-tabs {
+  order: 2;
   display: flex;
   align-items: center;
   justify-content: flex-start;

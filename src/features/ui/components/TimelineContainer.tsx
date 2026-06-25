@@ -1,10 +1,5 @@
 import { memo, type RefObject } from 'react'
-import type {
-  AutomationTarget,
-  Clip,
-  TimelineState,
-  TimePosition,
-} from '../../timeline/types'
+import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../../timeline/types'
 import { Timeline } from '../../timeline/components'
 import type { TimelineMarkerCommand, TimelineViewCommand } from '../../timeline/components'
 import type { RecordingStateName } from '../hooks/useRecording'
@@ -138,7 +133,7 @@ export const TimelineContainer = memo(function TimelineContainer({
 
   if (timeline.tracks.length === 0) {
     return (
-      <div className="daw-timeline-panel">
+      <div className="daw-timeline-panel" role="region" aria-label="Timeline">
         <div className="timeline-empty">
           <span className="timeline-hint">{emptyHint}</span>
         </div>
@@ -147,7 +142,11 @@ export const TimelineContainer = memo(function TimelineContainer({
   }
 
   return (
-    <div className="daw-timeline-panel daw-timeline-panel--canvas">
+    <div
+      className="daw-timeline-panel daw-timeline-panel--canvas"
+      role="region"
+      aria-label="Timeline"
+    >
       <Timeline
         timeline={timeline}
         playheadBeat={playheadBeat}

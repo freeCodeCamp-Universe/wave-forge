@@ -214,7 +214,9 @@ describe('App file menu keyboard shortcuts', () => {
   })
 
   const makeProjectDirty = () => {
-    fireEvent.click(screen.getAllByRole('button', { name: 'Arm track for recording: Track 1' })[0])
+    fireEvent.click(
+      screen.getAllByRole('button', { name: /Arm track for recording: .*Track 1/ })[0]
+    )
   }
 
   const createSelectedMidiClip = () => {
@@ -256,6 +258,210 @@ describe('App file menu keyboard shortcuts', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
     return screen.getByRole('dialog', { name: 'Project Settings' })
   }
+
+  it('switches workspaces with number key shortcuts', () => {
+    render(<App />)
+
+    let event = dispatchShortcut('2')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('button', { name: 'Piano Roll' })).toHaveClass('workspace-tab--active')
+
+    event = dispatchShortcut('3')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('button', { name: 'Drum Editor' })).toHaveClass('workspace-tab--active')
+
+    event = dispatchShortcut('4')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+
+    event = dispatchShortcut('1')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('button', { name: 'Timeline' })).toHaveClass('workspace-tab--active')
+  })
+
+  it('ignores workspace switching shortcuts while editing text', () => {
+    render(<App />)
+
+    dispatchShortcut('4')
+    expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+
+    const input = document.createElement('input')
+    const textarea = document.createElement('textarea')
+    const editable = document.createElement('div')
+    editable.contentEditable = 'true'
+
+    document.body.append(input, textarea, editable)
+
+    for (const target of [input, textarea, editable]) {
+      target.focus()
+      const event = new KeyboardEvent('keydown', {
+        key: '1',
+        bubbles: true,
+        cancelable: true,
+      })
+
+      act(() => {
+        target.dispatchEvent(event)
+      })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(screen.getByRole('button', { name: 'Mixer' })).toHaveClass('workspace-tab--active')
+    }
+
+    input.remove()
+    textarea.remove()
+    editable.remove()
+  })
+
+  it('shows keyboard shortcut hints while Shift is held briefly', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(<App />)
+
+      const event = dispatchShortcut('Shift')
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(screen.queryByTestId('keyboard-shortcut-overlay')).not.toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(280)
+      })
+
+      const overlay = screen.getByTestId('keyboard-shortcut-overlay')
+
+      expect(overlay).toBeInTheDocument()
+      expect(
+        within(overlay).getByText('Transport', {
+          selector: '.keyboard-shortcut-overlay__title',
+        })
+      ).toBeInTheDocument()
+      expect(
+        within(overlay).getByText('Timeline', {
+          selector: '.keyboard-shortcut-overlay__title',
+        })
+      ).toBeInTheDocument()
+      expect(
+        within(overlay).getByText('Mixer', {
+          selector: '.keyboard-shortcut-overlay__title',
+        })
+      ).toBeInTheDocument()
+      expect(
+        within(overlay).getByText('Piano Roll', {
+          selector: '.keyboard-shortcut-overlay__title',
+        })
+      ).toBeInTheDocument()
+
+      act(() => {
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }))
+      })
+
+      expect(screen.queryByTestId('keyboard-shortcut-overlay')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not show keyboard shortcut hints for a quick Shift tap', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(<App />)
+
+      dispatchShortcut('Shift')
+
+      act(() => {
+        vi.advanceTimersByTime(120)
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Shift', bubbles: true }))
+        vi.advanceTimersByTime(280)
+      })
+
+      expect(screen.queryByTestId('keyboard-shortcut-overlay')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores keyboard shortcut hints while editing text', () => {
+    vi.useFakeTimers()
+
+    try {
+      render(<App />)
+
+      const input = document.createElement('input')
+      document.body.append(input)
+      input.focus()
+
+      const event = new KeyboardEvent('keydown', {
+        key: 'Shift',
+        bubbles: true,
+        cancelable: true,
+      })
+
+      act(() => {
+        input.dispatchEvent(event)
+        vi.advanceTimersByTime(280)
+      })
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(screen.queryByTestId('keyboard-shortcut-overlay')).not.toBeInTheDocument()
+      input.remove()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('arms the selected track with R', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+
+    const event = dispatchShortcut('r')
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    ).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('starts recording with Shift+R', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: MIDI Track 1' }))
+    dispatchShortcut('r')
+
+    const event = dispatchShortcut('R', { shiftKey: true })
+
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Recording starts in' })).toBeInTheDocument()
+    expect(screen.getByText('Target: MIDI Track 1')).toBeInTheDocument()
+  })
+
+  it('ignores recording shortcuts while editing text', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+
+    const event = new KeyboardEvent('keydown', {
+      key: 'r',
+      bubbles: true,
+      cancelable: true,
+    })
+
+    act(() => {
+      input.dispatchEvent(event)
+    })
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(
+      screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
+    ).toHaveAttribute('aria-pressed', 'false')
+    input.remove()
+  })
 
   it('Cmd/Ctrl+N triggers New Project and prevents browser default', () => {
     render(<App />)
@@ -503,6 +709,62 @@ describe('App file menu keyboard shortcuts', () => {
 
     timeline = await saveAndGetTimeline()
     expect(timeline.tracks.flatMap((track) => track.clips)).toHaveLength(1)
+  })
+
+  it('clears the current selection with Escape', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+    let inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    expect(inspector).toBeInTheDocument()
+    expect(within(inspector).getByText('Audio Track 1')).toBeInTheDocument()
+
+    let event = dispatchShortcut('Escape')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.queryByRole('complementary', { name: 'Inspector' })).not.toBeInTheDocument()
+
+    createSelectedMidiClip()
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+
+    event = dispatchShortcut('Escape')
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.queryByText('Clip Inspector')).not.toBeInTheDocument()
+  })
+
+  it('deselects all with Cmd/Ctrl+Shift+A while preserving editable fields', () => {
+    render(<App />)
+
+    createSelectedMidiClip()
+    expect(screen.getByText('Clip Inspector')).toBeInTheDocument()
+
+    let event = dispatchFileShortcut('A', { shiftKey: true })
+    expect(event.defaultPrevented).toBe(true)
+    expect(screen.queryByText('Clip Inspector')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select track: Audio Track 1' }))
+    const inspector = screen.getByRole('complementary', { name: 'Inspector' })
+    expect(inspector).toBeInTheDocument()
+    expect(within(inspector).getByText('Audio Track 1')).toBeInTheDocument()
+
+    const input = document.createElement('input')
+    document.body.append(input)
+    input.focus()
+
+    event = new KeyboardEvent('keydown', {
+      key: 'A',
+      metaKey: true,
+      shiftKey: true,
+      bubbles: true,
+      cancelable: true,
+    })
+
+    act(() => {
+      input.dispatchEvent(event)
+    })
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(screen.getByRole('complementary', { name: 'Inspector' })).toBeInTheDocument()
+    input.remove()
   })
 
   it('toggles loop and timeline snap from keyboard shortcuts', async () => {

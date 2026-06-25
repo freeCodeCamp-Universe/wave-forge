@@ -98,13 +98,13 @@ export function MixerFader({
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (disabled) return
 
-    const fineStep = event.shiftKey || event.altKey ? 0.001 : 0.01
+    const step = event.altKey ? 0.001 : event.shiftKey ? 0.05 : 0.01
     let nextValue: number | null = null
 
     if (event.key === 'ArrowUp' || event.key === 'ArrowRight') {
-      nextValue = value + fineStep
+      nextValue = value + step
     } else if (event.key === 'ArrowDown' || event.key === 'ArrowLeft') {
-      nextValue = value - fineStep
+      nextValue = value - step
     } else if (event.key === 'Home') {
       nextValue = MIN_LINEAR_VOLUME
     } else if (event.key === 'End') {

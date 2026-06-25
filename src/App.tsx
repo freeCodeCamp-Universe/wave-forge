@@ -93,6 +93,7 @@ import {
   type MixerBusPreset,
 } from './features/mixer/busPresets'
 import type { EffectType } from './features/audio/effects/types'
+import { getTimelineEndSeconds } from './features/audio/scheduler'
 import type { MixerInsertParams, MixerSendMode } from './features/mixer/types'
 import { useTransport } from './features/ui/hooks/useTransport'
 import { useRecording } from './features/ui/hooks/useRecording'
@@ -208,6 +209,7 @@ const MARKER_COLOR_CHOICES = [
 ] as const
 
 const TRANSIENT_STATUS_DURATION_MS = 4000
+const SHORTCUT_OVERLAY_HOLD_DELAY_MS = 280
 
 interface StatusNotice {
   id: string
@@ -218,6 +220,84 @@ const createStatusNotice = (text: string): StatusNotice => ({
   id: `status-${Date.now()}-${Math.random().toString(16).slice(2)}`,
   text,
 })
+
+const shortcutOverlaySections = [
+  {
+    id: 'transport',
+    title: 'Transport',
+    hints: [
+      ['Space', 'Play/Pause'],
+      ['Return', 'Start'],
+      ['.', 'Stop + return'],
+      ['R', 'Arm track'],
+      ['Shift+R', 'Record'],
+    ],
+  },
+  {
+    id: 'timeline',
+    title: 'Timeline',
+    hints: [
+      ['1', 'Timeline'],
+      ['Esc', 'Clear'],
+      ['Shift+Click', 'Add'],
+      ['Cmd+Click', 'Toggle'],
+      ['Cmd+Shift+A', 'Deselect'],
+    ],
+  },
+  {
+    id: 'mixer',
+    title: 'Mixer',
+    hints: [
+      ['4', 'Mixer'],
+      ['Tab', 'Next strip'],
+      ['Shift+Tab', 'Previous'],
+      ['Enter', 'Select'],
+      ['Alt+Drag', 'Fine'],
+    ],
+  },
+  {
+    id: 'piano',
+    title: 'Piano Roll',
+    hints: [
+      ['2', 'Piano Roll'],
+      ['3', 'Drum Editor'],
+      ['Arrows', 'Move notes'],
+      ['Shift+Arrows', 'Coarse'],
+      ['Alt', 'Fine edits'],
+    ],
+  },
+] as const
+
+interface KeyboardShortcutOverlayProps {
+  activeWorkspace: 'arrangement' | 'piano' | 'drum' | 'mixer'
+}
+
+function KeyboardShortcutOverlay({ activeWorkspace }: KeyboardShortcutOverlayProps) {
+  return (
+    <div
+      className={`keyboard-shortcut-overlay keyboard-shortcut-overlay--${activeWorkspace}`}
+      data-testid="keyboard-shortcut-overlay"
+      aria-hidden="true"
+    >
+      {shortcutOverlaySections.map((section) => (
+        <section
+          key={section.id}
+          className={`keyboard-shortcut-overlay__panel keyboard-shortcut-overlay__panel--${section.id}`}
+        >
+          <div className="keyboard-shortcut-overlay__title">{section.title}</div>
+          <div className="keyboard-shortcut-overlay__hints">
+            {section.hints.map(([key, label]) => (
+              <div className="keyboard-shortcut-overlay__hint" key={`${section.id}-${key}`}>
+                <kbd>{key}</kbd>
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      ))}
+    </div>
+  )
+}
 
 const isPersistentStatusText = (text: string): boolean =>
   /\b(missing|unavailable|denied|failed|could not|error)\b/i.test(text)
@@ -976,6 +1056,8 @@ function App() {
   const [activeTab, setActiveTab] = useState<'arrangement' | 'piano' | 'drum' | 'mixer'>(
     'arrangement'
   )
+  const [isShortcutOverlayVisible, setIsShortcutOverlayVisible] = useState(false)
+  const shortcutOverlayTimerRef = useRef<number | null>(null)
   const [isAutomationVisible, setIsAutomationVisible] = useState(false)
   const [isTimelineSnapEnabled, setIsTimelineSnapEnabled] = useState(true)
   const [timelineViewCommand, setTimelineViewCommand] = useState<TimelineViewCommand | null>(null)
@@ -1442,6 +1524,7 @@ function App() {
   const recordingPreviewClipIdsRef = useRef<string[]>([])
   const countInMetronomeRef = useRef<LightweightMetronome | null>(null)
   const currentTimeRef = useRef(currentTime)
+  const transportPlayStartSecondsRef = useRef(0)
   const bpmRef = useRef(bpm)
   const recordingDurationRef = useRef(recordingDuration)
   const previousRecordingStateRef = useRef(recordingState)
@@ -3090,6 +3173,82 @@ function App() {
     }
   }, [handleTimelineFitToWindow, handleTimelineZoomIn, handleTimelineZoomOut])
 
+  useEffect(() => {
+    const workspaceShortcuts: Record<string, typeof activeTab> = {
+      '1': 'arrangement',
+      '2': 'piano',
+      '3': 'drum',
+      '4': 'mixer',
+    }
+
+    const handleWorkspaceShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+
+      const nextWorkspace = workspaceShortcuts[event.key]
+      if (!nextWorkspace) return
+
+      event.preventDefault()
+      setActiveTab(nextWorkspace)
+    }
+
+    window.addEventListener('keydown', handleWorkspaceShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleWorkspaceShortcut)
+    }
+  }, [])
+
+  useEffect(() => {
+    const clearShortcutOverlayTimer = () => {
+      if (shortcutOverlayTimerRef.current === null) return
+
+      window.clearTimeout(shortcutOverlayTimerRef.current)
+      shortcutOverlayTimerRef.current = null
+    }
+
+    const hideShortcutOverlay = () => {
+      clearShortcutOverlayTimer()
+      setIsShortcutOverlayVisible(false)
+    }
+
+    const handleShortcutOverlayKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.key !== 'Shift' || event.repeat) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+      if (shortcutOverlayTimerRef.current !== null) return
+
+      shortcutOverlayTimerRef.current = window.setTimeout(() => {
+        shortcutOverlayTimerRef.current = null
+        setIsShortcutOverlayVisible(true)
+      }, SHORTCUT_OVERLAY_HOLD_DELAY_MS)
+    }
+
+    const handleShortcutOverlayKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Shift') {
+        hideShortcutOverlay()
+      }
+    }
+
+    const handleShortcutOverlayVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        hideShortcutOverlay()
+      }
+    }
+
+    window.addEventListener('keydown', handleShortcutOverlayKeyDown)
+    window.addEventListener('keyup', handleShortcutOverlayKeyUp)
+    window.addEventListener('blur', hideShortcutOverlay)
+    document.addEventListener('visibilitychange', handleShortcutOverlayVisibilityChange)
+
+    return () => {
+      window.removeEventListener('keydown', handleShortcutOverlayKeyDown)
+      window.removeEventListener('keyup', handleShortcutOverlayKeyUp)
+      window.removeEventListener('blur', hideShortcutOverlay)
+      document.removeEventListener('visibilitychange', handleShortcutOverlayVisibilityChange)
+      clearShortcutOverlayTimer()
+    }
+  }, [])
+
   const ensureDefaultAutomationCollapseState = useCallback(() => {
     setTimeline((current) => {
       let nextTimeline = current
@@ -3617,20 +3776,24 @@ function App() {
     timeline.loopEnabled,
   ])
 
-  const handlePlay = useCallback(async () => {
-    if (!timelineHasPlayableContent(timeline)) {
-      setPlaybackMessage(EMPTY_PLAYBACK_MESSAGE)
-      return
-    }
+  const handlePlay = useCallback(
+    async (playStartSeconds = currentTimeRef.current) => {
+      if (!timelineHasPlayableContent(timeline)) {
+        setPlaybackMessage(EMPTY_PLAYBACK_MESSAGE)
+        return
+      }
 
-    setPlaybackMessage(null)
+      transportPlayStartSecondsRef.current = Math.max(0, playStartSeconds)
+      setPlaybackMessage(null)
 
-    debug('[App] playback start requested', {
-      trackCount: timeline.tracks.length,
-      totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
-    })
-    await play()
-  }, [play, timeline])
+      debug('[App] playback start requested', {
+        trackCount: timeline.tracks.length,
+        totalClips: timeline.tracks.reduce((sum, t) => sum + t.clips.length, 0),
+      })
+      await play()
+    },
+    [play, timeline]
+  )
 
   const returnTimelineToStart = useCallback(() => {
     rewind()
@@ -3702,6 +3865,36 @@ function App() {
     },
     [timeline.bpm, timeline.timeSignature, setTimeline, seekToSeconds]
   )
+
+  const handleTransportGoToStart = useCallback(() => {
+    setPlaybackMessage(null)
+    handleSeek(0)
+  }, [handleSeek])
+
+  const handleTransportGoToEnd = useCallback(() => {
+    setPlaybackMessage(null)
+    const projectEndSeconds = getTimelineEndSeconds(timeline)
+    handleSeek(projectEndSeconds * (timeline.bpm / 60))
+  }, [handleSeek, timeline])
+
+  const handlePlayFromSelection = useCallback(() => {
+    const selectionStartBeat = activeTimeSelection?.startBeat
+
+    if (selectionStartBeat !== undefined) {
+      const selectionStartSeconds = (selectionStartBeat / timeline.bpm) * 60
+      handleSeek(selectionStartBeat)
+      void handlePlay(selectionStartSeconds)
+      return
+    }
+
+    void handlePlay()
+  }, [activeTimeSelection, handlePlay, handleSeek, timeline.bpm])
+
+  const handleStopAndReturnToPlayStart = useCallback(() => {
+    setPlaybackMessage(null)
+    stop()
+    handleSeek(transportPlayStartSecondsRef.current * (timeline.bpm / 60))
+  }, [handleSeek, stop, timeline.bpm])
 
   const jumpToAdjacentMarker = useCallback(
     (direction: -1 | 1) => {
@@ -3937,9 +4130,14 @@ function App() {
     isPlaying,
     recordingState: effectiveRecordingState,
     onPause: pause,
+    onStopRecording: handleStop,
     onPlay: () => {
       void handlePlay()
     },
+    onPlayFromSelection: handlePlayFromSelection,
+    onGoToStart: handleTransportGoToStart,
+    onGoToEnd: handleTransportGoToEnd,
+    onStopAndReturnToPlayStart: handleStopAndReturnToPlayStart,
   })
 
   const handleTimelineChange = useCallback(
@@ -4123,6 +4321,30 @@ function App() {
     },
     [markProjectDirty, recordUndoSnapshot, timeline.tracks]
   )
+
+  useEffect(() => {
+    const handleRecordingShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey) return
+      if (isEditableTransportShortcutTarget(event.target)) return
+      if (event.key.toLowerCase() !== 'r') return
+
+      event.preventDefault()
+
+      if (event.shiftKey) {
+        void handleRecord()
+        return
+      }
+
+      if (!selectedTrackId) return
+      handleToggleArm(selectedTrackId)
+    }
+
+    window.addEventListener('keydown', handleRecordingShortcut)
+
+    return () => {
+      window.removeEventListener('keydown', handleRecordingShortcut)
+    }
+  }, [handleRecord, handleToggleArm, selectedTrackId])
 
   const applyInstrumentChange = useCallback(
     (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
@@ -4841,13 +5063,26 @@ function App() {
     setPlaybackMessage(null)
   }, [selectClips, timeline.tracks])
 
+  const handleDeselectAll = useCallback(() => {
+    setSelectedTrackId(null)
+    selectClip(null)
+    setPlaybackMessage(null)
+  }, [selectClip])
+
   useEffect(() => {
     const handleClipboardShortcut = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey) return
       if (isEditableTransportShortcutTarget(event.target)) return
+      if ((event.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"]')) return
 
       const key = event.key.toLowerCase()
       const hasCommandModifier = event.metaKey || event.ctrlKey
+
+      if (!hasCommandModifier && !event.shiftKey && key === 'escape') {
+        event.preventDefault()
+        handleDeselectAll()
+        return
+      }
 
       if (hasCommandModifier && key === 'c') {
         event.preventDefault()
@@ -4881,6 +5116,11 @@ function App() {
 
       if (hasCommandModifier && key === 'a') {
         event.preventDefault()
+        if (event.shiftKey) {
+          handleDeselectAll()
+          return
+        }
+
         handleSelectAllClips()
         return
       }
@@ -4918,6 +5158,7 @@ function App() {
     handleCopyClips,
     handleCutClips,
     handleDeleteSelectedClips,
+    handleDeselectAll,
     handleDuplicateSelectedClips,
     handleLoopToggle,
     handleNudgeSelectedClips,
@@ -6380,7 +6621,7 @@ function App() {
 
   const workspaceInspector =
     selectedClip && selectedClipTrack ? (
-      <div className="daw-workspace__inspector">
+      <div className="daw-workspace__inspector" role="complementary" aria-label="Inspector">
         <ClipInspector
           clip={selectedClip}
           track={{
@@ -6395,7 +6636,7 @@ function App() {
         />
       </div>
     ) : selectedTrack ? (
-      <div className="daw-workspace__inspector">
+      <div className="daw-workspace__inspector" role="complementary" aria-label="Inspector">
         {(() => {
           const track = selectedTrack
           const mixerChannel = mixerState.trackChannels.find(
@@ -8084,6 +8325,43 @@ function App() {
               </h2>
               <div className="app-shortcuts-modal__grid">
                 <section>
+                  <h3>Transport</h3>
+                  <dl>
+                    <div>
+                      <dt>Space</dt>
+                      <dd>Play / pause</dd>
+                    </div>
+                    <div>
+                      <dt>Shift+Space</dt>
+                      <dd>Play from selection</dd>
+                    </div>
+                    <div>
+                      <dt>Return / Home</dt>
+                      <dd>Go to project start</dd>
+                    </div>
+                    <div>
+                      <dt>End</dt>
+                      <dd>Move playhead to project end</dd>
+                    </div>
+                    <div>
+                      <dt>Period</dt>
+                      <dd>Stop and return to play start</dd>
+                    </div>
+                    <div>
+                      <dt>R</dt>
+                      <dd>Arm selected track</dd>
+                    </div>
+                    <div>
+                      <dt>Shift+R</dt>
+                      <dd>Start recording</dd>
+                    </div>
+                    <div>
+                      <dt>Space during recording</dt>
+                      <dd>Stop recording</dd>
+                    </div>
+                  </dl>
+                </section>
+                <section>
                   <h3>Timeline</h3>
                   <dl>
                     <div>
@@ -8490,42 +8768,9 @@ function App() {
           />
         )}
         <div className="daw-container">
-          <TopBar
-            key={timeSignatureControlResetKey}
-            isPlaying={isPlaying}
-            isRecording={effectiveIsRecording}
-            recordingState={effectiveRecordingState}
-            countdownValue={effectiveCountdownValue}
-            recordingDestinationLabel={recordingDestinationLabel}
-            currentTime={currentTime}
-            bpm={bpm}
-            timeSignature={timeline.timeSignature}
-            metronomeEnabled={isMetronomeEnabled}
-            loopEnabled={timeline.loopEnabled}
-            countInMode={countInMode}
-            availableMidiInputs={availableMidiInputs}
-            selectedMidiInputId={selectedMidiInputId}
-            midiConnectionStatus={midiConnectionStatus}
-            midiMessage={midiMessage}
-            midiCaptureBufferMinutes={midiCaptureBufferMinutes}
-            onPlay={() => {
-              void handlePlay()
-            }}
-            onPause={pause}
-            onStop={handleStop}
-            onRewind={handleRewind}
-            onRecord={() => {
-              void handleRecord()
-            }}
-            onBpmChange={handleBpmChange}
-            onTimeSignatureChange={handleTimeSignatureChange}
-            onMetronomeToggle={() => setIsMetronomeEnabled((enabled) => !enabled)}
-            onLoopToggle={handleLoopToggle}
-            onCountInModeChange={setCountInMode}
-            onMidiInputSelect={selectMidiInput}
-            onMidiCapture={handleCaptureLastMidiPerformance}
-            onMidiCaptureBufferMinutesChange={handleMidiCaptureBufferMinutesChange}
-          />
+          {isShortcutOverlayVisible ? (
+            <KeyboardShortcutOverlay activeWorkspace={activeTab} />
+          ) : null}
           {effectiveRecordingState === 'countdown' && effectiveCountdownValue !== null && (
             <div className="recording-countdown" role="presentation">
               <div
@@ -8565,38 +8810,6 @@ function App() {
             onClearCompleted={clearCompletedRenderJobs}
           />
           <ProjectComplexityStatus report={projectComplexityReport} />
-          <div className="workspace-tabs">
-            <div className="workspace-tab-group" role="tablist" aria-label="Workspace tabs">
-              <button
-                className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
-                onClick={showTimelineTab}
-                type="button"
-              >
-                Timeline
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
-                onClick={showPianoRollTab}
-                type="button"
-              >
-                Piano Roll
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'drum' ? ' workspace-tab--active' : ''}`}
-                onClick={showDrumEditorTab}
-                type="button"
-              >
-                Drum Editor
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
-                onClick={showMixerTab}
-                type="button"
-              >
-                Mixer
-              </button>
-            </div>
-          </div>
           <div
             className={`daw-workspace${activeTab === 'mixer' ? ' daw-workspace--mixer daw-workspace--full-width' : ''}`}
           >
@@ -8698,6 +8911,74 @@ function App() {
             )}
             {shouldShowWorkspaceInspector ? workspaceInspector : null}
           </div>
+          <div className="workspace-tabs">
+            <div className="workspace-tab-group" role="tablist" aria-label="Workspace tabs">
+              <button
+                className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
+                onClick={showTimelineTab}
+                type="button"
+              >
+                Timeline
+              </button>
+              <button
+                className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
+                onClick={showPianoRollTab}
+                type="button"
+              >
+                Piano Roll
+              </button>
+              <button
+                className={`workspace-tab${activeTab === 'drum' ? ' workspace-tab--active' : ''}`}
+                onClick={showDrumEditorTab}
+                type="button"
+              >
+                Drum Editor
+              </button>
+              <button
+                className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
+                onClick={showMixerTab}
+                type="button"
+              >
+                Mixer
+              </button>
+            </div>
+          </div>
+          <TopBar
+            key={timeSignatureControlResetKey}
+            isPlaying={isPlaying}
+            isRecording={effectiveIsRecording}
+            recordingState={effectiveRecordingState}
+            countdownValue={effectiveCountdownValue}
+            recordingDestinationLabel={recordingDestinationLabel}
+            currentTime={currentTime}
+            bpm={bpm}
+            timeSignature={timeline.timeSignature}
+            metronomeEnabled={isMetronomeEnabled}
+            loopEnabled={timeline.loopEnabled}
+            countInMode={countInMode}
+            availableMidiInputs={availableMidiInputs}
+            selectedMidiInputId={selectedMidiInputId}
+            midiConnectionStatus={midiConnectionStatus}
+            midiMessage={midiMessage}
+            midiCaptureBufferMinutes={midiCaptureBufferMinutes}
+            onPlay={() => {
+              void handlePlay()
+            }}
+            onPause={pause}
+            onStop={handleStop}
+            onRewind={handleRewind}
+            onRecord={() => {
+              void handleRecord()
+            }}
+            onBpmChange={handleBpmChange}
+            onTimeSignatureChange={handleTimeSignatureChange}
+            onMetronomeToggle={() => setIsMetronomeEnabled((enabled) => !enabled)}
+            onLoopToggle={handleLoopToggle}
+            onCountInModeChange={setCountInMode}
+            onMidiInputSelect={selectMidiInput}
+            onMidiCapture={handleCaptureLastMidiPerformance}
+            onMidiCaptureBufferMinutesChange={handleMidiCaptureBufferMinutesChange}
+          />
         </div>
       </main>
       {contextMenu ? (

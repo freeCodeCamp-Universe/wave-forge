@@ -70,7 +70,10 @@ describe('MixerFader', () => {
     fireEvent.keyDown(fader, { key: 'ArrowUp' })
     expect(onChange).toHaveBeenLastCalledWith(0.51)
 
-    fireEvent.keyDown(fader, { key: 'ArrowDown', shiftKey: true })
+    fireEvent.keyDown(fader, { key: 'ArrowUp', shiftKey: true })
+    expect(onChange).toHaveBeenLastCalledWith(0.55)
+
+    fireEvent.keyDown(fader, { key: 'ArrowDown', altKey: true })
     expect(onChange).toHaveBeenLastCalledWith(0.499)
 
     fireEvent.keyDown(fader, { key: 'Home' })

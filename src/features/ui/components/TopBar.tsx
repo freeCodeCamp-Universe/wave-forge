@@ -73,7 +73,7 @@ export const TopBar = (props: TopBarProps & { bpm: number }) => {
     bpm,
   } = props
   return (
-    <div className="daw-toolbar">
+    <div className="daw-toolbar" role="region" aria-label="Transport">
       <TransportBar
         isPlaying={isPlaying}
         isRecording={isRecording}
