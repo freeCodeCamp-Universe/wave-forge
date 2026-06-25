@@ -29,6 +29,10 @@ import {
 import { DrumKitInstrument } from '../synth/DrumKitInstrument'
 import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
 import { GrandPianoInstrument } from '../instruments/GrandPiano'
+import { BassInstrument } from '../instruments/Bass'
+import { OrganInstrument } from '../instruments/Organ'
+import { StringsInstrument } from '../instruments/Strings'
+import { LeadInstrument } from '../instruments/Lead'
 
 const createTimeline = (): TimelineState => ({
   tracks: [],
@@ -1533,6 +1537,234 @@ describe('OfflineRenderer', () => {
       await renderer.render(timeline, new Map(), createConfig())
 
       expect(triggerSpy).toHaveBeenCalledWith(67, 0, 0.5, 104)
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Bass export through BassInstrument', async () => {
+    const triggerSpy = vi.spyOn(BassInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'bass-track',
+        name: 'Bass',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'bass',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'triangle',
+          volume: 0.8,
+          presetId: 'picked-bass',
+        },
+        clips: [
+          {
+            id: 'bass-clip',
+            name: 'Bass Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 40,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 112,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(40, 0, 0.5, 112)
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Organ export through OrganInstrument', async () => {
+    const triggerSpy = vi.spyOn(OrganInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'organ-track',
+        name: 'Organ',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'organ',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'sine',
+          volume: 0.8,
+          presetId: 'full-drawbar',
+        },
+        clips: [
+          {
+            id: 'organ-clip',
+            name: 'Organ Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 60,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 24,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(60, 0, 0.5, 24)
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Strings export through StringsInstrument', async () => {
+    const triggerSpy = vi.spyOn(StringsInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'strings-track',
+        name: 'Strings',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'strings',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'sawtooth',
+          volume: 0.8,
+          presetId: 'warm-section',
+        },
+        clips: [
+          {
+            id: 'strings-clip',
+            name: 'Strings Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 55,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 88,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(55, 0, 0.5, 88)
+      expect(createOscillatorMock).toHaveBeenCalled()
+    } finally {
+      triggerSpy.mockRestore()
+    }
+  })
+
+  it('renders MIDI-only Lead export through LeadInstrument', async () => {
+    const triggerSpy = vi.spyOn(LeadInstrument.prototype, 'triggerNote')
+    const renderer = new OfflineRenderer()
+    const timeline = createTimeline()
+    timeline.bpm = 120
+    timeline.tracks = [
+      {
+        id: 'lead-track',
+        name: 'Lead',
+        type: 'midi',
+        volume: 1,
+        pan: 0,
+        muted: false,
+        solo: false,
+        isArmed: false,
+        instrumentId: 'lead',
+        instrument: {
+          kind: 'simple-synth',
+          waveform: 'sawtooth',
+          volume: 0.8,
+          presetId: 'saw-lead',
+        },
+        clips: [
+          {
+            id: 'lead-clip',
+            name: 'Lead Clip',
+            startTime: { bars: 1, beats: 0, sixteenths: 0 },
+            duration: { bars: 1, beats: 0, sixteenths: 0 },
+            color: '#dbb8ff',
+            type: 'midi',
+            notes: [
+              {
+                id: 'note',
+                pitch: 72,
+                startBeat: 0,
+                durationBeats: 1,
+                velocity: 100,
+              },
+            ],
+          },
+        ],
+        eqLow: 0,
+        eqMid: 0,
+        eqHigh: 0,
+      },
+    ]
+
+    try {
+      await renderer.render(timeline, new Map(), createConfig())
+
+      expect(triggerSpy).toHaveBeenCalledWith(72, 0, 0.5, 100)
       expect(createOscillatorMock).toHaveBeenCalled()
     } finally {
       triggerSpy.mockRestore()

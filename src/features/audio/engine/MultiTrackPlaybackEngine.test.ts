@@ -26,6 +26,10 @@ import { setAutomationPoint } from '../../timeline/automation'
 import { DrumKitInstrument, SimpleSynth, SamplerInstrument } from '../synth'
 import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
 import { GrandPianoInstrument } from '../instruments/GrandPiano'
+import { BassInstrument } from '../instruments/Bass'
+import { OrganInstrument } from '../instruments/Organ'
+import { StringsInstrument } from '../instruments/Strings'
+import { LeadInstrument } from '../instruments/Lead'
 
 const getToneGainMock = () =>
   Tone.Gain as unknown as {
@@ -807,6 +811,226 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
       scheduledCallback(42)
 
       expect(triggerSpy).toHaveBeenCalledWith(67, 42, 0.5, 104)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through BassInstrument for Bass tracks', async () => {
+    const triggerSpy = vi.spyOn(BassInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'bass-clip',
+      'Bass Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'bass-note',
+          pitch: 40,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 112,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Bass', 'midi'),
+          instrumentId: 'bass',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'triangle',
+            volume: 0.8,
+            presetId: 'finger-bass',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(40, 42, 0.5, 112)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through OrganInstrument for Organ tracks', async () => {
+    const triggerSpy = vi.spyOn(OrganInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'organ-clip',
+      'Organ Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'organ-note',
+          pitch: 60,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 24,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Organ', 'midi'),
+          instrumentId: 'organ',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'sine',
+            volume: 0.8,
+            presetId: 'classic-drawbar',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(60, 42, 0.5, 24)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through StringsInstrument for Strings tracks', async () => {
+    const triggerSpy = vi.spyOn(StringsInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'strings-clip',
+      'Strings Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'strings-note',
+          pitch: 55,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 88,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Strings', 'midi'),
+          instrumentId: 'strings',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'sawtooth',
+            volume: 0.8,
+            presetId: 'ensemble-pad',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(55, 42, 0.5, 88)
+      expect(synthTriggerSpy).not.toHaveBeenCalled()
+    } finally {
+      engine.dispose()
+      triggerSpy.mockRestore()
+      synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('schedules MIDI clips through LeadInstrument for Lead tracks', async () => {
+    const triggerSpy = vi.spyOn(LeadInstrument.prototype, 'triggerNote')
+    const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
+    const midiClip = createMidiClip(
+      'lead-clip',
+      'Lead Clip',
+      createTimePosition(1, 0, 0),
+      createTimePosition(1, 0, 0),
+      '#dbb8ff',
+      [
+        {
+          id: 'lead-note',
+          pitch: 72,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 100,
+        },
+      ]
+    )
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Lead', 'midi'),
+          instrumentId: 'lead',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'sawtooth',
+            volume: 0.8,
+            presetId: 'classic-lead',
+          },
+          clips: [midiClip],
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await engine.scheduleClips(timeline)
+
+      expect(Tone.getTransport().scheduleOnce).toHaveBeenCalledWith(expect.any(Function), 0)
+      const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
+      scheduledCallback(42)
+
+      expect(triggerSpy).toHaveBeenCalledWith(72, 42, 0.5, 100)
       expect(synthTriggerSpy).not.toHaveBeenCalled()
     } finally {
       engine.dispose()
