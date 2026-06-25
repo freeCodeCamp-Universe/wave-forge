@@ -15,7 +15,6 @@ import {
 } from '../../timeline/automation'
 import type { AutomationPoint } from '../../timeline/types'
 import { EffectsChain } from '../effects/EffectsChain'
-import { DrumKitInstrument, SamplerInstrument, SimpleSynth } from '../synth'
 import { error as logError } from '../../logging/logger'
 import type {
   MixerAuxBusChannel,
@@ -29,6 +28,7 @@ import {
   getClipEnvelopeSeconds,
   type SchedulableAudioParam,
 } from '../clipEnvelope'
+import { getTrackInstrumentId, instrumentManager, type ManagedInstrument } from '../instruments'
 
 export interface TrackSignalChain {
   input: Tone.Gain
@@ -83,10 +83,9 @@ export class MultiTrackPlaybackEngine {
   private auxBusChains: Map<string, AuxBusSignalChain> = new Map()
   private players: Map<string, Tone.Player> = new Map()
   private clipGainNodes: Map<string, Tone.Gain> = new Map()
-  private midiSynths: Map<string, SimpleSynth | SamplerInstrument | DrumKitInstrument> = new Map()
+  private midiSynths: Map<string, ManagedInstrument> = new Map()
   private midiSynthSignatures: Map<string, string> = new Map()
-  private midiAuditionSynths: Map<string, SimpleSynth | SamplerInstrument | DrumKitInstrument> =
-    new Map()
+  private midiAuditionSynths: Map<string, ManagedInstrument> = new Map()
   private midiAuditionSynthSignatures: Map<string, string> = new Map()
   private midiEventIds: number[] = []
   private automationEventIds: number[] = []
@@ -418,8 +417,8 @@ export class MultiTrackPlaybackEngine {
   releaseAuditionNotes(trackId?: string): void {
     const time = this.getAudioContextTime()
     const synths = trackId
-      ? [this.midiAuditionSynths.get(trackId)].filter(
-          (synth): synth is SimpleSynth | SamplerInstrument | DrumKitInstrument => Boolean(synth)
+      ? [this.midiAuditionSynths.get(trackId)].filter((synth): synth is ManagedInstrument =>
+          Boolean(synth)
         )
       : Array.from(this.midiAuditionSynths.values())
 
@@ -947,7 +946,9 @@ export class MultiTrackPlaybackEngine {
 
   private getInstrumentSignature(track: Track): string {
     const instrument = track.instrument
+    const instrumentId = getTrackInstrumentId(track)
     return JSON.stringify({
+      instrumentId,
       kind: instrument?.kind ?? 'simple-synth',
       waveform: instrument?.waveform ?? 'triangle',
       volume: instrument?.volume ?? 0.8,
@@ -967,7 +968,7 @@ export class MultiTrackPlaybackEngine {
     chain: TrackSignalChain,
     synthCache = this.midiSynths,
     signatureCache = this.midiSynthSignatures
-  ): Promise<SimpleSynth | SamplerInstrument | DrumKitInstrument | null> {
+  ): Promise<ManagedInstrument | null> {
     const signature = this.getInstrumentSignature(chain.track)
     const existing = synthCache.get(trackId)
     if (existing && signatureCache.get(trackId) === signature) return existing
@@ -993,48 +994,34 @@ export class MultiTrackPlaybackEngine {
       output.connect(audioContext.destination)
     }
 
-    if (chain.track.instrument?.kind === 'sampler') {
+    const instrumentId = getTrackInstrumentId(chain.track)
+
+    if (instrumentId === 'sampler') {
       const sampleBuffer = await this.loadSampleBuffer(
         audioContext,
-        chain.track.instrument.sampleBufferId
+        chain.track.instrument?.sampleBufferId
       )
       if (!sampleBuffer) return null
 
-      const sampler = new SamplerInstrument({
+      const sampler = instrumentManager.createInstrument(instrumentId, {
         context: audioContext,
         output,
+        settings: chain.track.instrument,
         sampleBuffer,
-        rootPitch: chain.track.instrument.rootPitch,
-        attackSeconds: chain.track.instrument.attackSeconds,
-        decaySeconds: chain.track.instrument.decaySeconds,
-        sustainLevel: chain.track.instrument.sustainLevel,
-        releaseSeconds: chain.track.instrument.releaseSeconds,
-        trimStartSeconds: chain.track.instrument.trimStartSeconds,
-        trimEndSeconds: chain.track.instrument.trimEndSeconds,
-      })
+      }) as ManagedInstrument
       synthCache.set(trackId, sampler)
       signatureCache.set(trackId, signature)
       return sampler
     }
 
-    if (chain.track.instrument?.kind === 'drumKit') {
-      const drumKit = new DrumKitInstrument({
-        context: audioContext,
-        output,
-      })
-      synthCache.set(trackId, drumKit)
-      signatureCache.set(trackId, signature)
-      return drumKit
-    }
-
-    const simpleSynth = new SimpleSynth({
+    const synth = instrumentManager.createInstrument(instrumentId, {
       context: audioContext,
       output,
-      waveform: chain.track.instrument?.waveform ?? 'triangle',
-    })
-    synthCache.set(trackId, simpleSynth)
+      settings: chain.track.instrument,
+    }) as ManagedInstrument
+    synthCache.set(trackId, synth)
     signatureCache.set(trackId, signature)
-    return simpleSynth
+    return synth
   }
 
   private async loadSampleBuffer(

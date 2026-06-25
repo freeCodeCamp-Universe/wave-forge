@@ -30,6 +30,11 @@ import {
   createMidiClip,
   createTrack,
 } from './features/timeline/types'
+import {
+  getInstrumentIdFromKind,
+  getTrackInstrumentId,
+  type InstrumentId,
+} from './features/audio/instruments'
 import { getFolderDescendantTrackIds, isFolderTrack } from './features/timeline/trackFolders'
 import { shouldConfirmSwitchingAwayFromDrumKit } from './features/timeline/drumNotes'
 import {
@@ -366,10 +371,9 @@ const formatAboutBuildDate = (value: string): string => {
 const appVersion = typeof __APP_VERSION__ === 'undefined' ? '0.0.1' : __APP_VERSION__
 const appBuildDate = typeof __APP_BUILD_DATE__ === 'undefined' ? '' : __APP_BUILD_DATE__
 const appBuildDateLabel = formatAboutBuildDate(appBuildDate)
-const appCopyrightYear =
-  Number.isNaN(new Date(appBuildDate).getTime())
-    ? new Date().getFullYear()
-    : new Date(appBuildDate).getFullYear()
+const appCopyrightYear = Number.isNaN(new Date(appBuildDate).getTime())
+  ? new Date().getFullYear()
+  : new Date(appBuildDate).getFullYear()
 const appGitHubUrl =
   typeof __APP_GITHUB_URL__ === 'undefined'
     ? 'https://github.com/jdwilkin4/wave-forge'
@@ -434,7 +438,10 @@ const keyboardShortcutReference: ShortcutReferenceSection[] = [
       { shortcut: 'Cmd/Ctrl+E', description: 'Split selected clip at playhead' },
       { shortcut: 'Delete / Backspace', description: 'Delete selected clips' },
       { shortcut: 'ArrowLeft / ArrowRight', description: 'Nudge selected clips by a small step' },
-      { shortcut: 'Shift+ArrowLeft / Shift+ArrowRight', description: 'Nudge selected clips by a larger step' },
+      {
+        shortcut: 'Shift+ArrowLeft / Shift+ArrowRight',
+        description: 'Nudge selected clips by a larger step',
+      },
       { shortcut: 'L', description: 'Toggle loop' },
       { shortcut: 'S', description: 'Toggle timeline snap' },
       { shortcut: 'Cmd/Ctrl+=', description: 'Zoom timeline in' },
@@ -474,7 +481,10 @@ const keyboardShortcutReference: ShortcutReferenceSection[] = [
       { shortcut: 'Delete / Backspace', description: 'Delete selected note' },
       { shortcut: 'ArrowLeft / ArrowRight', description: 'Nudge selected notes' },
       { shortcut: 'ArrowUp / ArrowDown', description: 'Transpose selected notes by semitone' },
-      { shortcut: 'Shift+ArrowUp / Shift+ArrowDown', description: 'Transpose selected notes by octave' },
+      {
+        shortcut: 'Shift+ArrowUp / Shift+ArrowDown',
+        description: 'Transpose selected notes by octave',
+      },
       { shortcut: '] / [', description: 'Adjust selected note velocity' },
       { shortcut: 'Q', description: 'Quantize selected notes' },
     ],
@@ -520,7 +530,10 @@ const keyboardShortcutReference: ShortcutReferenceSection[] = [
       { shortcut: 'Track name Enter', description: 'Commit track name edit' },
       { shortcut: 'Track name Esc', description: 'Cancel track name edit' },
       { shortcut: 'Esc', description: 'Close send destination popover' },
-      { shortcut: 'Parameter Arrow keys', description: 'Adjust focused instrument or effect control' },
+      {
+        shortcut: 'Parameter Arrow keys',
+        description: 'Adjust focused instrument or effect control',
+      },
       { shortcut: 'Alt+Arrow keys', description: 'Fine parameter adjustment' },
       { shortcut: 'Shift+Arrow keys', description: 'Coarse parameter adjustment' },
     ],
@@ -695,19 +708,23 @@ const relinkProjectAudioAsset = ({
   let didRelink = false
 
   const tracks = timeline.tracks.map((track) => {
+    const currentInstrument = {
+      ...createDefaultInstrumentSettings(),
+      ...(track.instrument ?? {}),
+    }
     const instrument =
-      track.instrument?.kind === 'sampler' &&
-      getInstrumentSampleAssetId(track.instrument) === assetId
+      getTrackInstrumentId(track) === 'sampler' &&
+      getInstrumentSampleAssetId(currentInstrument) === assetId
         ? {
-            ...track.instrument,
+            ...currentInstrument,
             sampleAssetId: assetId,
             sampleBufferId: runtimeUrl,
-            sampleName: fileName.trim() || track.instrument.sampleName || 'Relinked sample',
+            sampleName: fileName.trim() || currentInstrument.sampleName || 'Relinked sample',
             sampleMissing: false,
             sampleWaveformData: waveformData,
             sampleDuration: duration,
-            trimStartSeconds: Math.min(track.instrument.trimStartSeconds ?? 0, duration),
-            trimEndSeconds: Math.min(track.instrument.trimEndSeconds ?? duration, duration),
+            trimStartSeconds: Math.min(currentInstrument.trimStartSeconds ?? 0, duration),
+            trimEndSeconds: Math.min(currentInstrument.trimEndSeconds ?? duration, duration),
           }
         : track.instrument
 
@@ -975,7 +992,7 @@ interface PendingTimeSignatureChange {
 
 interface PendingInstrumentChange {
   trackId: string
-  patch: Partial<TrackInstrumentSettings>
+  patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
 }
 
 const timelineNeedsTimeSignatureConfirmation = (timeline: TimelineState): boolean => {
@@ -1991,7 +2008,8 @@ function App() {
     [selectedTrackId, timeline.tracks]
   )
   const selectedEditorTrack = selectedClipTrack ?? selectedTrack
-  const isSelectedEditorTrackDrumKit = selectedEditorTrack?.instrument?.kind === 'drumKit'
+  const isSelectedEditorTrackDrumKit =
+    selectedEditorTrack !== null && getTrackInstrumentId(selectedEditorTrack) === 'drum-kit'
   const pendingRenameClip = useMemo(
     () =>
       pendingRenameClipId
@@ -4621,7 +4639,11 @@ function App() {
   }, [handleRecord, handleToggleArm, selectedTrackId])
 
   const applyInstrumentChange = useCallback(
-    (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
+    (
+      trackId: string,
+      patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
+    ) => {
+      const { instrumentId, ...instrumentPatch } = patch
       recordUndoSnapshot()
       markProjectDirty()
       setTimeline((current) => ({
@@ -4633,8 +4655,13 @@ function App() {
                 instrument: {
                   ...createDefaultInstrumentSettings(),
                   ...(track.instrument ?? {}),
-                  ...patch,
+                  ...instrumentPatch,
                 },
+                instrumentId:
+                  instrumentId ??
+                  (instrumentPatch.kind
+                    ? getInstrumentIdFromKind(instrumentPatch.kind)
+                    : track.instrumentId),
               }
             : track
         ),
@@ -4644,7 +4671,10 @@ function App() {
   )
 
   const handleInstrumentChange = useCallback(
-    (trackId: string, patch: Partial<TrackInstrumentSettings>) => {
+    (
+      trackId: string,
+      patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
+    ) => {
       const track = timeline.tracks.find((candidate) => candidate.id === trackId)
 
       if (shouldConfirmSwitchingAwayFromDrumKit(track, patch.kind)) {
@@ -5000,6 +5030,7 @@ function App() {
             item.id === trackId
               ? {
                   ...item,
+                  instrumentId: 'sampler',
                   instrument: {
                     ...createDefaultInstrumentSettings(),
                     ...(item.instrument ?? {}),
@@ -5044,9 +5075,12 @@ function App() {
 
   const handlePreviewSampleForTrack = useCallback(
     (trackId: string) => {
-      const instrument = timeline.tracks.find((track) => track.id === trackId)?.instrument
+      const track = timeline.tracks.find((candidate) => candidate.id === trackId)
+      const instrument = track?.instrument
       if (
-        instrument?.kind !== 'sampler' ||
+        !track ||
+        getTrackInstrumentId(track) !== 'sampler' ||
+        !instrument ||
         !instrument.sampleBufferId ||
         instrument.sampleMissing
       ) {
@@ -5446,11 +5480,11 @@ function App() {
     (kind: 'audio' | 'midi', workflow: 'standard' | 'drum' = 'standard') => {
       const trackNumber =
         workflow === 'drum'
-          ? timeline.tracks.filter((track) => track.instrument?.kind === 'drumKit').length + 1
+          ? timeline.tracks.filter((track) => getTrackInstrumentId(track) === 'drum-kit').length + 1
           : timeline.tracks.filter(
               (track) =>
                 (track.type ?? 'audio') === kind &&
-                (kind !== 'midi' || track.instrument?.kind !== 'drumKit')
+                (kind !== 'midi' || getTrackInstrumentId(track) !== 'drum-kit')
             ).length + 1
       const trackName =
         workflow === 'drum'
@@ -6901,6 +6935,7 @@ function App() {
           track={{
             id: selectedClipTrack.id,
             name: selectedClipTrack.name,
+            instrumentId: selectedClipTrack.instrumentId,
             instrument: selectedClipTrack.instrument,
           }}
           onClipChange={handleClipMetadataChange}
@@ -6957,6 +6992,7 @@ function App() {
                       )
                   )
                   .map((bus) => ({ id: bus.id, name: bus.name, color: bus.color })),
+                instrumentId: track.instrumentId,
                 instrument: track.instrument ?? createDefaultInstrumentSettings(),
               }}
               onTrackNameChange={(name) => handleTrackNameChange(track.id, name)}
@@ -8679,9 +8715,7 @@ function App() {
                 />
               </label>
               <p className="app-shortcuts-modal__count" aria-live="polite">
-                {shortcutResultCount === 1
-                  ? '1 shortcut'
-                  : `${shortcutResultCount} shortcuts`}
+                {shortcutResultCount === 1 ? '1 shortcut' : `${shortcutResultCount} shortcuts`}
               </p>
               {filteredKeyboardShortcutSections.length > 0 ? (
                 <div className="app-shortcuts-modal__grid">

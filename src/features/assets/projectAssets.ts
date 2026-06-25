@@ -5,6 +5,7 @@ import {
   getInstrumentSampleAssetId,
   isObjectUrl,
 } from '../audio/export/audioAssetResolver'
+import { getTrackInstrumentId } from '../audio/instruments'
 
 export type ProjectAssetKind = 'imported-audio' | 'recording' | 'sample'
 export type ProjectAssetStatus = 'used' | 'unused' | 'missing'
@@ -58,7 +59,7 @@ export const collectProjectAssetReferences = (
   }
 
   for (const track of timeline.tracks) {
-    if (track.instrument?.kind === 'sampler') {
+    if (getTrackInstrumentId(track) === 'sampler' && track.instrument) {
       const assetId = getInstrumentSampleAssetId(track.instrument)
       const runtimeUrl = track.instrument.sampleBufferId
 
@@ -152,7 +153,10 @@ export const createProjectAssetManagerItems = (
 
   return items.sort((first, second) => {
     const statusOrder: Record<ProjectAssetStatus, number> = { missing: 0, unused: 1, used: 2 }
-    return statusOrder[first.status] - statusOrder[second.status] || first.name.localeCompare(second.name)
+    return (
+      statusOrder[first.status] - statusOrder[second.status] ||
+      first.name.localeCompare(second.name)
+    )
   })
 }
 

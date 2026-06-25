@@ -4,10 +4,12 @@ import type {
   TimePosition,
   TrackInstrumentKind,
 } from '../../timeline/types'
+import { getInstrumentIdFromKind, type InstrumentId } from '../../audio/instruments'
 
 export interface ClipInspectorTrack {
   id: string
   name: string
+  instrumentId?: InstrumentId
   instrument?: {
     kind?: TrackInstrumentKind
   }
@@ -47,7 +49,7 @@ const CLIP_EDITOR_DESTINATIONS: Record<ClipEditorDestinationId, ClipEditorDestin
 }
 
 export const getClipEditorDestination = (track: ClipInspectorTrack): ClipEditorDestination =>
-  track.instrument?.kind === 'drumKit'
+  (track.instrumentId ?? getInstrumentIdFromKind(track.instrument?.kind)) === 'drum-kit'
     ? CLIP_EDITOR_DESTINATIONS.drum
     : CLIP_EDITOR_DESTINATIONS.piano
 

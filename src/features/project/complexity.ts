@@ -1,5 +1,6 @@
 import type { MixerState } from '../mixer/types'
 import type { TimelineState, Track } from '../timeline/types'
+import { getTrackInstrumentId } from '../audio/instruments'
 
 export type ProjectComplexityTier = 'small' | 'medium' | 'large' | 'very-large'
 
@@ -65,7 +66,7 @@ const VERY_LARGE_PROJECT_MESSAGE =
 
 const getTrackKind = (track: Track): 'drum' | 'midi' | 'audio' | 'folder' => {
   if (track.type === 'folder') return 'folder'
-  if (track.instrument?.kind === 'drumKit') return 'drum'
+  if (getTrackInstrumentId(track) === 'drum-kit') return 'drum'
   if (track.type === 'midi') return 'midi'
   return 'audio'
 }
@@ -138,9 +139,10 @@ export const collectProjectComplexityCounts = (
     if (trackKind === 'midi') counts.midiTracks += 1
     if (trackKind === 'drum') counts.drumTracks += 1
 
-    if (trackKind === 'midi' && track.instrument?.kind === 'sampler') counts.samplerTracks += 1
+    const instrumentId = getTrackInstrumentId(track)
+    if (trackKind === 'midi' && instrumentId === 'sampler') counts.samplerTracks += 1
     if (trackKind === 'drum') counts.drumKitTracks += 1
-    if (trackKind === 'midi' && track.instrument?.kind === 'simple-synth') counts.synthTracks += 1
+    if (trackKind === 'midi' && instrumentId === 'simple-synth') counts.synthTracks += 1
 
     for (const clip of track.clips) {
       if (clip.type === 'midi' || trackKind === 'midi' || trackKind === 'drum') {

@@ -1,5 +1,6 @@
 import type { Clip, MeterEvent, TempoEvent, TimelineMarker, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
+import { getTrackInstrumentId } from '../audio/instruments'
 import {
   clampTimePositionToTimelineStart,
   durationTimePositionToBeats,
@@ -218,6 +219,7 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
                 ...createDefaultInstrumentSettings(),
                 ...(track.instrument ?? {}),
               },
+        instrumentId: trackType === 'folder' ? undefined : getTrackInstrumentId(track),
         clips: trackType === 'folder' ? [] : track.clips.map(normalizeClip),
       }
     })

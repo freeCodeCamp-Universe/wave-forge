@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { TimelineState, Track } from '../../timeline/types'
-import { DrumKitInstrument, SimpleSynth, type SimpleSynthWaveform } from '../synth'
+import { getTrackInstrumentId, instrumentManager, type ManagedInstrument } from '../instruments'
 import type { MidiDevice } from './MidiManager'
 
 export interface LiveMidiSynth {
@@ -54,6 +54,7 @@ const getTrackMonitoringSignature = (track: Track | null): string => {
     track.muted,
     track.solo,
     track.volume,
+    getTrackInstrumentId(track),
     track.instrument?.kind ?? 'simple-synth',
     track.instrument?.waveform ?? 'triangle',
     track.instrument?.volume ?? 0.8,
@@ -83,7 +84,8 @@ const parseMidiNoteMessage = (data: ArrayLike<number>): MidiNoteMessage | null =
 }
 
 const createSimpleSynthForTrack = (track: Track): LiveMidiSynth | null => {
-  if (track.instrument?.kind === 'sampler') return null
+  const instrumentId = getTrackInstrumentId(track)
+  if (instrumentId === 'sampler') return null
 
   const AudioContextConstructor =
     window.AudioContext ??
@@ -95,14 +97,11 @@ const createSimpleSynthForTrack = (track: Track): LiveMidiSynth | null => {
   output.gain.value = (track.instrument?.volume ?? 0.8) * track.volume
   output.connect(context.destination)
 
-  const synth =
-    track.instrument?.kind === 'drumKit'
-      ? new DrumKitInstrument({ context, output })
-      : new SimpleSynth({
-          context,
-          output,
-          waveform: (track.instrument?.waveform ?? 'triangle') as SimpleSynthWaveform,
-        })
+  const synth = instrumentManager.createInstrument(instrumentId, {
+    context,
+    output,
+    settings: track.instrument,
+  }) as ManagedInstrument
 
   return {
     noteOn: (pitch, time, velocity) => {

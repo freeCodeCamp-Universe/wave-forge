@@ -119,6 +119,7 @@ describe('StorageService', () => {
       expect(project.timeline.tracks[0]).toEqual(
         expect.objectContaining({
           type: 'midi',
+          instrumentId: 'drum-kit',
           instrument: expect.objectContaining({ kind: 'drumKit' }),
         })
       )

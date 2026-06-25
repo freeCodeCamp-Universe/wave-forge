@@ -17,10 +17,8 @@ import type {
   MixerTrackChannel,
 } from '../../mixer/types'
 import { midiClipToScheduledNotes } from '../scheduler'
-import { DrumKitInstrument } from '../synth/DrumKitInstrument'
-import { SamplerInstrument } from '../synth/SamplerInstrument'
-import { SimpleSynth } from '../synth/SimpleSynth'
 import { applyClipGainEnvelope, getClipEnvelopeSeconds } from '../clipEnvelope'
+import { getTrackInstrumentId, instrumentManager } from '../instruments'
 import { getClipAudioRenderId, getInstrumentSampleRenderId } from './audioAssetResolver'
 import type { RenderConfig, RenderProgress, RenderResult, RenderPhase } from './types'
 import { encodeWAV } from './wav-encoder'
@@ -200,7 +198,7 @@ export class OfflineRenderer {
       }
 
       const sampleRenderId = getInstrumentSampleRenderId(track.instrument)
-      if (track.instrument?.kind === 'sampler' && sampleRenderId) {
+      if (getTrackInstrumentId(track) === 'sampler' && sampleRenderId) {
         usedIds.add(sampleRenderId)
       }
     }
@@ -249,7 +247,7 @@ export class OfflineRenderer {
             clip,
             timeline,
             config,
-            track.instrument,
+            track,
             trackBuffers
           )
           continue
@@ -725,7 +723,7 @@ export class OfflineRenderer {
     clip: TimelineState['tracks'][number]['clips'][number],
     timeline: TimelineState,
     config: RenderConfig,
-    instrument: TimelineState['tracks'][number]['instrument'],
+    track: TimelineState['tracks'][number],
     trackBuffers: Map<string, AudioBuffer>
   ): void {
     const scheduledNotes = midiClipToScheduledNotes(
@@ -737,34 +735,18 @@ export class OfflineRenderer {
 
     if (scheduledNotes.length === 0) return
 
+    const instrument = track.instrument
+    const instrumentId = getTrackInstrumentId(track)
     const sampleRenderId = getInstrumentSampleRenderId(instrument)
     const instrumentGain = context.createGain()
     instrumentGain.gain.value = instrument?.volume ?? 0.8
     instrumentGain.connect(trackInput)
-    const synth =
-      instrument?.kind === 'drumKit'
-        ? new DrumKitInstrument({
-            context,
-            output: instrumentGain,
-          })
-        : instrument?.kind === 'sampler' && sampleRenderId
-          ? new SamplerInstrument({
-              context,
-              output: instrumentGain,
-              sampleBuffer: trackBuffers.get(sampleRenderId),
-              rootPitch: instrument.rootPitch,
-              attackSeconds: instrument.attackSeconds,
-              decaySeconds: instrument.decaySeconds,
-              sustainLevel: instrument.sustainLevel,
-              releaseSeconds: instrument.releaseSeconds,
-              trimStartSeconds: instrument.trimStartSeconds,
-              trimEndSeconds: instrument.trimEndSeconds,
-            })
-          : new SimpleSynth({
-              context,
-              output: instrumentGain,
-              waveform: instrument?.waveform ?? 'triangle',
-            })
+    const synth = instrumentManager.createInstrument(instrumentId, {
+      context,
+      output: instrumentGain,
+      settings: instrument,
+      sampleBuffer: sampleRenderId ? trackBuffers.get(sampleRenderId) : undefined,
+    })
 
     for (const scheduledNote of scheduledNotes) {
       const startSeconds = scheduledNote.transportTimeSeconds - config.startTime

@@ -16,6 +16,13 @@ import type {
 } from '../../timeline/types'
 import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { EffectType } from '../../audio/effects/types'
+import {
+  getInstrumentIdFromKind,
+  getLegacyInstrumentKind,
+  instrumentManager,
+  isInstrumentId,
+  type InstrumentId,
+} from '../../audio/instruments'
 import type {
   MixerInsertParams,
   MixerInsertSlot,
@@ -78,13 +85,16 @@ type InspectorTrack = {
   outputDestinations?: Array<{ id: string; name: string; disabled: boolean; color?: string }>
   outputRoutingChain?: Array<{ id: string; name: string; color?: string }>
   availableSendDestinations?: Array<{ id: string; name: string; color?: string }>
+  instrumentId?: InstrumentId
   instrument?: TrackInstrumentSettings
 }
 
 type TrackInspectorProps = {
   track: InspectorTrack
   onTrackNameChange?: (name: string) => void
-  onInstrumentChange?: (patch: Partial<TrackInstrumentSettings>) => void
+  onInstrumentChange?: (
+    patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
+  ) => void
   onImportSample?: () => void
   onPreviewSample?: () => void
   onVolumeChange?: (value: number) => void
@@ -253,6 +263,22 @@ const TrackInspector = ({
   const instrument = {
     ...createDefaultInstrumentSettings(),
     ...(track.instrument ?? {}),
+  }
+  const activeInstrumentId = track.instrumentId ?? getInstrumentIdFromKind(instrument.kind)
+  const instrumentOptions = instrumentManager.getDefinitions()
+  const handleInstrumentSelect = (value: string) => {
+    const instrumentId = isInstrumentId(value)
+      ? value
+      : getInstrumentIdFromKind(value as TrackInstrumentSettings['kind'])
+    const definition = instrumentManager.getDefinition(instrumentId)
+    const presetSettings = definition.metadata.presets[0]?.settings ?? {}
+    onInstrumentChange?.({
+      ...presetSettings,
+      instrumentId,
+      kind: getLegacyInstrumentKind(instrumentId),
+      waveform:
+        presetSettings.waveform ?? definition.metadata.defaultWaveform ?? instrument.waveform,
+    })
   }
   const sampleWaveformData = instrument.sampleWaveformData ?? []
   const hasSampleWaveform = sampleWaveformData.length > 0
@@ -476,10 +502,7 @@ const TrackInspector = ({
   }
 
   const stopInteractiveDrag = (
-    event:
-      | PointerEvent<HTMLElement>
-      | MouseEvent<HTMLElement>
-      | DragEvent<HTMLElement>
+    event: PointerEvent<HTMLElement> | MouseEvent<HTMLElement> | DragEvent<HTMLElement>
   ) => {
     event.stopPropagation()
   }
@@ -864,17 +887,15 @@ const TrackInspector = ({
               <label className="track-inspector-overview__field">
                 <span>Instrument</span>
                 <select
-                  value={instrument.kind}
+                  value={activeInstrumentId}
                   aria-label="Overview instrument"
-                  onChange={(event) =>
-                    onInstrumentChange?.({
-                      kind: event.target.value as TrackInstrumentSettings['kind'],
-                    })
-                  }
+                  onChange={(event) => handleInstrumentSelect(event.target.value)}
                 >
-                  <option value="simple-synth">Simple Synth</option>
-                  <option value="sampler">Sampler</option>
-                  <option value="drumKit">Drum Kit</option>
+                  {instrumentOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
                 </select>
               </label>
               <label className="track-inspector-overview__field">
@@ -1058,16 +1079,14 @@ const TrackInspector = ({
                 <span className="instrument-control__label">Instrument Type</span>
                 <select
                   className="instrument-control__select"
-                  value={instrument.kind}
-                  onChange={(event) =>
-                    onInstrumentChange?.({
-                      kind: event.target.value as TrackInstrumentSettings['kind'],
-                    })
-                  }
+                  value={activeInstrumentId}
+                  onChange={(event) => handleInstrumentSelect(event.target.value)}
                 >
-                  <option value="simple-synth">Simple Synth</option>
-                  <option value="sampler">Sampler</option>
-                  <option value="drumKit">Drum Kit</option>
+                  {instrumentOptions.map((option) => (
+                    <option key={option.id} value={option.id}>
+                      {option.name}
+                    </option>
+                  ))}
                 </select>
               </label>
               {instrument.kind !== 'sampler' && (
@@ -1076,7 +1095,7 @@ const TrackInspector = ({
                   <select
                     className="instrument-control__select"
                     value={instrument.waveform}
-                    disabled={instrument.kind === 'drumKit'}
+                    disabled={activeInstrumentId === 'drum-kit'}
                     onChange={(event) =>
                       onInstrumentChange?.({
                         waveform: event.target.value as TrackInstrumentWaveform,
@@ -1488,9 +1507,7 @@ const TrackInspector = ({
                             <span
                               className="routing-send__destination"
                               style={
-                                send.destinationColor
-                                  ? { color: send.destinationColor }
-                                  : undefined
+                                send.destinationColor ? { color: send.destinationColor } : undefined
                               }
                             >
                               {destinationName}
@@ -1636,9 +1653,7 @@ const TrackInspector = ({
                                 <span
                                   className="routing-panel__send-option-name"
                                   style={
-                                    destination.color
-                                      ? { color: destination.color }
-                                      : undefined
+                                    destination.color ? { color: destination.color } : undefined
                                   }
                                 >
                                   {destination.name}

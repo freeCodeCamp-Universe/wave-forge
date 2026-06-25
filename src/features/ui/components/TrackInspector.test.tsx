@@ -59,7 +59,9 @@ describe('TrackInspector', () => {
       target: { value: 'Lead Synth' },
     })
     fireEvent.blur(screen.getByLabelText('Track name'))
-    fireEvent.change(screen.getByLabelText('Overview instrument'), { target: { value: 'drumKit' } })
+    fireEvent.change(screen.getByLabelText('Overview instrument'), {
+      target: { value: 'drum-kit' },
+    })
     fireEvent.change(screen.getByLabelText('Track volume'), { target: { value: '0.5' } })
     fireEvent.change(screen.getByLabelText('Track pan'), { target: { value: '-0.25' } })
     fireEvent.change(screen.getByLabelText('Overview output destination'), {
@@ -67,7 +69,9 @@ describe('TrackInspector', () => {
     })
 
     expect(onTrackNameChange).toHaveBeenCalledWith('Lead Synth')
-    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'drumKit' })
+    expect(onInstrumentChange).toHaveBeenCalledWith(
+      expect.objectContaining({ instrumentId: 'drum-kit', kind: 'drumKit' })
+    )
     expect(onVolumeChange).toHaveBeenCalledWith(0.5)
     expect(onPanChange).toHaveBeenCalledWith(-0.25)
     expect(onOutputChange).toHaveBeenCalledWith('aux-reverb')
@@ -128,7 +132,9 @@ describe('TrackInspector', () => {
     fireEvent.change(screen.getByDisplayValue('square'), { target: { value: 'sawtooth' } })
     fireEvent.change(screen.getByLabelText('Instrument volume'), { target: { value: '0.25' } })
 
-    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'sampler' })
+    expect(onInstrumentChange).toHaveBeenCalledWith(
+      expect.objectContaining({ instrumentId: 'sampler', kind: 'sampler' })
+    )
     expect(onInstrumentChange).toHaveBeenCalledWith({ waveform: 'sawtooth' })
     expect(onInstrumentChange).toHaveBeenCalledWith({ volume: 0.25 })
   })
@@ -140,9 +146,11 @@ describe('TrackInspector', () => {
       <TrackInspector track={createInspectorTrack()} onInstrumentChange={onInstrumentChange} />
     )
 
-    fireEvent.change(screen.getByLabelText('Instrument Type'), { target: { value: 'drumKit' } })
+    fireEvent.change(screen.getByLabelText('Instrument Type'), { target: { value: 'drum-kit' } })
 
-    expect(onInstrumentChange).toHaveBeenCalledWith({ kind: 'drumKit' })
+    expect(onInstrumentChange).toHaveBeenCalledWith(
+      expect.objectContaining({ instrumentId: 'drum-kit', kind: 'drumKit' })
+    )
   })
 
   it('imports samples for sampler instruments', () => {
@@ -523,25 +531,16 @@ describe('TrackInspector', () => {
 
     fireEvent.change(searchInput, { target: { value: 'drum bus' } })
     expect(screen.queryByRole('button', { name: 'Sends / Routing' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Track 1 output routing')).toHaveDisplayValue('Drum Bus')
 
     fireEvent.change(searchInput, { target: { value: 'reverb' } })
-    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByLabelText('Track sends')).toHaveTextContent('Reverb')
 
     fireEvent.change(searchInput, { target: { value: 'advanced' } })
-    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute('aria-expanded', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear inspector search' }))
     expect(searchInput).toHaveValue('')
@@ -590,11 +589,13 @@ describe('TrackInspector', () => {
     expect(screen.queryByLabelText('Signal flow')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
     const trackSends = screen.getByLabelText('Track sends')
-    const outputControl = screen.getByLabelText('Track 1 output routing').closest('.routing-panel__output')
+    const outputControl = screen
+      .getByLabelText('Track 1 output routing')
+      .closest('.routing-panel__output')
     expect(outputControl).toHaveTextContent('Output:')
-    expect(
-      outputControl?.compareDocumentPosition(trackSends) ?? 0
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+    expect(outputControl?.compareDocumentPosition(trackSends) ?? 0).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    )
     const sendDestinationLabel = within(trackSends).getByText('Reverb')
     expect(trackSends).toHaveTextContent('Reverb35%')
     expect(sendDestinationLabel.closest('.routing-send')).toHaveStyle({
@@ -866,9 +867,6 @@ describe('TrackInspector', () => {
 
     expect(screen.queryByLabelText('Routing graph')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Track 1 output routing')).toHaveDisplayValue('Drum Bus')
-    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute(
-      'aria-expanded',
-      'true'
-    )
+    expect(screen.getByRole('button', { name: 'Routing' })).toHaveAttribute('aria-expanded', 'true')
   })
 })

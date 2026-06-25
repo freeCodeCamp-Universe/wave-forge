@@ -14,12 +14,14 @@ import {
   serializeProjectToJson,
 } from '../../storage/types'
 import type { TimelineState } from '../../timeline/types'
+import { createDefaultInstrumentSettings } from '../../timeline/types'
 import type { MixerState } from '../../mixer/types'
 import {
   getClipAudioAssetId,
   getInstrumentSampleAssetId,
   isObjectUrl,
 } from '../../audio/export/audioAssetResolver'
+import { getTrackInstrumentId } from '../../audio/instruments'
 
 export type StorageStatus = 'idle' | 'saving' | 'error'
 
@@ -90,8 +92,8 @@ const persistTimelineAudioAssets = async (
 
   for (const track of timeline.tracks) {
     if (
-      track.instrument?.kind === 'sampler' &&
-      track.instrument.sampleBufferId &&
+      getTrackInstrumentId(track) === 'sampler' &&
+      track.instrument?.sampleBufferId &&
       isObjectUrl(track.instrument.sampleBufferId)
     ) {
       const sampleAssetId = getInstrumentSampleAssetId(track.instrument) ?? track.id
@@ -145,14 +147,18 @@ export const restoreProjectAudioAssets = async (
       tracks: project.timeline.tracks.map((track) => ({
         ...track,
         instrument:
-          track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument)
+          getTrackInstrumentId(track) === 'sampler' && getInstrumentSampleAssetId(track.instrument)
             ? (() => {
+                const instrument = {
+                  ...createDefaultInstrumentSettings(),
+                  ...(track.instrument ?? {}),
+                }
                 const sampleAssetId = getInstrumentSampleAssetId(track.instrument)!
                 const record = recordsById.get(sampleAssetId)
 
                 if (!record) {
                   return {
-                    ...track.instrument,
+                    ...instrument,
                     sampleAssetId,
                     sampleBufferId: undefined,
                     sampleMissing: true,
@@ -160,7 +166,7 @@ export const restoreProjectAudioAssets = async (
                 }
 
                 return {
-                  ...track.instrument,
+                  ...instrument,
                   sampleAssetId,
                   sampleBufferId: URL.createObjectURL(record.blob),
                   sampleMissing: false,
@@ -202,9 +208,10 @@ export const markMissingAudioAssetReferences = (project: Project): Project => ({
     tracks: project.timeline.tracks.map((track) => ({
       ...track,
       instrument:
-        track.instrument?.kind === 'sampler' && getInstrumentSampleAssetId(track.instrument)
+        getTrackInstrumentId(track) === 'sampler' && getInstrumentSampleAssetId(track.instrument)
           ? {
-              ...track.instrument,
+              ...createDefaultInstrumentSettings(),
+              ...(track.instrument ?? {}),
               sampleAssetId: getInstrumentSampleAssetId(track.instrument) ?? undefined,
               sampleBufferId: undefined,
               sampleMissing: true,
@@ -365,7 +372,7 @@ const collectPortableProjectAssets = async (
   }
 
   for (const track of project.timeline.tracks) {
-    if (track.instrument?.kind === 'sampler') {
+    if (getTrackInstrumentId(track) === 'sampler' && track.instrument) {
       const sampleAssetId =
         getInstrumentSampleAssetId(track.instrument) ??
         (isObjectUrl(track.instrument.sampleBufferId) ? track.id : null)
@@ -641,9 +648,7 @@ export const useStorage = (): UseStorageReturn => {
           ...snapshot,
           project: await restoreProjectAudioAssets(service, snapshot.project),
         },
-        savedProject: savedProject
-          ? await restoreProjectAudioAssets(service, savedProject)
-          : null,
+        savedProject: savedProject ? await restoreProjectAudioAssets(service, savedProject) : null,
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Failed to load recovery snapshot'

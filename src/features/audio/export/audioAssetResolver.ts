@@ -1,4 +1,5 @@
 import type { TimelineState } from '../../timeline/types'
+import { getTrackInstrumentId } from '../instruments'
 
 type Clip = TimelineState['tracks'][number]['clips'][number]
 type Track = TimelineState['tracks'][number]
@@ -132,7 +133,7 @@ export const collectTimelineAudioBlobs = async (
   for (const track of timeline.tracks) {
     if (!shouldCollectTrack(track)) continue
 
-    if (track.instrument?.kind === 'sampler') {
+    if (getTrackInstrumentId(track) === 'sampler' && track.instrument) {
       const renderId = getInstrumentSampleRenderId(track.instrument)
       const assetId = getInstrumentSampleAssetId(track.instrument)
 

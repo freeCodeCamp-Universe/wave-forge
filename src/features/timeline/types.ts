@@ -1,3 +1,5 @@
+import type { InstrumentId } from '../audio/instruments'
+
 export interface TimePosition {
   bars: number
   beats: number
@@ -149,6 +151,7 @@ export interface Track {
   eqLow: number
   eqMid: number
   eqHigh: number
+  instrumentId?: InstrumentId
   instrument?: TrackInstrumentSettings
   automationLanes?: AutomationLane[]
   frozen?: FrozenTrackState
@@ -248,6 +251,7 @@ export const createTrack = (
   eqLow: 0,
   eqMid: 0,
   eqHigh: 0,
+  instrumentId: type === 'midi' ? 'simple-synth' : undefined,
   instrument: createDefaultInstrumentSettings(),
 })
 
@@ -257,11 +261,13 @@ export const createDrumTrack = (id: TrackId, name: string): Track => ({
     ...createDefaultInstrumentSettings(),
     kind: 'drumKit',
   },
+  instrumentId: 'drum-kit',
 })
 
 export const createFolderTrack = (id: TrackId, name = 'Folder'): Track => ({
   ...createTrack(id, name, 'folder', '#99c9ff'),
   clips: [],
+  instrumentId: undefined,
   instrument: undefined,
 })
 
