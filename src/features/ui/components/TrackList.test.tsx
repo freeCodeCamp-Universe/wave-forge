@@ -324,6 +324,8 @@ describe('TrackList', () => {
 
     expect(screen.getByText('Track 1')).toBeInTheDocument()
     expect(screen.getByLabelText('Track 1 pan')).toBeInTheDocument()
+    expect(container.querySelector('.track-strip--compact .track-pan-control--compact')).not.toBeNull()
+    expect(container.querySelector('.track-strip--compact .track-pan-control__value')).toBeNull()
     expect(screen.getByLabelText('Track 1 volume')).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
@@ -389,6 +391,132 @@ describe('TrackList', () => {
     expect(onContinuousChangeStart).toHaveBeenCalledTimes(1)
     expect(onContinuousChangeEnd).toHaveBeenCalledTimes(1)
     expect(onSelectTrack).not.toHaveBeenCalled()
+  })
+
+  it('updates pan from the custom pan control without selecting the strip', () => {
+    const onPanChange = vi.fn()
+    const onSelectTrack = vi.fn()
+    const onContinuousChangeStart = vi.fn()
+    const onContinuousChangeEnd = vi.fn()
+
+    render(
+      <TrackList
+        tracks={[createTrack()]}
+        onPanChange={onPanChange}
+        onSelectTrack={onSelectTrack}
+        onContinuousChangeStart={onContinuousChangeStart}
+        onContinuousChangeEnd={onContinuousChangeEnd}
+      />
+    )
+
+    const pan = screen.getByRole('slider', { name: 'Track 1 pan' })
+    vi.spyOn(pan, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(pan, 'setPointerCapture', { configurable: true, value: vi.fn() })
+    Object.defineProperty(pan, 'releasePointerCapture', { configurable: true, value: vi.fn() })
+
+    expect(pan).toHaveAttribute('aria-valuetext', 'Center')
+
+    fireEvent(pan, new MouseEvent('pointerdown', { bubbles: true, clientX: 75 }))
+    fireEvent(pan, new MouseEvent('pointerup', { bubbles: true }))
+    fireEvent.click(pan)
+
+    expect(onPanChange).toHaveBeenCalledWith('track-1', 0.5)
+    expect(onContinuousChangeStart).toHaveBeenCalledTimes(1)
+    expect(onContinuousChangeEnd).toHaveBeenCalledTimes(1)
+    expect(onSelectTrack).not.toHaveBeenCalled()
+  })
+
+  it('shows a compact pan value below the control in expanded mixer strips', () => {
+    const { container, rerender } = render(<TrackList tracks={[createTrack({ pan: -0.4 })]} />)
+
+    expect(container.querySelector('.track-pan-control__balance')).toBeNull()
+    expect(container.querySelector('.track-pan-control__value')).toHaveTextContent('L40')
+
+    rerender(<TrackList tracks={[createTrack({ pan: 0 })]} />)
+    expect(container.querySelector('.track-pan-control__value')).toHaveTextContent('Center')
+
+    rerender(<TrackList tracks={[createTrack({ pan: 0.22 })]} />)
+    expect(container.querySelector('.track-pan-control__value')).toHaveTextContent('R22')
+  })
+
+  it('supports fine pan dragging, keyboard commands, and double-click center reset', () => {
+    const onPanChange = vi.fn()
+
+    const { rerender } = render(
+      <TrackList tracks={[createTrack({ pan: 0.4 })]} onPanChange={onPanChange} />
+    )
+
+    const pan = screen.getByRole('slider', { name: 'Track 1 pan' })
+    vi.spyOn(pan, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(pan, 'setPointerCapture', { configurable: true, value: vi.fn() })
+
+    fireEvent(
+      pan,
+      new MouseEvent('pointerdown', { bubbles: true, clientX: 50, shiftKey: true })
+    )
+    fireEvent(
+      pan,
+      new MouseEvent('pointermove', { bubbles: true, clientX: 70, shiftKey: true })
+    )
+
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0.5)
+
+    rerender(<TrackList tracks={[createTrack({ pan: 0 })]} onPanChange={onPanChange} />)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'End' })
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 1)
+
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Track 1 pan' }), { key: 'Home' })
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', -1)
+
+    fireEvent.doubleClick(screen.getByRole('slider', { name: 'Track 1 pan' }))
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0)
+  })
+
+  it('snaps pan drags to center and resists movement near the detent', () => {
+    const onPanChange = vi.fn()
+
+    render(<TrackList tracks={[createTrack()]} onPanChange={onPanChange} />)
+
+    const pan = screen.getByRole('slider', { name: 'Track 1 pan' })
+    vi.spyOn(pan, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      right: 100,
+      bottom: 24,
+      width: 100,
+      height: 24,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    })
+    Object.defineProperty(pan, 'setPointerCapture', { configurable: true, value: vi.fn() })
+
+    fireEvent(pan, new MouseEvent('pointerdown', { bubbles: true, clientX: 52 }))
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0)
+
+    fireEvent(pan, new MouseEvent('pointermove', { bubbles: true, clientX: 55 }))
+    expect(onPanChange).toHaveBeenLastCalledWith('track-1', 0.08)
   })
 
   it('keeps expanded mixer EQ controls collapsed until opened', () => {

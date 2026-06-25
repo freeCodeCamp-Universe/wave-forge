@@ -1441,18 +1441,29 @@ describe('App undo and redo history', () => {
     render(<App />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Mixer' }))
-    fireEvent.change(screen.getByLabelText('Audio Track 1 pan'), { target: { value: '0.25' } })
-    fireEvent.change(screen.getByLabelText('Audio Track 1 pan'), { target: { value: '0.5' } })
+    const pan = screen.getByRole('slider', { name: 'Audio Track 1 pan' })
 
-    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0.5')
+    fireEvent.keyDown(pan, { key: 'ArrowRight' })
+    fireEvent.keyDown(pan, { key: 'ArrowRight' })
+
+    expect(screen.getByRole('slider', { name: 'Audio Track 1 pan' })).toHaveAttribute(
+      'aria-valuenow',
+      '0.1'
+    )
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0.25')
+    expect(screen.getByRole('slider', { name: 'Audio Track 1 pan' })).toHaveAttribute(
+      'aria-valuenow',
+      '0.05'
+    )
 
     fireEvent.keyDown(window, { key: 'z', metaKey: true })
 
-    expect(screen.getByLabelText('Audio Track 1 pan')).toHaveValue('0')
+    expect(screen.getByRole('slider', { name: 'Audio Track 1 pan' })).toHaveAttribute(
+      'aria-valuenow',
+      '0'
+    )
   })
 
   it('groups EQ drags into one undo action', () => {

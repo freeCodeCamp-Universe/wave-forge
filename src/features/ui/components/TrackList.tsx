@@ -1,4 +1,12 @@
-import { memo, useCallback } from 'react'
+import {
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  memo,
+  useRef,
+  useState,
+} from 'react'
 import {
   ChevronDown,
   ChevronRight,
@@ -34,6 +42,50 @@ const TRACK_COLORS = [
   'var(--accent-yellow)',
   'var(--accent-red)',
 ]
+
+const clamp = (value: number, min: number, max: number): number =>
+  Math.min(max, Math.max(min, value))
+
+const PAN_CENTER_SNAP_THRESHOLD = 0.06
+const PAN_CENTER_FINE_SNAP_THRESHOLD = 0.025
+const PAN_CENTER_RESISTANCE_BAND = 0.2
+const PAN_CENTER_FINE_RESISTANCE_BAND = 0.1
+const PAN_CENTER_RESISTANCE_AMOUNT = 0.42
+
+const getPanPercent = (pan: number): number => ((clamp(pan, -1, 1) + 1) / 2) * 100
+
+const formatPanValue = (pan: number): string => {
+  const normalizedPan = Number(clamp(pan, -1, 1).toFixed(2))
+  if (normalizedPan === 0) return 'Center'
+
+  const side = normalizedPan < 0 ? 'L' : 'R'
+  return `${Math.round(Math.abs(normalizedPan) * 100)}% ${side}`
+}
+
+const formatCompactPanValue = (pan: number): string => {
+  const normalizedPan = Number(clamp(pan, -1, 1).toFixed(2))
+  if (normalizedPan === 0) return 'Center'
+
+  const side = normalizedPan < 0 ? 'L' : 'R'
+  return `${side}${Math.round(Math.abs(normalizedPan) * 100)}`
+}
+
+const applyPanCenterDetent = (pan: number, fine: boolean): number => {
+  const clampedPan = clamp(pan, -1, 1)
+  const distanceFromCenter = Math.abs(clampedPan)
+  const snapThreshold = fine ? PAN_CENTER_FINE_SNAP_THRESHOLD : PAN_CENTER_SNAP_THRESHOLD
+  const resistanceBand = fine ? PAN_CENTER_FINE_RESISTANCE_BAND : PAN_CENTER_RESISTANCE_BAND
+
+  if (distanceFromCenter <= snapThreshold) return 0
+  if (distanceFromCenter > resistanceBand) return clampedPan
+
+  const resistanceRange = resistanceBand - snapThreshold
+  const normalizedDistance = (distanceFromCenter - snapThreshold) / resistanceRange
+  const resistedDistance =
+    snapThreshold + normalizedDistance * resistanceRange * PAN_CENTER_RESISTANCE_AMOUNT
+
+  return Math.sign(clampedPan) * resistedDistance
+}
 
 type TrackListSend = MixerSend & {
   destinationName?: string
@@ -113,6 +165,148 @@ export interface TrackControlButtonsProps {
   onToggleMute?: (trackId: string) => void
   onToggleSolo?: (trackId: string) => void
   onToggleFolderCollapse?: (trackId: string) => void
+}
+
+interface TrackPanControlProps {
+  label: string
+  value: number
+  variant?: MixerDisplayMode
+  showValue?: boolean
+  onChange?: (pan: number) => void
+  onContinuousChangeStart?: () => void
+  onContinuousChangeEnd?: () => void
+}
+
+const TrackPanControl = ({
+  label,
+  value,
+  variant = 'expanded',
+  showValue = true,
+  onChange,
+  onContinuousChangeStart,
+  onContinuousChangeEnd,
+}: TrackPanControlProps) => {
+  const railRef = useRef<HTMLDivElement>(null)
+  const isDraggingRef = useRef(false)
+  const dragStartRef = useRef({ clientX: 0, value: 0 })
+  const [isDragging, setIsDragging] = useState(false)
+  const [isReturningToCenter, setIsReturningToCenter] = useState(false)
+  const panValue = Number(clamp(value, -1, 1).toFixed(2))
+  const panPercent = getPanPercent(panValue)
+  const valueText = formatPanValue(panValue)
+  const compactValueText = formatCompactPanValue(panValue)
+
+  const commitPan = (nextPan: number) => {
+    onChange?.(Number(clamp(nextPan, -1, 1).toFixed(2)))
+  }
+
+  const updateFromPointer = (event: PointerEvent<HTMLDivElement>) => {
+    const rail = railRef.current
+    if (!rail) return
+
+    const rect = rail.getBoundingClientRect()
+    const width = rect.width || 1
+    const rawPan = event.shiftKey
+      ? dragStartRef.current.value + ((event.clientX - dragStartRef.current.clientX) / width) * 0.5
+      : ((event.clientX - rect.left) / width) * 2 - 1
+
+    commitPan(applyPanCenterDetent(rawPan, event.shiftKey))
+  }
+
+  const handlePointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    isDraggingRef.current = true
+    dragStartRef.current = { clientX: event.clientX, value: panValue }
+    setIsDragging(true)
+    setIsReturningToCenter(false)
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    onContinuousChangeStart?.()
+    if (!event.shiftKey) updateFromPointer(event)
+  }
+
+  const finishDrag = (event: PointerEvent<HTMLDivElement>) => {
+    if (!isDraggingRef.current) return
+    event.stopPropagation()
+    isDraggingRef.current = false
+    setIsDragging(false)
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    onContinuousChangeEnd?.()
+  }
+
+  const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    let nextPan: number | null = null
+    const step = event.shiftKey || event.altKey ? 0.01 : 0.05
+
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') {
+      nextPan = panValue - step
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') {
+      nextPan = panValue + step
+    } else if (event.key === 'Home') {
+      nextPan = -1
+    } else if (event.key === 'End') {
+      nextPan = 1
+    }
+
+    if (nextPan === null) return
+
+    event.preventDefault()
+    event.stopPropagation()
+    commitPan(nextPan)
+  }
+
+  const resetToCenter = (event: MouseEvent<HTMLDivElement>) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setIsReturningToCenter(true)
+    commitPan(0)
+    window.setTimeout(() => setIsReturningToCenter(false), 190)
+  }
+
+  return (
+    <div
+      className={`track-pan-control track-pan-control--${variant}${isDragging ? ' track-pan-control--dragging' : ''}${isReturningToCenter ? ' track-pan-control--returning' : ''}`}
+      style={{ '--pan-percent': `${panPercent}%` } as CSSProperties}
+    >
+      <div
+        ref={railRef}
+        className="track-pan-control__rail"
+        role="slider"
+        tabIndex={0}
+        aria-label={`${label} pan`}
+        aria-valuemin={-1}
+        aria-valuemax={1}
+        aria-valuenow={panValue}
+        aria-valuetext={valueText}
+        title={valueText}
+        onPointerDown={handlePointerDown}
+        onPointerMove={(event) => {
+          if (!isDraggingRef.current) return
+          event.stopPropagation()
+          updateFromPointer(event)
+        }}
+        onPointerUp={finishDrag}
+        onPointerCancel={finishDrag}
+        onBlur={() => {
+          if (!isDraggingRef.current) return
+          isDraggingRef.current = false
+          setIsDragging(false)
+          onContinuousChangeEnd?.()
+        }}
+        onDoubleClick={resetToCenter}
+        onKeyDown={handleKeyDown}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <span className="track-pan-control__line" aria-hidden="true" />
+        <span className="track-pan-control__detent" aria-hidden="true" />
+        <span className="track-pan-control__indicator" aria-hidden="true" />
+        <span className="track-pan-control__tooltip" aria-hidden="true">
+          {valueText}
+        </span>
+      </div>
+      {showValue ? <div className="track-pan-control__value">{compactValueText}</div> : null}
+    </div>
+  )
 }
 
 export const TrackControlButtons = ({
@@ -225,14 +419,6 @@ export const TrackList = memo(
     const isCompact = displayMode === 'compact'
     const trimmedSearchQuery = searchQuery.trim()
 
-    const handlePanChange = useCallback(
-      (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
-        const pan = parseFloat(e.target.value)
-        onPanChange?.(trackId, pan)
-      },
-      [onPanChange]
-    )
-
     const handleEqLowChange = (trackId: string) => (e: React.ChangeEvent<HTMLInputElement>) => {
       const value = parseFloat(e.target.value)
       onEqLowChange?.(trackId, value)
@@ -248,7 +434,6 @@ export const TrackList = memo(
       onEqHighChange?.(trackId, value)
     }
 
-    const getPanPercent = (pan: number) => `${((pan + 1) / 2) * 100}%`
     const renderTrackName = (name: string) => {
       if (!trimmedSearchQuery) return name
 
@@ -407,29 +592,17 @@ export const TrackList = memo(
                 {!isFolder ? (
                   <div className="track-strip__section track-strip__section--pan">
                     <div className="track-strip__control-header">
-                      <label className="track-strip__label">Pan</label>
+                      <div className="track-strip__label">Pan</div>
                     </div>
-                    <input
-                      type="range"
-                      min="-1"
-                      max="1"
-                      step="0.01"
+                    <TrackPanControl
+                      label={track.name}
                       value={track.pan}
-                      title={`Pan: ${track.pan === 0 ? 'Center' : track.pan < 0 ? `${Math.abs(Math.round(track.pan * 100))}% L` : `${Math.round(track.pan * 100)}% R`}`}
-                      aria-label={`${track.name} pan`}
-                      onPointerDown={() => onContinuousChangeStart?.()}
-                      onPointerUp={() => onContinuousChangeEnd?.()}
-                      onPointerCancel={() => onContinuousChangeEnd?.()}
-                      onBlur={() => onContinuousChangeEnd?.()}
-                      onChange={handlePanChange(track.id)}
-                      className="track-pan-slider"
-                      style={{ '--pan-percent': getPanPercent(track.pan) } as React.CSSProperties}
+                      variant={displayMode}
+                      showValue={!isCompact}
+                      onChange={(pan) => onPanChange?.(track.id, pan)}
+                      onContinuousChangeStart={onContinuousChangeStart}
+                      onContinuousChangeEnd={onContinuousChangeEnd}
                     />
-                    <div className="track-pan-labels" aria-hidden="true">
-                      <span>L</span>
-                      <span>C</span>
-                      <span>R</span>
-                    </div>
                   </div>
                 ) : null}
 
