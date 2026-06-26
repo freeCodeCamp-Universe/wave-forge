@@ -50,19 +50,32 @@ src/
 
 ## Features
 
-- Timeline-based audio and MIDI track arrangement
-- Audio import, waveform previews, recording, clip editing, splitting, copy/paste, undo, and redo
-- MIDI clip editing with piano roll note entry, velocity editing, quantize, scale tools, and live MIDI input
-- MIDI instruments:
-  - **SimpleSynth** oscillator instrument with waveform and volume controls
-  - **SamplerInstrument** for imported samples, with MIDI-triggered sample playback and pitch shifting from a configurable root note
-- Track inspector controls for instrument selection, sampler sample import, EQ, inserts, and track metadata
-- Mixer with per-track volume, pan, mute, solo, meters, sends, insert effects, aux buses, and master strip
-- Effects chain support for gain, delay, and reverb inserts
+- Timeline-based audio, MIDI, drum, folder, and bus track arrangement
+- Track reordering, folder collapse/expand, track duplication, track deletion, and undo/redo support
+- Audio import, waveform previews, audio recording, clip gain, fades, splitting, copy/paste, and time-selection editing
+- Timeline markers with song-section colors, marker rename/delete actions, marker manager, and exact marker beat preservation
+- Playhead-aware playback, loop scheduling, metronome/count-in support, and large-project scheduling stats
+- Piano roll editing with note entry, velocity editing, quantize, scale helpers, fold-to-scale, fold-to-used-notes, ghost notes, and note audition
+- MIDI composition tools for chords, strums, grooves, and transform operations
+- Live MIDI input, MIDI capture buffering, MIDI recording, drum editing, and drum-note safety prompts when changing drum tracks to melodic instruments
+- Modular instrument manager with categorized built-in instruments:
+  - **Simple Synth** oscillator instrument with waveform, velocity, ADSR, and volume controls
+  - **Sampler** for imported samples with root-note pitch shifting, trim controls, ADSR controls, and persisted sample assets
+  - **Drum Kit** with kick, snare, hats, clap, toms, crash, and dedicated drum-track defaults
+  - **Grand Piano** and **Electric Piano** keyboard instruments
+  - **Bass**, **Organ**, **Strings**, **Lead**, and **Pad** instruments with dedicated presets
+  - Automatic Middle C instrument audition phrase when selecting an instrument
+- Track inspector controls for instrument selection, sample import/preview, instrument ADSR, EQ, inserts, sends, output routing, and track metadata
+- Mixer with per-track and folder volume, pan, mute, solo, meters, send visualization, aux buses, bus presets, output routing, and master strip
+- Insert effects for gain, filter, compressor, delay, and reverb, with pre/post send modes and bus routing
+- Automation lanes for track volume, pan, EQ, sends, master volume, and effect parameters, including lane collapse and automation-point editing
 - Freeze and bounce-in-place rendering for tracks
-- WAV export for audio, MIDI, mixed timelines, and sampler-backed MIDI tracks
-- Local project storage with recorded audio and sampler sample asset persistence
-- Startup project flow, save/open/delete project actions, and JSON project export
-- Performance-oriented code splitting for the piano roll, mixer workspace, Tone.js, and offline rendering paths
+- WAV export for audio, MIDI, mixed timelines, sampler-backed MIDI tracks, stems, and rendered/frozen tracks
+- Local project storage with recorded audio, imported audio, sampler samples, stable asset references, and missing-asset handling
+- Startup project flow, recent projects, project browser, save/open/delete/duplicate/rename actions, project settings, JSON export, and portable project import/export
+- Project recovery snapshots, autosave controls, dirty-state prompts, and deterministic project serialization with schema migration support
+- Project complexity monitoring across tracks, clips, effects, automation, instruments, buses, and assets
+- Expanded keyboard shortcuts, shortcut help, contextual status messaging, and transient/persistent playback notices
+- Responsive, touch-friendly freeCodeCamp-inspired DAW UI with mobile, landscape, and viewport-height layout coverage
+- Performance-oriented code splitting for the piano roll, drum editor, mixer workspace, Tone.js, and offline rendering paths
 - Throttled playhead and meter updates to reduce unnecessary rerenders during playback
-- Modern, responsive freeCodeCamp-inspired DAW UI
