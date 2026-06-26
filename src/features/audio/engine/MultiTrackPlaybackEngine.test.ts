@@ -958,7 +958,7 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
             kind: 'simple-synth',
             waveform: 'sawtooth',
             volume: 0.8,
-            presetId: 'ensemble-pad',
+            presetId: 'warm-strings',
           },
           clips: [midiClip],
         },

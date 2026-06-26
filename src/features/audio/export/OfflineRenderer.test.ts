@@ -1677,7 +1677,7 @@ describe('OfflineRenderer', () => {
           kind: 'simple-synth',
           waveform: 'sawtooth',
           volume: 0.8,
-          presetId: 'warm-section',
+          presetId: 'studio-strings',
         },
         clips: [
           {
