@@ -1,8 +1,8 @@
 import * as Tone from 'tone'
 import type { AutomationTarget, TimelineState, Track } from '../../timeline/types'
-import { durationTimePositionToBeats, timePositionToBeats } from '../../timeline/operations'
 import { getEffectiveTrackControls, isFolderTrack } from '../../timeline/trackFolders'
 import {
+  audioClipToScheduledSegments,
   beatsToSeconds,
   getLoopRegion,
   getPlayheadPosition,
@@ -533,17 +533,14 @@ export class MultiTrackPlaybackEngine {
           continue
         }
 
-        const startBeat = timePositionToBeats(clip.startTime, timeline.timeSignature)
-        const durationBeats = durationTimePositionToBeats(clip.duration, timeline.timeSignature)
-        const startTime = beatsToSeconds(startBeat, timeline.bpm)
-        const duration = beatsToSeconds(durationBeats, timeline.bpm)
-        const endTime = startTime + duration
-        const clippedEndTime =
-          scheduleEndSeconds === undefined ? endTime : Math.min(endTime, scheduleEndSeconds)
-        const scheduledStartTime = Math.max(startTime, playheadSeconds)
-        const offset = Math.max(0, scheduledStartTime - startTime)
-        const scheduledDuration = Math.max(0, clippedEndTime - scheduledStartTime)
-        if (scheduledDuration <= 0 || endTime <= playheadSeconds) {
+        const scheduledSegments = audioClipToScheduledSegments(
+          clip,
+          playheadSeconds,
+          timeline.bpm,
+          timeline.timeSignature,
+          scheduleEndSeconds
+        )
+        if (scheduledSegments.length === 0) {
           stats.skippedClipCount++
           continue
         }
@@ -554,41 +551,46 @@ export class MultiTrackPlaybackEngine {
           timeSignature: timeline.timeSignature,
           bpm: timeline.bpm,
         })
-        const player = new Tone.Player()
-        const clipGain = new Tone.Gain(envelope.gain)
-        const loadPromise = new Promise<void>((resolve) => {
-          player
-            .load(clip.audioBufferId!)
-            .then(() => resolve())
-            .catch((err) => {
-              logError('[MultiTrackPlaybackEngine] failed to load clip', {
-                clipId: clip.id,
-                error: err,
+        for (const segment of scheduledSegments) {
+          const player = new Tone.Player()
+          const clipGain = new Tone.Gain(envelope.gain)
+          const loadPromise = new Promise<void>((resolve) => {
+            player
+              .load(clip.audioBufferId!)
+              .then(() => resolve())
+              .catch((err) => {
+                logError('[MultiTrackPlaybackEngine] failed to load clip', {
+                  clipId: clip.id,
+                  error: err,
+                })
+                resolve() // Resolve anyway to not block other clips
               })
-              resolve() // Resolve anyway to not block other clips
-            })
-        })
+          })
 
-        loadPromises.push(loadPromise)
+          loadPromises.push(loadPromise)
 
-        player.connect(clipGain)
-        clipGain.connect(chain.gain)
-        player.sync().start(scheduledStartTime, offset, scheduledDuration)
+          player.connect(clipGain)
+          clipGain.connect(chain.gain)
+          player
+            .sync()
+            .start(segment.transportStartSeconds, segment.offsetSeconds, segment.durationSeconds)
 
-        const envelopeEventId = Tone.getTransport().scheduleOnce((audioTime: number) => {
-          applyClipGainEnvelope(
-            clipGain.gain as unknown as SchedulableAudioParam,
-            envelope,
-            audioTime,
-            scheduledDuration,
-            offset
-          )
-        }, scheduledStartTime)
-        this.automationEventIds.push(Number(envelopeEventId))
+          const envelopeEventId = Tone.getTransport().scheduleOnce((audioTime: number) => {
+            applyClipGainEnvelope(
+              clipGain.gain as unknown as SchedulableAudioParam,
+              envelope,
+              audioTime,
+              segment.durationSeconds,
+              segment.offsetSeconds
+            )
+          }, segment.transportStartSeconds)
+          this.automationEventIds.push(Number(envelopeEventId))
 
-        this.players.set(clip.id, player)
-        this.clipGainNodes.set(clip.id, clipGain)
-        stats.audioClipCount++
+          const playerId = `${clip.id}:${segment.repeatIndex}`
+          this.players.set(playerId, player)
+          this.clipGainNodes.set(playerId, clipGain)
+          stats.audioClipCount++
+        }
       }
     }
 

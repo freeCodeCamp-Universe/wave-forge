@@ -119,6 +119,9 @@ export interface Clip {
   fadeOutBeats?: number
   fadeInCurve?: ClipFadeCurveType
   fadeOutCurve?: ClipFadeCurveType
+  isLooped?: boolean
+  loopSourceDuration?: TimePosition
+  loopEndTime?: TimePosition
   type?: 'audio' | 'midi'
   audioBufferId?: string
   audioAssetId?: string

@@ -7,7 +7,6 @@ import {
   sortAutomationPoints,
 } from '../../timeline/automation'
 import type { AutomationPoint } from '../../timeline/types'
-import { durationTimePositionToBeats, timePositionToSeconds } from '../../timeline/operations'
 import { getEffectiveTrackControls, isFolderTrack } from '../../timeline/trackFolders'
 import type { MixerInsertSlot } from '../../mixer/types'
 import type {
@@ -16,7 +15,7 @@ import type {
   MixerState,
   MixerTrackChannel,
 } from '../../mixer/types'
-import { midiClipToScheduledNotes } from '../scheduler'
+import { audioClipToScheduledSegments, midiClipToScheduledNotes } from '../scheduler'
 import { applyClipGainEnvelope, getClipEnvelopeSeconds } from '../clipEnvelope'
 import { getTrackInstrumentId, instrumentManager } from '../instruments'
 import { getClipAudioRenderId, getInstrumentSampleRenderId } from './audioAssetResolver'
@@ -258,23 +257,17 @@ export class OfflineRenderer {
 
         if (!audioBuffer) continue
 
-        const startSeconds =
-          this.timeToSeconds(clip.startTime, timeline.bpm, timeline.timeSignature) -
-          config.startTime
-        const durationSeconds =
-          durationTimePositionToBeats(clip.duration, timeline.timeSignature) / (timeline.bpm / 60)
-        const offsetSeconds = Math.max(0, -startSeconds)
-        const scheduledStartSeconds = Math.max(0, startSeconds)
-        const availableDurationSeconds = Math.max(0, audioBuffer.duration - offsetSeconds)
-        const scheduledDurationSeconds = Math.min(
-          durationSeconds - offsetSeconds,
-          availableDurationSeconds
+        const scheduledSegments = audioClipToScheduledSegments(
+          clip,
+          config.startTime,
+          timeline.bpm,
+          timeline.timeSignature,
+          config.startTime + config.duration,
+          audioBuffer.duration
         )
 
-        if (scheduledDurationSeconds <= 0 || scheduledStartSeconds >= config.duration) continue
+        if (scheduledSegments.length === 0) continue
 
-        const clipSource = context.createBufferSource()
-        const clipGain = context.createGain()
         const envelope = getClipEnvelopeSeconds({
           clip,
           track,
@@ -282,17 +275,25 @@ export class OfflineRenderer {
           bpm: timeline.bpm,
         })
 
-        clipSource.buffer = audioBuffer
-        clipSource.connect(clipGain)
-        clipGain.connect(trackChain.input)
-        applyClipGainEnvelope(
-          clipGain.gain,
-          envelope,
-          scheduledStartSeconds,
-          scheduledDurationSeconds,
-          offsetSeconds
-        )
-        clipSource.start(scheduledStartSeconds, offsetSeconds, scheduledDurationSeconds)
+        for (const segment of scheduledSegments) {
+          const scheduledStartSeconds = segment.transportStartSeconds - config.startTime
+          if (scheduledStartSeconds >= config.duration) continue
+
+          const clipSource = context.createBufferSource()
+          const clipGain = context.createGain()
+
+          clipSource.buffer = audioBuffer
+          clipSource.connect(clipGain)
+          clipGain.connect(trackChain.input)
+          applyClipGainEnvelope(
+            clipGain.gain,
+            envelope,
+            scheduledStartSeconds,
+            segment.durationSeconds,
+            segment.offsetSeconds
+          )
+          clipSource.start(scheduledStartSeconds, segment.offsetSeconds, segment.durationSeconds)
+        }
       }
     }
   }
@@ -764,14 +765,6 @@ export class OfflineRenderer {
         scheduledNote.velocity
       )
     }
-  }
-
-  private timeToSeconds(
-    time: { bars: number; beats: number; sixteenths: number },
-    bpm: number,
-    timeSignature: TimelineState['timeSignature']
-  ): number {
-    return timePositionToSeconds(time, bpm, timeSignature)
   }
 
   private resolveTrackGain(volume: number): number {

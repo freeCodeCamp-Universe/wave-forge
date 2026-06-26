@@ -378,6 +378,17 @@ describe('audio clip fade handle interaction geometry', () => {
     expect(leftResizeHit?.edge).toBe('left')
     expect(rightResizeHit?.edge).toBe('right')
   })
+
+  it('gives the clip loop handle a forgiving top-right hit zone', () => {
+    const timeline = createAudioFadeTimeline()
+    const viewport = getDefaultViewport()
+
+    const loopHit = hitTestClip(TRACK_HEADER_WIDTH + 186, 70, timeline, viewport)
+    const lowerRightResizeHit = hitTestClip(TRACK_HEADER_WIDTH + 198, 90, timeline, viewport)
+
+    expect(loopHit?.edge).toBe('loop')
+    expect(lowerRightResizeHit?.edge).toBe('right')
+  })
 })
 
 describe('automation lane geometry', () => {

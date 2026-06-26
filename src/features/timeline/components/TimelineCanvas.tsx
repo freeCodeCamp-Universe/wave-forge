@@ -12,6 +12,7 @@ import type {
 import {
   beatsToTimePosition,
   durationTimePositionToBeats,
+  getClipLoopSourceDurationBeats,
   getMeasureBeatLength,
   getTimeSignatureBeatUnit,
   markerPositionToBeats,
@@ -52,7 +53,8 @@ const FADE_DURATION_HANDLE_HIT_WIDTH = 12
 const FADE_DURATION_HANDLE_HIT_HEIGHT = 22
 const FADE_HANDLE_VISUAL_RADIUS = 4
 const MAX_FADE_DURATION_RATIO = 0.95
-const LOOP_HANDLE_HIT_WIDTH = 10
+const LOOP_HANDLE_HIT_WIDTH = 18
+const CLIP_LOOP_HANDLE_HIT_HEIGHT = 34
 const SNAP_RESOLUTION = 0.25
 const TIMELINE_TICK_EPSILON = 0.0001
 const MIN_LOOP_REGION_BEATS = SNAP_RESOLUTION
@@ -94,7 +96,7 @@ export interface TimelineViewport {
 export interface ClipHitResult {
   clip: Clip
   trackIndex: number
-  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out' | null
+  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out' | 'loop' | null
 }
 
 export interface TimelineClipRect {
@@ -659,7 +661,7 @@ export const hitTestClip = (
     if (y < clipY || y > clipY + clipHeight) continue
 
     if (xInTimeline >= clipX && xInTimeline <= clipX + clipWidth) {
-      let edge: 'left' | 'right' | 'body' | null = 'body'
+      let edge: ClipHitResult['edge'] = 'body'
 
       if ((clip.type ?? 'audio') === 'audio' && clipWidth > 24) {
         const manualFades = getClipManualFadeBeats(clip, clipDurationBeats)
@@ -678,7 +680,12 @@ export const hitTestClip = (
         }
       }
 
-      if (xInTimeline <= clipX + RESIZE_HANDLE_WIDTH) {
+      if (
+        xInTimeline >= clipX + clipWidth - LOOP_HANDLE_HIT_WIDTH &&
+        y <= clipY + Math.min(CLIP_LOOP_HANDLE_HIT_HEIGHT, clipHeight)
+      ) {
+        edge = 'loop'
+      } else if (xInTimeline <= clipX + RESIZE_HANDLE_WIDTH) {
         edge = 'left'
       } else if (xInTimeline >= clipX + clipWidth - RESIZE_HANDLE_WIDTH) {
         edge = 'right'
@@ -826,7 +833,7 @@ interface DraggedClipPosition {
 
 export interface DragState {
   clipId: string
-  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out'
+  edge: 'left' | 'right' | 'body' | 'fade-in' | 'fade-out' | 'loop'
   startX: number
   startY: number
   originalStartBeats: number
@@ -1528,6 +1535,94 @@ const drawClipWaveform = (
   ctx.restore()
 }
 
+const drawClipLoopOverlay = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  timeSignature: TimeSignature
+): void => {
+  if (!clip.isLooped || width <= 28 || height <= 18) return
+
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+  const sourceDurationBeats = getClipLoopSourceDurationBeats(clip, timeSignature)
+  if (durationBeats <= 0 || sourceDurationBeats <= 0 || sourceDurationBeats >= durationBeats) return
+
+  const pixelsPerBeat = width / durationBeats
+  const sourceWidth = sourceDurationBeats * pixelsPerBeat
+  if (sourceWidth <= 1) return
+
+  ctx.save()
+  ctx.beginPath()
+  ctx.roundRect(x, y, width, height, 4)
+  ctx.clip()
+
+  for (let segmentX = x + sourceWidth; segmentX < x + width - 1; segmentX += sourceWidth) {
+    const segmentWidth = Math.min(sourceWidth, x + width - segmentX)
+    ctx.fillStyle = 'rgba(245, 246, 247, 0.055)'
+    ctx.fillRect(segmentX, y, segmentWidth, height)
+
+    ctx.strokeStyle = 'rgba(241, 190, 50, 0.46)'
+    ctx.lineWidth = 1
+    ctx.beginPath()
+    ctx.moveTo(segmentX + 0.5, y + 4)
+    ctx.lineTo(segmentX + 0.5, y + height - 4)
+    ctx.stroke()
+
+    ctx.strokeStyle = 'rgba(245, 246, 247, 0.16)'
+    ctx.lineWidth = 1
+    for (let stripeX = segmentX - height; stripeX < segmentX + segmentWidth; stripeX += 10) {
+      ctx.beginPath()
+      ctx.moveTo(stripeX, y + height)
+      ctx.lineTo(stripeX + height, y)
+      ctx.stroke()
+    }
+  }
+
+  ctx.restore()
+}
+
+const drawClipLoopHandle = (
+  ctx: CanvasRenderingContext2D,
+  clip: Clip,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  isSelected: boolean,
+  isGroupSelected: boolean
+): void => {
+  if ((!isSelected && !clip.isLooped) || width <= 28 || height <= 20) return
+
+  const handleWidth = 12
+  const handleHeight = 22
+  const handleX = x + width - handleWidth - 2
+  const handleY = y + 4
+
+  ctx.save()
+  ctx.fillStyle = clip.isLooped ? 'rgba(241, 190, 50, 0.9)' : 'rgba(245, 246, 247, 0.72)'
+  ctx.strokeStyle = isGroupSelected ? TIMELINE_COLORS.groupSelection : 'rgba(10, 10, 35, 0.84)'
+  ctx.lineWidth = 1
+  ctx.beginPath()
+  ctx.roundRect(handleX, handleY, handleWidth, handleHeight, 3)
+  ctx.fill()
+  ctx.stroke()
+
+  ctx.strokeStyle = 'rgba(10, 10, 35, 0.78)'
+  ctx.lineWidth = 1.2
+  ctx.beginPath()
+  ctx.moveTo(handleX + 3.5, handleY + 6)
+  ctx.lineTo(handleX + 8.5, handleY + 6)
+  ctx.moveTo(handleX + 3.5, handleY + 11)
+  ctx.lineTo(handleX + 8.5, handleY + 11)
+  ctx.moveTo(handleX + 3.5, handleY + 16)
+  ctx.lineTo(handleX + 8.5, handleY + 16)
+  ctx.stroke()
+  ctx.restore()
+}
+
 const drawRecordingPreviewClip = (
   ctx: CanvasRenderingContext2D,
   clip: Clip,
@@ -1729,6 +1824,7 @@ const drawMidiClip = (
   ctx.stroke()
   ctx.restore()
 
+  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature)
   drawMidiClipPreview(ctx, clip, x, y, width, height, timeSignature)
 
   if (width > 54) {
@@ -1766,6 +1862,7 @@ const drawMidiClip = (
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
+  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected)
 }
 
 const drawAudioClip = (
@@ -1809,6 +1906,8 @@ const drawAudioClip = (
   ctx.fill()
   ctx.stroke()
   ctx.restore()
+
+  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature)
 
   const titleBarHeight = width > 40 ? 24 : 0
   const waveformY = y + titleBarHeight
@@ -1857,6 +1956,7 @@ const drawAudioClip = (
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
+  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected)
 }
 
 const getDisplayedManualFadeBeats = (
@@ -2716,6 +2816,7 @@ interface TimelineCanvasProps {
     moves: Array<{ clipId: string; newStartTime: TimePosition; trackIndex: number }>
   ) => void
   onClipResize: (clipId: string, newDuration: TimePosition, newStartTime?: TimePosition) => void
+  onClipLoopResize?: (clipId: string, newDuration: TimePosition) => void
   onClipChange?: (clipId: string, patch: Partial<Clip>) => void
   onClipContextMenu?: (event: React.MouseEvent<HTMLCanvasElement>, clipId: string) => void
   onSeek?: (beat: number) => void
@@ -2754,6 +2855,7 @@ export const TimelineCanvas = ({
   onClipMove,
   onClipGroupMove,
   onClipResize,
+  onClipLoopResize,
   onClipChange,
   onClipContextMenu,
   onSeek,
@@ -3093,7 +3195,7 @@ export const TimelineCanvas = ({
       ) {
         onClipResize(drag.clipId, snappedDuration, snappedStart)
       }
-    } else if (drag.edge === 'right') {
+    } else if (drag.edge === 'right' || drag.edge === 'loop') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
       const newDurationBeats = Math.max(
         0,
@@ -3107,7 +3209,11 @@ export const TimelineCanvas = ({
         : beatsToTimePosition(newDurationBeats, viewportRef.current.timeSignature)
 
       if (snapped.bars > 0 || snapped.beats > 0 || snapped.sixteenths > 0) {
-        onClipResize(drag.clipId, snapped)
+        if (drag.edge === 'loop' && onClipLoopResize) {
+          onClipLoopResize(drag.clipId, snapped)
+        } else {
+          onClipResize(drag.clipId, snapped)
+        }
       }
     } else if (drag.edge === 'fade-in' || drag.edge === 'fade-out') {
       const pixelsPerBeat = viewportRef.current.pixelsPerBeat * viewportRef.current.zoom
@@ -3130,7 +3236,7 @@ export const TimelineCanvas = ({
     }
 
     dragRef.current = null
-  }, [onClipChange, onClipGroupMove, onClipMove, onClipResize, onSnapEnabled])
+  }, [onClipChange, onClipGroupMove, onClipLoopResize, onClipMove, onClipResize, onSnapEnabled])
 
   const commitLoopDrag = useCallback(() => {
     const loopDrag = loopDragRef.current
@@ -3754,10 +3860,18 @@ export const TimelineCanvas = ({
         )
         if (hit?.edge) {
           canvasRef.current!.style.cursor = hit.edge === 'body' ? 'move' : 'ew-resize'
+          canvasRef.current!.title =
+            hit.edge === 'loop'
+              ? 'Drag to loop clip'
+              : hit.edge === 'right' || hit.edge === 'left'
+                ? 'Drag to resize clip'
+                : ''
         } else if (hit) {
           canvasRef.current!.style.cursor = 'move'
+          canvasRef.current!.title = ''
         } else {
           canvasRef.current!.style.cursor = 'default'
+          canvasRef.current!.title = ''
         }
         return
       }
@@ -3782,7 +3896,7 @@ export const TimelineCanvas = ({
             })?.index ?? drag.currentTrackIndex
           )
         )
-      } else if (drag.edge === 'right') {
+      } else if (drag.edge === 'right' || drag.edge === 'loop') {
         drag.dragOffsetPixels = deltaPixels
       } else if (drag.edge === 'left') {
         drag.dragOffsetPixels = deltaPixels

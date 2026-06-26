@@ -50,6 +50,7 @@ import {
   secondsToTimePosition,
   setLoopFromTimeSelection,
   setTimeSignature,
+  toggleClipLoop,
   toggleTrackArmInTimeline,
   timePositionToBeats,
   updateMarkerInTimeline,
@@ -4447,6 +4448,23 @@ function App() {
     }))
   }, [markProjectDirty, recordUndoSnapshot])
 
+  const handleClipLoopToggle = useCallback(
+    (clipId: string) => {
+      recordUndoSnapshot()
+      markProjectDirty()
+      setTimeline((current) => ({
+        ...current,
+        tracks: current.tracks.map((track) => ({
+          ...track,
+          clips: track.clips.map((clip) =>
+            clip.id === clipId ? toggleClipLoop(clip, current.timeSignature) : clip
+          ),
+        })),
+      }))
+    },
+    [markProjectDirty, recordUndoSnapshot]
+  )
+
   const handleLoopRegionChange = useCallback(
     (loopStart: TimelineState['loopStart'], loopEnd: TimelineState['loopEnd']) => {
       recordUndoSnapshot()
@@ -5505,6 +5523,10 @@ function App() {
 
       if (!hasCommandModifier && !event.shiftKey && key === 'l') {
         event.preventDefault()
+        if (selectedClipId) {
+          handleClipLoopToggle(selectedClipId)
+          return
+        }
         handleLoopToggle()
         return
       }
@@ -5526,12 +5548,14 @@ function App() {
     handleDeleteSelectedClips,
     handleDeselectAll,
     handleDuplicateSelectedClips,
+    handleClipLoopToggle,
     handleLoopToggle,
     handleNudgeSelectedClips,
     handlePasteClips,
     handleSelectAllClips,
     handleSplitSelectedClip,
     handleTimelineSnapToggle,
+    selectedClipId,
   ])
 
   const handleAddTrack = useCallback(
@@ -6730,6 +6754,7 @@ function App() {
       const clipTrack = timeline.tracks.find((track) =>
         track.clips.some((clip) => clip.id === clipId)
       )
+      const clip = clipTrack?.clips.find((item) => item.id === clipId)
 
       return [
         { id: 'cut', label: 'Cut', shortcut: '⌘X', onSelect: handleCutClips },
@@ -6753,6 +6778,14 @@ function App() {
           shortcut: '⌘E',
           disabled: !canSplitSelectedClip,
           onSelect: handleSplitSelectedClip,
+        },
+        {
+          id: 'toggle-loop-clip',
+          label: clip?.isLooped ? 'Unloop Clip' : 'Loop Clip',
+          shortcut: 'L',
+          separatorBefore: true,
+          disabled: !clip,
+          onSelect: () => handleClipLoopToggle(clipId),
         },
         {
           id: 'bounce',
@@ -6939,6 +6972,7 @@ function App() {
     handleDuplicateSelectedClips,
     handleDuplicateSelectedTrack,
     handleFreezeSelectedTrack,
+    handleClipLoopToggle,
     handleInsertAutomationShapePreset,
     handleSeek,
     handlePasteClips,

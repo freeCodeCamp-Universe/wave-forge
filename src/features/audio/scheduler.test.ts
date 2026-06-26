@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   timelineToScheduledClips,
+  audioClipToScheduledSegments,
   beatsToSeconds,
   midiClipToScheduledNotes,
   timePositionToSeconds,
@@ -486,6 +487,170 @@ describe('Audio Scheduler', () => {
       expect(
         midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
       ).toEqual(midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4]))
+    })
+
+    it('repeats MIDI notes inside a looped clip region', () => {
+      const clip = {
+        ...createMidiClip(
+          'midi-loop',
+          'Looped MIDI',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 6, 0),
+          '#dbb8ff',
+          [
+            { id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 0.5, velocity: 0.8 },
+            { id: 'note-2', pitch: 64, startBeat: 1, durationBeats: 0.5, velocity: 0.7 },
+          ]
+        ),
+        isLooped: true,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 60, [4, 4])
+
+      expect(result.map((note) => `${note.note.id}:${note.absoluteBeat}`)).toEqual([
+        'note-1:0',
+        'note-2:1',
+        'note-1:2',
+        'note-2:3',
+        'note-1:4',
+        'note-2:5',
+      ])
+    })
+
+    it('repeats drum hits like MIDI notes inside a looped clip region', () => {
+      const clip = {
+        ...createMidiClip(
+          'drum-loop',
+          'Looped Drums',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 4, 0),
+          '#f1be32',
+          [
+            { id: 'kick', pitch: 36, startBeat: 0, durationBeats: 0.25, velocity: 1 },
+            { id: 'snare', pitch: 38, startBeat: 1, durationBeats: 0.25, velocity: 0.9 },
+          ]
+        ),
+        isLooped: true,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4])
+
+      expect(result.map((note) => `${note.note.id}:${note.absoluteBeat}`)).toEqual([
+        'kick:0',
+        'snare:1',
+        'kick:2',
+        'snare:3',
+      ])
+    })
+
+    it('keeps global loop filtering independent from clip note repeats', () => {
+      const clip = {
+        ...createMidiClip(
+          'midi-loop',
+          'Looped MIDI',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 8, 0),
+          '#dbb8ff',
+          [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 0.5, velocity: 0.8 }]
+        ),
+        isLooped: true,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 120, [4, 4], {
+        loopStartBeat: 2,
+        loopEndBeat: 6,
+      })
+
+      expect(result.map((note) => note.absoluteBeat)).toEqual([2, 4])
+    })
+
+    it('ignores loop source duration after a clip is unlooped', () => {
+      const clip = {
+        ...createMidiClip(
+          'midi-loop',
+          'Unlooped MIDI',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 6, 0),
+          '#dbb8ff',
+          [{ id: 'note-1', pitch: 60, startBeat: 0, durationBeats: 0.5, velocity: 0.8 }]
+        ),
+        isLooped: false,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = midiClipToScheduledNotes(clip, createTimePosition(1, 0, 0), 60, [4, 4])
+
+      expect(result).toHaveLength(1)
+      expect(result[0].absoluteBeat).toBe(0)
+    })
+  })
+
+  describe('audioClipToScheduledSegments', () => {
+    it('repeats audio clip source segments inside the looped clip region', () => {
+      const clip = {
+        ...createClip(
+          'audio-loop',
+          'Looped Audio',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 6, 0),
+          '#99c9ff',
+          'audio-buffer'
+        ),
+        isLooped: true,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = audioClipToScheduledSegments(clip, 0, 60, [4, 4], undefined, 2)
+
+      expect(result).toEqual([
+        {
+          clipId: 'audio-loop',
+          repeatIndex: 0,
+          transportStartSeconds: 0,
+          offsetSeconds: 0,
+          durationSeconds: 2,
+        },
+        {
+          clipId: 'audio-loop',
+          repeatIndex: 1,
+          transportStartSeconds: 2,
+          offsetSeconds: 0,
+          durationSeconds: 2,
+        },
+        {
+          clipId: 'audio-loop',
+          repeatIndex: 2,
+          transportStartSeconds: 4,
+          offsetSeconds: 0,
+          durationSeconds: 2,
+        },
+      ])
+    })
+
+    it('clips repeated audio segments to the export or global loop end', () => {
+      const clip = {
+        ...createClip(
+          'audio-loop',
+          'Looped Audio',
+          createTimePosition(1, 0, 0),
+          createTimePosition(0, 8, 0),
+          '#99c9ff',
+          'audio-buffer'
+        ),
+        isLooped: true,
+        loopSourceDuration: createTimePosition(0, 2, 0),
+      }
+
+      const result = audioClipToScheduledSegments(clip, 0, 60, [4, 4], 5, 2)
+
+      expect(result.map((segment) => [segment.transportStartSeconds, segment.durationSeconds])).toEqual([
+        [0, 2],
+        [2, 2],
+        [4, 1],
+      ])
     })
   })
 

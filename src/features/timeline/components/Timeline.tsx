@@ -30,6 +30,7 @@ import { RecordingWaveformPreview } from './RecordingWaveformPreview'
 import type { AutomationTarget, Clip, TimelineState, TimePosition } from '../types'
 import {
   getMeasureBeatLength,
+  addTimePositions,
   beatsToTimePosition,
   timePositionToBeats,
   addMarkerToTimeline,
@@ -613,6 +614,21 @@ export const Timeline = ({
       onTimelineChange(newTimeline)
     },
     [timeline, onTimelineChange]
+  )
+
+  const handleClipLoopResize = useCallback(
+    (clipId: string, newDuration: TimePosition) => {
+      const clip = timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === clipId)
+      if (!clip) return
+
+      onClipChange?.(clipId, {
+        isLooped: true,
+        loopSourceDuration: clip.loopSourceDuration ?? clip.duration,
+        loopEndTime: addTimePositions(clip.startTime, newDuration, timeline.timeSignature),
+        duration: newDuration,
+      })
+    },
+    [onClipChange, timeline.timeSignature, timeline.tracks]
   )
 
   const handleSeek = useCallback(
@@ -1424,6 +1440,7 @@ export const Timeline = ({
           onClipMove={handleClipMove}
           onClipGroupMove={handleClipGroupMove}
           onClipResize={handleClipResize}
+          onClipLoopResize={handleClipLoopResize}
           onClipChange={onClipChange}
           onClipContextMenu={onClipContextMenu}
           onAutomationPointContextMenu={onAutomationPointContextMenu}

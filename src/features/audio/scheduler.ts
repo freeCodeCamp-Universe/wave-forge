@@ -2,6 +2,8 @@ import type { TimelineState, TimePosition, Clip, MidiNote } from '../timeline/ty
 import {
   beatsToTimePosition as timelineBeatsToTimePosition,
   durationTimePositionToBeats,
+  getClipLoopSourceDurationBeats,
+  isClipLoopEnabled,
   timePositionToBeats,
 } from '../timeline/operations'
 import { clipHasPlayableContent } from '../timeline/playbackEligibility'
@@ -22,10 +24,19 @@ export interface ScheduledClip {
 export interface ScheduledMidiNote {
   clipId: string
   note: MidiNote
+  repeatIndex?: number
   pitch: number
   velocity: number
   absoluteBeat: number
   transportTimeSeconds: number
+  durationSeconds: number
+}
+
+export interface ScheduledAudioSegment {
+  clipId: string
+  repeatIndex: number
+  transportStartSeconds: number
+  offsetSeconds: number
   durationSeconds: number
 }
 
@@ -158,30 +169,142 @@ export const midiClipToScheduledNotes = (
   if (clip.type !== 'midi') return []
 
   const clipStartBeat = timePositionToBeats(clip.startTime, timeSignature)
+  const clipDurationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+  const clipLoopEnabled = isClipLoopEnabled(clip, timeSignature)
+  const clipEndBeat = clipStartBeat + clipDurationBeats
+  const sourceDurationBeats = clipLoopEnabled
+    ? getClipLoopSourceDurationBeats(clip, timeSignature)
+    : clipDurationBeats
   const playheadBeat = timePositionToBeats(playheadPosition, timeSignature)
   const effectiveStartBeat = Math.max(playheadBeat, options.loopStartBeat ?? playheadBeat)
-  const effectiveEndBeat = options.loopEndBeat ?? Number.POSITIVE_INFINITY
+  const effectiveEndBeat = clipLoopEnabled
+    ? Math.min(options.loopEndBeat ?? Number.POSITIVE_INFINITY, clipEndBeat)
+    : (options.loopEndBeat ?? Number.POSITIVE_INFINITY)
 
-  return (clip.notes ?? [])
-    .filter((note) => shouldScheduleMidiNote(note, clip, options.probabilityRandom))
-    .map((note) => {
-      const absoluteBeat = clipStartBeat + note.startBeat
-      return {
+  if (!clipLoopEnabled) {
+    return (clip.notes ?? [])
+      .filter((note) => shouldScheduleMidiNote(note, clip, options.probabilityRandom))
+      .map((note) => {
+        const absoluteBeat = clipStartBeat + note.startBeat
+        return {
+          clipId: clip.id,
+          note,
+          pitch: note.pitch,
+          velocity: note.velocity,
+          absoluteBeat,
+          transportTimeSeconds: beatsToSeconds(absoluteBeat, bpm),
+          durationSeconds: beatsToSeconds(note.durationBeats, bpm),
+        }
+      })
+      .filter(
+        (scheduledNote) =>
+          scheduledNote.absoluteBeat >= effectiveStartBeat &&
+          scheduledNote.absoluteBeat < effectiveEndBeat
+      )
+      .sort((a, b) => a.absoluteBeat - b.absoluteBeat)
+  }
+
+  if (clipDurationBeats <= 0 || effectiveEndBeat <= effectiveStartBeat || sourceDurationBeats <= 0) {
+    return []
+  }
+
+  const scheduledNotes: ScheduledMidiNote[] = []
+  const sourceNotes = (clip.notes ?? []).filter(
+    (note) =>
+      note.startBeat >= 0 &&
+      note.startBeat < sourceDurationBeats &&
+      note.durationBeats > 0 &&
+      shouldScheduleMidiNote(note, clip, options.probabilityRandom)
+  )
+  const repeatCount = Math.ceil(clipDurationBeats / sourceDurationBeats)
+
+  for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex += 1) {
+    const repeatOffsetBeats = repeatIndex * sourceDurationBeats
+    const repeatStartBeat = clipStartBeat + repeatOffsetBeats
+    const repeatEndBeat = Math.min(repeatStartBeat + sourceDurationBeats, clipEndBeat)
+
+    for (const note of sourceNotes) {
+      const absoluteBeat = repeatStartBeat + note.startBeat
+      if (absoluteBeat < effectiveStartBeat || absoluteBeat >= effectiveEndBeat) continue
+      if (absoluteBeat >= repeatEndBeat) continue
+
+      const durationBeats = Math.max(
+        0,
+        Math.min(note.durationBeats, repeatEndBeat - absoluteBeat, clipEndBeat - absoluteBeat)
+      )
+      if (durationBeats <= 0) continue
+
+      scheduledNotes.push({
         clipId: clip.id,
         note,
+        repeatIndex,
         pitch: note.pitch,
         velocity: note.velocity,
         absoluteBeat,
         transportTimeSeconds: beatsToSeconds(absoluteBeat, bpm),
-        durationSeconds: beatsToSeconds(note.durationBeats, bpm),
-      }
-    })
-    .filter(
-      (scheduledNote) =>
-        scheduledNote.absoluteBeat >= effectiveStartBeat &&
-        scheduledNote.absoluteBeat < effectiveEndBeat
+        durationSeconds: beatsToSeconds(durationBeats, bpm),
+      })
+    }
+  }
+
+  return scheduledNotes.sort((a, b) => a.absoluteBeat - b.absoluteBeat)
+}
+
+export const audioClipToScheduledSegments = (
+  clip: Clip,
+  playheadSeconds: number,
+  bpm: number,
+  timeSignature: [number, number],
+  scheduleEndSeconds?: number,
+  sourceDurationLimitSeconds = Number.POSITIVE_INFINITY
+): ScheduledAudioSegment[] => {
+  const clipStartBeat = timePositionToBeats(clip.startTime, timeSignature)
+  const clipDurationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+  const sourceDurationBeats = isClipLoopEnabled(clip, timeSignature)
+    ? getClipLoopSourceDurationBeats(clip, timeSignature)
+    : clipDurationBeats
+
+  if (clipDurationBeats <= 0 || sourceDurationBeats <= 0) return []
+
+  const clipStartSeconds = beatsToSeconds(clipStartBeat, bpm)
+  const clipDurationSeconds = beatsToSeconds(clipDurationBeats, bpm)
+  const sourceDurationSeconds = Math.min(
+    beatsToSeconds(sourceDurationBeats, bpm),
+    sourceDurationLimitSeconds
+  )
+  if (sourceDurationSeconds <= 0) return []
+
+  const clipEndSeconds = clipStartSeconds + clipDurationSeconds
+  const effectiveEndSeconds =
+    scheduleEndSeconds === undefined ? clipEndSeconds : Math.min(clipEndSeconds, scheduleEndSeconds)
+  if (effectiveEndSeconds <= playheadSeconds || effectiveEndSeconds <= clipStartSeconds) return []
+
+  const repeatCount = isClipLoopEnabled(clip, timeSignature)
+    ? Math.ceil(clipDurationSeconds / sourceDurationSeconds)
+    : 1
+  const segments: ScheduledAudioSegment[] = []
+
+  for (let repeatIndex = 0; repeatIndex < repeatCount; repeatIndex += 1) {
+    const segmentStartSeconds = clipStartSeconds + repeatIndex * sourceDurationSeconds
+    const segmentEndSeconds = Math.min(
+      segmentStartSeconds + sourceDurationSeconds,
+      clipEndSeconds,
+      effectiveEndSeconds
     )
-    .sort((a, b) => a.absoluteBeat - b.absoluteBeat)
+    const scheduledStartSeconds = Math.max(segmentStartSeconds, playheadSeconds)
+    const durationSeconds = Math.max(0, segmentEndSeconds - scheduledStartSeconds)
+    if (durationSeconds <= 0) continue
+
+    segments.push({
+      clipId: clip.id,
+      repeatIndex,
+      transportStartSeconds: scheduledStartSeconds,
+      offsetSeconds: Math.max(0, scheduledStartSeconds - segmentStartSeconds),
+      durationSeconds,
+    })
+  }
+
+  return segments
 }
 
 export const timePositionToSeconds = (

@@ -422,6 +422,47 @@ export const clipEndTime = (clip: Clip): TimePosition => {
   return addTimePositions(clip.startTime, clip.duration)
 }
 
+export const getClipLoopSourceDuration = (clip: Clip): TimePosition =>
+  clip.loopSourceDuration ?? clip.duration
+
+export const getClipLoopSourceDurationBeats = (
+  clip: Clip,
+  timeSignature: TimeSignature = [4, 4]
+): number => durationTimePositionToBeats(getClipLoopSourceDuration(clip), timeSignature)
+
+export const isClipLoopEnabled = (
+  clip: Clip,
+  timeSignature: TimeSignature = [4, 4]
+): boolean => {
+  const sourceDurationBeats = getClipLoopSourceDurationBeats(clip, timeSignature)
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+
+  return clip.isLooped === true && sourceDurationBeats > 0 && durationBeats > sourceDurationBeats
+}
+
+export const toggleClipLoop = (
+  clip: Clip,
+  timeSignature: TimeSignature = [4, 4]
+): Clip => {
+  if (clip.isLooped) {
+    return {
+      ...clip,
+      isLooped: false,
+      loopSourceDuration: undefined,
+      loopEndTime: undefined,
+    }
+  }
+
+  const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
+  return {
+    ...clip,
+    isLooped: true,
+    loopSourceDuration:
+      durationBeats > 0 ? clip.duration : beatsToTimePosition(0.25, timeSignature),
+    loopEndTime: clipEndTime(clip),
+  }
+}
+
 export const moveClip = (clip: Clip, newStartTime: TimePosition): Clip => ({
   ...clip,
   startTime: clampTimePositionToTimelineStart(newStartTime),

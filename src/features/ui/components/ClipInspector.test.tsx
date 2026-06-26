@@ -144,6 +144,35 @@ describe('ClipInspector', () => {
     expect(screen.queryByLabelText('Color')).not.toBeInTheDocument()
   })
 
+  it('shows and edits clip loop settings', () => {
+    const onClipChange = vi.fn()
+
+    render(
+      <ClipInspector
+        clip={{
+          ...midiClip,
+          isLooped: true,
+          loopSourceDuration: { bars: 0, beats: 2, sixteenths: 0 },
+        }}
+        track={{ id: 'track-1', name: 'MIDI Track 1' }}
+        onClipChange={onClipChange}
+      />
+    )
+
+    expect(screen.getByLabelText('Clip loop settings')).toBeInTheDocument()
+    expect(screen.getAllByText('Source Length').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Loop Length').length).toBeGreaterThan(0)
+    expect(screen.getByLabelText('Loop')).toBeChecked()
+
+    fireEvent.click(screen.getByLabelText('Loop'))
+
+    expect(onClipChange).toHaveBeenCalledWith({
+      isLooped: false,
+      loopSourceDuration: undefined,
+      loopEndTime: undefined,
+    })
+  })
+
   it('emits audio fade, curve, and gain edits from the inspector', () => {
     const onClipChange = vi.fn()
 

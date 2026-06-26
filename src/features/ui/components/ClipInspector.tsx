@@ -4,6 +4,7 @@ import type {
   TimePosition,
   TrackInstrumentKind,
 } from '../../timeline/types'
+import { getClipLoopSourceDuration } from '../../timeline/operations'
 import { getInstrumentIdFromKind, type InstrumentId } from '../../audio/instruments'
 
 export interface ClipInspectorTrack {
@@ -74,6 +75,9 @@ const getAudioClipFade = (value: number | undefined): number =>
 
 const formatGain = (gain: number): string => `${Math.round(gain * 100)}%`
 
+const formatTimePosition = (time: TimePosition): string =>
+  `${time.bars}:${time.beats}:${time.sixteenths}`
+
 const FADE_CURVE_OPTIONS: Array<{ value: ClipFadeCurveType; label: string }> = [
   { value: 'linear', label: 'Linear' },
   { value: 'slow', label: 'Slow' },
@@ -84,29 +88,32 @@ const FADE_CURVE_OPTIONS: Array<{ value: ClipFadeCurveType; label: string }> = [
 const getAudioClipFadeCurve = (value: ClipFadeCurveType | undefined): ClipFadeCurveType =>
   value && FADE_CURVE_OPTIONS.some((option) => option.value === value) ? value : 'linear'
 
-const sanitizeTimeValue = (field: TimeField, value: string): number => {
+const sanitizeTimeValue = (field: TimeField, value: string, minBars = 1): number => {
   const parsed = Number.parseInt(value, 10)
-  const fallback = field === 'bars' ? 1 : 0
-  return Math.max(field === 'bars' ? 1 : 0, Number.isFinite(parsed) ? parsed : fallback)
+  const fallback = field === 'bars' ? minBars : 0
+  return Math.max(field === 'bars' ? minBars : 0, Number.isFinite(parsed) ? parsed : fallback)
 }
 
 const updateTimePosition = (
   position: TimePosition,
   field: TimeField,
-  value: string
+  value: string,
+  minBars = 1
 ): TimePosition => ({
   ...position,
-  [field]: sanitizeTimeValue(field, value),
+  [field]: sanitizeTimeValue(field, value, minBars),
 })
 
 const TimePositionEditor = ({
   label,
   value,
   onChange,
+  minBars = 1,
 }: {
   label: string
   value: TimePosition
   onChange: (next: TimePosition) => void
+  minBars?: number
 }) => (
   <fieldset className="clip-inspector__time-group">
     <legend>{label}</legend>
@@ -114,9 +121,11 @@ const TimePositionEditor = ({
       <span>Bar</span>
       <input
         type="number"
-        min="1"
+        min={minBars}
         value={value.bars}
-        onChange={(event) => onChange(updateTimePosition(value, 'bars', event.target.value))}
+        onChange={(event) =>
+          onChange(updateTimePosition(value, 'bars', event.target.value, minBars))
+        }
       />
     </label>
     <label className="clip-inspector__time-control">
@@ -150,6 +159,7 @@ export const ClipInspector = ({
 }: ClipInspectorProps) => {
   const isMidi = getClipType(clip) === 'midi'
   const editorDestination = getClipEditorDestination(track)
+  const loopSourceDuration = getClipLoopSourceDuration(clip)
 
   return (
     <div className="track-inspector clip-inspector">
@@ -182,6 +192,52 @@ export const ClipInspector = ({
         <TimePositionEditor
           label="Duration"
           value={clip.duration}
+          minBars={0}
+          onChange={(duration) => onClipChange?.({ duration })}
+        />
+      </section>
+
+      <section className="instrument-panel" aria-label="Clip loop settings">
+        <label className="clip-inspector__control">
+          <span>Loop</span>
+          <input
+            type="checkbox"
+            aria-label="Loop"
+            checked={clip.isLooped === true}
+            onChange={(event) =>
+              onClipChange?.(
+                event.target.checked
+                  ? {
+                      isLooped: true,
+                      loopSourceDuration,
+                    }
+                  : {
+                      isLooped: false,
+                      loopSourceDuration: undefined,
+                      loopEndTime: undefined,
+                    }
+              )
+            }
+          />
+        </label>
+        <div className="clip-inspector__meta">
+          <span>Source Length</span>
+          <strong>{formatTimePosition(loopSourceDuration)}</strong>
+        </div>
+        <div className="clip-inspector__meta">
+          <span>Loop Length</span>
+          <strong>{formatTimePosition(clip.duration)}</strong>
+        </div>
+        <TimePositionEditor
+          label="Source Length"
+          value={loopSourceDuration}
+          minBars={0}
+          onChange={(loopSourceDuration) => onClipChange?.({ loopSourceDuration })}
+        />
+        <TimePositionEditor
+          label="Loop Length"
+          value={clip.duration}
+          minBars={0}
           onChange={(duration) => onClipChange?.({ duration })}
         />
       </section>
