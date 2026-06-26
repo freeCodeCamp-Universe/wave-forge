@@ -242,6 +242,7 @@ describe('App file menu keyboard shortcuts', () => {
   const openProjectFromFile = async (project: Project) => {
     storageMocks.loadProjectFromFile.mockResolvedValueOnce(project)
     dispatchFileShortcut('o')
+    fireEvent.click(screen.getByRole('button', { name: /Open From Computer/ }))
     await screen.findByText(project.name)
     storageMocks.saveProject.mockClear()
   }
@@ -473,25 +474,89 @@ describe('App file menu keyboard shortcuts', () => {
     expect(screen.getByRole('dialog', { name: 'Create new project?' })).toBeInTheDocument()
   })
 
-  it('Cmd/Ctrl+O triggers Open JSON project and prevents browser default', async () => {
+  it('Cmd/Ctrl+O opens the Open Project chooser and prevents browser default', () => {
     render(<App />)
 
     const event = dispatchFileShortcut('o')
 
     expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Open Project' })).toBeInTheDocument()
+    expect(storageMocks.loadProjectFromFile).not.toHaveBeenCalled()
+  })
+
+  it('File > Open Project opens the Open Project chooser', () => {
+    render(<App />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Project… ⌘O' }))
+
+    expect(screen.getByRole('dialog', { name: 'Open Project' })).toBeInTheDocument()
+    expect(storageMocks.loadProjectFromFile).not.toHaveBeenCalled()
+  })
+
+  it('Open From Computer opens the project file picker', async () => {
+    render(<App />)
+
+    dispatchFileShortcut('o')
+    fireEvent.click(screen.getByRole('button', { name: /Open From Computer/ }))
+
     await waitFor(() => expect(storageMocks.loadProjectFromFile).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Opened Project')).toBeInTheDocument()
   })
 
-  it('Cmd/Ctrl+O respects the dirty confirmation flow before opening', () => {
+  it('Open Saved Project opens the browser project picker', async () => {
+    storageMocks.listProjects.mockResolvedValueOnce([])
+    render(<App />)
+
+    dispatchFileShortcut('o')
+    fireEvent.click(screen.getByRole('button', { name: /Open Saved Project/ }))
+
+    expect(await screen.findByRole('dialog', { name: 'Projects' })).toBeInTheDocument()
+    expect(storageMocks.listProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('Open From Computer respects the dirty confirmation flow before opening', () => {
     render(<App />)
     makeProjectDirty()
 
     const event = dispatchFileShortcut('o')
 
     expect(event.defaultPrevented).toBe(true)
+    expect(screen.getByRole('dialog', { name: 'Open Project' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Open project?' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /Open From Computer/ }))
+
     expect(screen.getByRole('dialog', { name: 'Open project?' })).toBeInTheDocument()
     expect(storageMocks.loadProjectFromFile).not.toHaveBeenCalled()
+  })
+
+  it('Open Saved Project preserves dirty confirmation before replacing current project', async () => {
+    storageMocks.listProjects.mockResolvedValueOnce([
+      {
+        id: 'saved-project',
+        name: 'Saved Session',
+        updatedAt: 2,
+        trackCount: 1,
+        clipCount: 0,
+        durationSeconds: 0,
+        bpm: 120,
+        timeSignature: [4, 4],
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValueOnce(createSavedProject('Saved Session'))
+    render(<App />)
+    makeProjectDirty()
+
+    dispatchFileShortcut('o')
+    fireEvent.click(screen.getByRole('button', { name: /Open Saved Project/ }))
+
+    const projectDialog = await screen.findByRole('dialog', { name: 'Projects' })
+    fireEvent.click(within(projectDialog).getAllByRole('button', { name: /Saved Session/ })[0])
+    fireEvent.click(within(projectDialog).getByRole('button', { name: 'Open' }))
+
+    expect(screen.getByRole('dialog', { name: 'Open project?' })).toBeInTheDocument()
+    expect(storageMocks.loadSavedProject).not.toHaveBeenCalled()
   })
 
   it('Cmd/Ctrl+S triggers Save and prevents browser default', async () => {

@@ -343,7 +343,7 @@ export function AppHeader({
                   onClick={() => handleItem(onNewProject)}
                 />
                 <DropdownItem
-                  label="Open"
+                  label="Open Project…"
                   shortcut="⌘O"
                   onClick={() => handleItem(onLoadProject)}
                 />

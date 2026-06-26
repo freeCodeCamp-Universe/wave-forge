@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { createMixerStateFromTracks } from './features/mixer'
@@ -116,27 +116,29 @@ describe('App startup project modal', () => {
     })
   })
 
-  it('appears on a fresh app load and autofocuses the name input', async () => {
+  it('shows create and open options on a fresh app load and autofocuses the name input', async () => {
     render(<App />)
 
-    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })).toBeInTheDocument()
     expect(screen.queryByText('Create a New Project')).not.toBeInTheDocument()
     expect(screen.queryByText('Name your project to get started.')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Project name')).toHaveFocus()
     expect(screen.queryByRole('button', { name: 'Start Untitled' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Open Saved Project' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Create New Project' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open Saved Project/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Open From Computer/ })).toBeInTheDocument()
   })
 
   it('creates a named project and updates the header title', async () => {
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Create project' })
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: '  Neon Session  ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
     expect(screen.getByText('Neon Session')).toBeInTheDocument()
     expect(screen.queryByText('Neon Session *')).not.toBeInTheDocument()
   })
@@ -144,13 +146,13 @@ describe('App startup project modal', () => {
   it('shows a required error for empty project names', async () => {
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Create project' })
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: '   ' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
 
-    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Welcome to WaveForge' })).toBeInTheDocument()
     expect(screen.getByText('Name is required.')).toBeInTheDocument()
     expect(screen.getByLabelText('Project name')).toBeRequired()
     expect(screen.getByLabelText('Project name')).toHaveAttribute('aria-invalid', 'true')
@@ -159,12 +161,12 @@ describe('App startup project modal', () => {
   it('reappears after a page refresh and clears the stored completion flag', async () => {
     const { unmount } = render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Create project' })
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'Session One' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
     expect(sessionStorage.getItem(STARTUP_PROJECT_MODAL_SESSION_KEY)).toBe('true')
 
     window.dispatchEvent(new Event('beforeunload'))
@@ -172,29 +174,73 @@ describe('App startup project modal', () => {
     unmount()
     render(<App />)
 
-    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })).toBeInTheDocument()
   })
 
-  it('does not reappear after opening an existing project file from startup', async () => {
+  it('opens the project file picker from startup', async () => {
     storageMocks.loadProjectFromFile.mockResolvedValue(createLoadedProject('Imported Session'))
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Create project' })
-    fireEvent.click(screen.getByRole('button', { name: 'Open Project File' }))
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
+    fireEvent.click(screen.getByRole('button', { name: /Open From Computer/ }))
 
     await waitFor(() => expect(storageMocks.loadProjectFromFile).toHaveBeenCalledTimes(1))
     expect(await screen.findByText('Imported Session')).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+  })
+
+  it('opens the saved project browser from startup', async () => {
+    storageMocks.listProjects.mockResolvedValueOnce([])
+    render(<App />)
+
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
+    fireEvent.click(screen.getByRole('button', { name: /Open Saved Project/ }))
+
+    expect(await screen.findByRole('dialog', { name: 'Projects' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    expect(storageMocks.listProjects).toHaveBeenCalledTimes(1)
+  })
+
+  it('can bypass new project creation by opening a saved project', async () => {
+    storageMocks.listProjects.mockResolvedValueOnce([
+      {
+        id: 'saved-project',
+        name: 'Saved Browser Session',
+        updatedAt: 2,
+        trackCount: 1,
+        clipCount: 0,
+        durationSeconds: 0,
+        bpm: 120,
+        timeSignature: [4, 4],
+      },
+    ])
+    storageMocks.loadSavedProject.mockResolvedValueOnce(
+      createLoadedProject('Saved Browser Session')
+    )
+    render(<App />)
+
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
+    fireEvent.click(screen.getByRole('button', { name: /Open Saved Project/ }))
+
+    const projectsDialog = await screen.findByRole('dialog', { name: 'Projects' })
+    fireEvent.click(
+      within(projectsDialog).getAllByRole('button', { name: /Saved Browser Session/ })[0]
+    )
+    fireEvent.click(within(projectsDialog).getByRole('button', { name: 'Open' }))
+
+    expect(await screen.findByText('Saved Browser Session')).toBeInTheDocument()
+    expect(storageMocks.loadSavedProject).toHaveBeenCalledWith('saved-project')
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
   })
 
   it('preserves header renaming after startup naming', async () => {
     render(<App />)
 
-    await screen.findByRole('dialog', { name: 'Create project' })
+    await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'First Session' },
     })
-    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'Renamed Session' },
@@ -225,17 +271,19 @@ describe('App startup project modal', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Recover Unsaved Changes?' })
     ).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
-    expect(screen.getByText('WaveForge found unsaved work from your previous session.'))
-      .toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    expect(
+      screen.getByText('WaveForge found unsaved work from your previous session.')
+    ).toBeInTheDocument()
     expect(screen.getByText('Project')).toBeInTheDocument()
     expect(screen.getByText('Midnight Jam')).toBeInTheDocument()
     expect(screen.getByText('Last Saved')).toBeInTheDocument()
     expect(screen.getByText(formatProjectModifiedDate(60_000))).toBeInTheDocument()
     expect(screen.getByText('Recovered Version')).toBeInTheDocument()
     expect(screen.getByText(formatProjectModifiedDate(300_000))).toBeInTheDocument()
-    expect(screen.getByText('The recovered version contains changes made after your last save.'))
-      .toBeInTheDocument()
+    expect(
+      screen.getByText('The recovered version contains changes made after your last save.')
+    ).toBeInTheDocument()
     expect(screen.getByText('Recovered 4 minutes after your last save.')).toBeInTheDocument()
     expect(screen.queryByText('recovery snapshot')).not.toBeInTheDocument()
     expect(screen.queryByText('k')).not.toBeInTheDocument()
@@ -294,7 +342,7 @@ describe('App startup project modal', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard Recovery' }))
 
     expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
-    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })).toBeInTheDocument()
   })
 
   it('skips recovery when saved and recovered timestamps are identical', async () => {
@@ -315,8 +363,10 @@ describe('App startup project modal', () => {
 
     render(<App />)
 
-    expect(await screen.findByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Recover Unsaved Changes?' })).not.toBeInTheDocument()
+    expect(await screen.findByRole('dialog', { name: 'Welcome to WaveForge' })).toBeInTheDocument()
+    expect(
+      screen.queryByRole('dialog', { name: 'Recover Unsaved Changes?' })
+    ).not.toBeInTheDocument()
     await waitFor(() => {
       expect(storageMocks.deleteRecoverySnapshot).toHaveBeenCalledWith('recovery:project-1')
     })

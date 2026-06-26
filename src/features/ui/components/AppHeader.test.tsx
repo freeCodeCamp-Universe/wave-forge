@@ -133,6 +133,17 @@ describe('AppHeader', () => {
     expect(screen.queryByRole('button', { name: 'Open Saved Project' })).not.toBeInTheDocument()
   })
 
+  it('labels the file open action as Open Project', () => {
+    const onLoadProject = vi.fn()
+    render(<AppHeader projectName="Session One" onLoadProject={onLoadProject} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'File' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Project… ⌘O' }))
+
+    expect(onLoadProject).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument()
+  })
+
   it('labels project export formats clearly in the File menu', () => {
     const onExportProjectFile = vi.fn()
     const onExportPortableProject = vi.fn()

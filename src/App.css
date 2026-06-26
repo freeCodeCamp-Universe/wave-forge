@@ -369,6 +369,11 @@
   margin-top: 1rem;
 }
 
+.app-confirm-modal__actions--stacked {
+  align-items: stretch;
+  flex-direction: column;
+}
+
 .app-confirm-modal__btn {
   border: 1px solid var(--border-color);
   border-radius: 4px;
@@ -378,6 +383,19 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   padding: 0.45rem 0.7rem;
+}
+
+.app-confirm-modal__btn-detail {
+  display: block;
+  margin-top: 0.25rem;
+  color: var(--secondary-color);
+  font-family: var(--font-body);
+  font-size: 0.72rem;
+  line-height: 1.35;
+}
+
+.app-confirm-modal__btn--primary .app-confirm-modal__btn-detail {
+  color: var(--primary-background);
 }
 
 .app-confirm-modal__btn:hover,
@@ -1270,6 +1288,11 @@
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 0.25rem;
+}
+
+.app-startup-modal__open-options {
+  display: grid;
+  gap: 0.5rem;
 }
 
 .app-startup-modal__create-btn {

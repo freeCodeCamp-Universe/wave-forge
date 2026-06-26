@@ -391,7 +391,7 @@ const keyboardShortcutReference: ShortcutReferenceSection[] = [
     title: 'Project',
     items: [
       { shortcut: 'Cmd/Ctrl+N', description: 'New project' },
-      { shortcut: 'Cmd/Ctrl+O', description: 'Open project file' },
+      { shortcut: 'Cmd/Ctrl+O', description: 'Open project' },
       { shortcut: 'Cmd/Ctrl+S', description: 'Save project' },
       { shortcut: 'Cmd/Ctrl+Shift+S', description: 'Save project copy' },
       { shortcut: 'Cmd/Ctrl+Z', description: 'Undo' },
@@ -538,7 +538,7 @@ const keyboardShortcutReference: ShortcutReferenceSection[] = [
   {
     title: 'Project Browser',
     items: [
-      { shortcut: 'Cmd/Ctrl+O', description: 'Open project file from anywhere' },
+      { shortcut: 'Cmd/Ctrl+O', description: 'Open project chooser from anywhere' },
       { shortcut: 'Enter / Space', description: 'Activate focused browser buttons or menu items' },
       { shortcut: 'Esc', description: 'Close project browser or action menu' },
       { shortcut: 'Tab / Shift+Tab', description: 'Move through project browser controls' },
@@ -1237,6 +1237,7 @@ function App() {
   const [isStartupProjectModalComplete, setIsStartupProjectModalComplete] = useState(
     getHasCompletedStartupProjectModal
   )
+  const [isStartupSavedProjectPickerOpen, setIsStartupSavedProjectPickerOpen] = useState(false)
   const [isRecoveryCheckComplete, setIsRecoveryCheckComplete] = useState(false)
   const [pendingRecoveryPrompt, setPendingRecoveryPrompt] = useState<ProjectRecoveryPrompt | null>(
     null
@@ -1245,6 +1246,7 @@ function App() {
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
+  const [isOpenProjectChooserOpen, setIsOpenProjectChooserOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [pendingTimeSignatureChange, setPendingTimeSignatureChange] =
     useState<PendingTimeSignatureChange | null>(null)
@@ -2777,12 +2779,13 @@ function App() {
     timeline,
   ])
 
-  const openProjectFromFile = useCallback(async () => {
+  const openProjectFromFile = useCallback(async (): Promise<boolean> => {
     const loaded = await loadProjectFromFile()
-    if (!loaded) return
+    if (!loaded) return false
 
     applyLoadedProject(loaded, null)
     addImportedProjectToRecent(loaded, 'Project JSON', null)
+    return true
   }, [addImportedProjectToRecent, applyLoadedProject, loadProjectFromFile])
 
   const openPortableProjectFromFile = useCallback(async () => {
@@ -2801,6 +2804,20 @@ function App() {
 
     void openProjectFromFile()
   }, [isDirty, openProjectFromFile])
+
+  const handleOpenProjectChooser = useCallback(() => {
+    setPlaybackMessage(null)
+    setIsOpenProjectChooserOpen(true)
+  }, [])
+
+  const closeOpenProjectChooser = useCallback(() => {
+    setIsOpenProjectChooserOpen(false)
+  }, [])
+
+  const handleChooseComputerProjectSource = useCallback(() => {
+    setIsOpenProjectChooserOpen(false)
+    handleLoad()
+  }, [handleLoad])
 
   const handleImportPortableProject = useCallback(() => {
     if (isDirty) {
@@ -2879,6 +2896,11 @@ function App() {
         setIsSavedProjectPickerOpen(false)
         applyLoadedProject(loaded, projectIdToLoad)
         addBrowserProjectToRecent(loaded)
+        if (isStartupSavedProjectPickerOpen) {
+          setIsStartupSavedProjectPickerOpen(false)
+          markStartupProjectModalComplete()
+          setIsStartupProjectModalComplete(true)
+        }
       })()
       return
     }
@@ -2900,6 +2922,7 @@ function App() {
   }, [
     applyLoadedProject,
     addBrowserProjectToRecent,
+    isStartupSavedProjectPickerOpen,
     isPortableProjectImportPending,
     loadSavedProject,
     loadRecentProjectById,
@@ -2925,6 +2948,11 @@ function App() {
     setIsSavedProjectListLoading(false)
   }, [listProjects])
 
+  const handleChooseSavedProjectSource = useCallback(() => {
+    setIsOpenProjectChooserOpen(false)
+    void handleOpenSavedProjects()
+  }, [handleOpenSavedProjects])
+
   const refreshSavedProjectItems = useCallback(async () => {
     setIsSavedProjectListLoading(true)
     const projects = await listProjects()
@@ -2941,6 +2969,7 @@ function App() {
 
   const closeSavedProjectPicker = useCallback(() => {
     setIsSavedProjectPickerOpen(false)
+    setIsStartupSavedProjectPickerOpen(false)
     setPendingSavedProjectId(null)
     setPendingDeleteSavedProjectId(null)
     setRenamingSavedProjectId(null)
@@ -2973,8 +3002,18 @@ function App() {
       setIsSavedProjectPickerOpen(false)
       applyLoadedProject(loaded, savedProjectId)
       addBrowserProjectToRecent(loaded)
+      if (isStartupSavedProjectPickerOpen) {
+        setIsStartupSavedProjectPickerOpen(false)
+        markStartupProjectModalComplete()
+        setIsStartupProjectModalComplete(true)
+      }
     },
-    [addBrowserProjectToRecent, applyLoadedProject, loadSavedProject]
+    [
+      addBrowserProjectToRecent,
+      applyLoadedProject,
+      isStartupSavedProjectPickerOpen,
+      loadSavedProject,
+    ]
   )
 
   const handleSavedProjectSelect = useCallback(
@@ -3312,9 +3351,18 @@ function App() {
     [completeStartupProjectModal, resetProjectState]
   )
 
+  const handleStartupOpenSavedProjects = useCallback(() => {
+    setIsStartupSavedProjectPickerOpen(true)
+    void handleOpenSavedProjects()
+  }, [handleOpenSavedProjects])
+
   const handleStartupOpenProjectFile = useCallback(() => {
-    completeStartupProjectModal()
-    void openProjectFromFile()
+    void (async () => {
+      const didOpenProject = await openProjectFromFile()
+      if (didOpenProject) {
+        completeStartupProjectModal()
+      }
+    })()
   }, [completeStartupProjectModal, openProjectFromFile])
 
   const handleRecoverProject = useCallback(() => {
@@ -3364,6 +3412,7 @@ function App() {
   const shouldShowStartupProjectModal =
     !hasActiveProject &&
     !isStartupProjectModalComplete &&
+    !isStartupSavedProjectPickerOpen &&
     isRecoveryCheckComplete &&
     !pendingRecoveryPrompt
 
@@ -3448,7 +3497,7 @@ function App() {
 
       if (key === 'o') {
         event.preventDefault()
-        handleLoad()
+        handleOpenProjectChooser()
         return
       }
 
@@ -3469,7 +3518,7 @@ function App() {
     return () => {
       window.removeEventListener('keydown', handleFileShortcut)
     }
-  }, [handleLoad, handleNewProject, handleRedo, handleSave, handleSaveAs, handleUndo])
+  }, [handleNewProject, handleOpenProjectChooser, handleRedo, handleSave, handleSaveAs, handleUndo])
 
   useEffect(() => {
     const handleViewShortcut = (event: KeyboardEvent) => {
@@ -7216,6 +7265,10 @@ function App() {
         closeSavedProjectPicker()
         return
       }
+      if (isOpenProjectChooserOpen) {
+        closeOpenProjectChooser()
+        return
+      }
       if (pendingRenameClip) {
         cancelRenameClip()
         return
@@ -7278,6 +7331,7 @@ function App() {
     cancelSaveAsDuplicate,
     cancelTimeSignatureChange,
     closeSavedProjectPicker,
+    closeOpenProjectChooser,
     handleCancelDeleteBus,
     handleCancelProjectSettings,
     handleCloseAboutDialog,
@@ -7298,6 +7352,7 @@ function App() {
     isQuickStartGuideOpen,
     isSaveAsOpen,
     isSavedProjectPickerOpen,
+    isOpenProjectChooserOpen,
     isShortcutCheatSheetOpen,
     pendingAudioImport,
     pendingDeleteBus,
@@ -7728,9 +7783,7 @@ function App() {
         onNewProject={handleNewProject}
         onSaveProject={handleSave}
         onSaveAsProject={handleSaveAs}
-        onLoadProject={() => {
-          handleLoad()
-        }}
+        onLoadProject={handleOpenProjectChooser}
         onImportAudio={handleImportAudio}
         onOpenSavedProjects={() => {
           void handleOpenSavedProjects()
@@ -7862,7 +7915,10 @@ function App() {
         {shouldShowStartupProjectModal && (
           <StartupProjectModal
             onCreateProject={handleStartupCreateProject}
+            onOpenSavedProjects={handleStartupOpenSavedProjects}
             onOpenProjectFile={handleStartupOpenProjectFile}
+            title="Welcome to WaveForge"
+            createButtonLabel="Create New Project"
           />
         )}
         {isNewProjectNameModalOpen && (
@@ -7893,6 +7949,49 @@ function App() {
                   onClick={confirmNewProject}
                 >
                   New Project
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+        {isOpenProjectChooserOpen && (
+          <div className="app-confirm-modal__backdrop" role="presentation">
+            <div
+              className="app-confirm-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="open-project-chooser-title"
+            >
+              <h2 id="open-project-chooser-title" className="app-confirm-modal__title">
+                Open Project
+              </h2>
+              <div className="app-confirm-modal__actions app-confirm-modal__actions--stacked">
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn app-confirm-modal__btn--primary"
+                  onClick={handleChooseSavedProjectSource}
+                >
+                  Open Saved Project
+                  <span className="app-confirm-modal__btn-detail">
+                    Open a project saved in this browser.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={handleChooseComputerProjectSource}
+                >
+                  Open From Computer
+                  <span className="app-confirm-modal__btn-detail">
+                    Open a WaveForge project file from your device.
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className="app-confirm-modal__btn"
+                  onClick={closeOpenProjectChooser}
+                >
+                  Cancel
                 </button>
               </div>
             </div>

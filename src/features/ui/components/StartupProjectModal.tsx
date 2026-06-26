@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 
 export interface StartupProjectModalProps {
   onCreateProject: (name: string) => void
+  onOpenSavedProjects?: () => void
   onOpenProjectFile?: () => void
+  title?: string
+  createButtonLabel?: string
 }
 
 const getFocusableElements = (container: HTMLElement): HTMLElement[] =>
@@ -14,7 +17,10 @@ const getFocusableElements = (container: HTMLElement): HTMLElement[] =>
 
 export function StartupProjectModal({
   onCreateProject,
+  onOpenSavedProjects,
   onOpenProjectFile,
+  title = 'Create project',
+  createButtonLabel = 'Create Project',
 }: StartupProjectModalProps) {
   const [projectName, setProjectName] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -43,7 +49,7 @@ export function StartupProjectModal({
         className="app-confirm-modal app-startup-modal"
         role="dialog"
         aria-modal="true"
-        aria-label="Create project"
+        aria-labelledby="startup-project-modal-title"
         onSubmit={(event) => {
           event.preventDefault()
           handleSubmit()
@@ -66,6 +72,9 @@ export function StartupProjectModal({
           }
         }}
       >
+        <h2 id="startup-project-modal-title" className="app-confirm-modal__title">
+          {title}
+        </h2>
         <label className="app-save-as-modal__field">
           <span className="app-save-as-modal__label">Project name</span>
           <input
@@ -89,14 +98,33 @@ export function StartupProjectModal({
         )}
         <div className="app-startup-modal__actions">
           <button type="submit" className="app-confirm-modal__btn app-startup-modal__create-btn">
-            Create Project
+            {createButtonLabel}
           </button>
-          {onOpenProjectFile && (
-            <button type="button" className="app-confirm-modal__btn" onClick={onOpenProjectFile}>
-              Open Project File
-            </button>
-          )}
         </div>
+        {(onOpenSavedProjects || onOpenProjectFile) && (
+          <div className="app-startup-modal__open-options" aria-label="Open project options">
+            {onOpenSavedProjects && (
+              <button
+                type="button"
+                className="app-confirm-modal__btn"
+                onClick={onOpenSavedProjects}
+              >
+                Open Saved Project
+                <span className="app-confirm-modal__btn-detail">
+                  Open a project saved in this browser.
+                </span>
+              </button>
+            )}
+            {onOpenProjectFile && (
+              <button type="button" className="app-confirm-modal__btn" onClick={onOpenProjectFile}>
+                Open From Computer
+                <span className="app-confirm-modal__btn-detail">
+                  Open a WaveForge project file from your device.
+                </span>
+              </button>
+            )}
+          </div>
+        )}
       </form>
     </div>
   )
