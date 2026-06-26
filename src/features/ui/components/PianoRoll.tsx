@@ -2968,7 +2968,10 @@ const PianoRoll = ({
 
             {!isDrumMode ? (
               <>
-                <fieldset className="piano-roll__control-group" aria-label="Scale and fold controls">
+                <fieldset
+                  className="piano-roll__control-group"
+                  aria-label="Scale and fold controls"
+                >
                   <legend>Scale</legend>
                   <label className="piano-roll__snap-label" htmlFor="piano-roll-scale-root">
                     Root
@@ -3003,7 +3006,10 @@ const PianoRoll = ({
                       </option>
                     ))}
                   </select>
-                  <label className="piano-roll__toggle" title="Snap moved and created notes to scale">
+                  <label
+                    className="piano-roll__toggle"
+                    title="Snap moved and created notes to scale"
+                  >
                     <input
                       type="checkbox"
                       checked={isScaleSnapEnabled}
@@ -3059,7 +3065,10 @@ const PianoRoll = ({
                       </option>
                     ))}
                   </select>
-                  <label className="piano-roll__toggle" title="Create chords when clicking the grid">
+                  <label
+                    className="piano-roll__toggle"
+                    title="Create chords when clicking the grid"
+                  >
                     <input
                       type="checkbox"
                       checked={isChordCreateModeEnabled}
@@ -3797,12 +3806,13 @@ const PianoRoll = ({
       </div>
 
       {isClearConfirmOpen && (
-        <div className="piano-roll__modal-backdrop" role="presentation">
+        <div className="piano-roll__modal-backdrop" role="presentation" onClick={cancelClearNotes}>
           <div
             className="piano-roll__modal"
             role="dialog"
             aria-modal="true"
             aria-labelledby="piano-roll-clear-title"
+            onClick={(event) => event.stopPropagation()}
           >
             <h2 id="piano-roll-clear-title" className="piano-roll__modal-title">
               Clear all notes?

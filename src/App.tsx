@@ -374,10 +374,6 @@ const appBuildDateLabel = formatAboutBuildDate(appBuildDate)
 const appCopyrightYear = Number.isNaN(new Date(appBuildDate).getTime())
   ? new Date().getFullYear()
   : new Date(appBuildDate).getFullYear()
-const appGitHubUrl =
-  typeof __APP_GITHUB_URL__ === 'undefined'
-    ? 'https://github.com/jdwilkin4/wave-forge'
-    : __APP_GITHUB_URL__.trim()
 
 const keyboardShortcutReference: ShortcutReferenceSection[] = [
   {
@@ -7136,6 +7132,151 @@ function App() {
   const deleteBusReassignTargets = pendingDeleteBus
     ? mixerState.auxBusChannels.filter((bus) => bus.id !== pendingDeleteBus.id)
     : []
+
+  useEffect(() => {
+    const closeModalFromBackdrop = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!target?.classList.contains('app-confirm-modal__backdrop')) return
+
+      if (isAssetManagerOpen) {
+        handleCloseAssetManager()
+        return
+      }
+      if (pendingDeleteBus) {
+        handleCancelDeleteBus()
+        return
+      }
+      if (isBusManagerOpen) {
+        handleCloseBusManager()
+        return
+      }
+      if (isMarkerManagerOpen) {
+        handleCloseMarkerManager()
+        return
+      }
+      if (isAboutDialogOpen) {
+        handleCloseAboutDialog()
+        return
+      }
+      if (isShortcutCheatSheetOpen) {
+        handleCloseShortcuts()
+        return
+      }
+      if (isQuickStartGuideOpen) {
+        handleCloseQuickStartGuide()
+        return
+      }
+      if (pendingSaveAsDuplicate) {
+        cancelSaveAsDuplicate()
+        return
+      }
+      if (isSaveAsOpen) {
+        cancelSaveAs()
+        return
+      }
+      if (pendingDeleteSavedProjectId) {
+        cancelDeleteSavedProject()
+        return
+      }
+      if (isSavedProjectPickerOpen) {
+        closeSavedProjectPicker()
+        return
+      }
+      if (pendingRenameClip) {
+        cancelRenameClip()
+        return
+      }
+      if (pendingDeleteTrack) {
+        cancelDeleteTrack()
+        return
+      }
+      if (pendingInstrumentChange) {
+        cancelPendingInstrumentChange()
+        return
+      }
+      if (pendingTimeSignatureChange) {
+        cancelTimeSignatureChange()
+        return
+      }
+      if (isProjectSettingsOpen) {
+        handleCancelProjectSettings()
+        return
+      }
+      if (pendingAudioImport) {
+        cancelAudioImportPreview()
+        return
+      }
+      if (pendingProjectExport) {
+        cancelProjectExportPreview()
+        return
+      }
+      if (isOpenProjectConfirmOpen) {
+        cancelOpenProject()
+        return
+      }
+      if (isNewProjectConfirmOpen) {
+        cancelNewProject()
+        return
+      }
+      if (isNewProjectNameModalOpen) {
+        setIsNewProjectNameModalOpen(false)
+        return
+      }
+      if (pendingRecoveryPrompt) {
+        handleDiscardRecovery()
+      }
+    }
+
+    document.addEventListener('click', closeModalFromBackdrop)
+    return () => {
+      document.removeEventListener('click', closeModalFromBackdrop)
+    }
+  }, [
+    cancelAudioImportPreview,
+    cancelDeleteSavedProject,
+    cancelDeleteTrack,
+    cancelNewProject,
+    cancelOpenProject,
+    cancelPendingInstrumentChange,
+    cancelProjectExportPreview,
+    cancelRenameClip,
+    cancelSaveAs,
+    cancelSaveAsDuplicate,
+    cancelTimeSignatureChange,
+    closeSavedProjectPicker,
+    handleCancelDeleteBus,
+    handleCancelProjectSettings,
+    handleCloseAboutDialog,
+    handleCloseAssetManager,
+    handleCloseBusManager,
+    handleCloseMarkerManager,
+    handleCloseQuickStartGuide,
+    handleCloseShortcuts,
+    handleDiscardRecovery,
+    isAboutDialogOpen,
+    isAssetManagerOpen,
+    isBusManagerOpen,
+    isMarkerManagerOpen,
+    isNewProjectConfirmOpen,
+    isNewProjectNameModalOpen,
+    isOpenProjectConfirmOpen,
+    isProjectSettingsOpen,
+    isQuickStartGuideOpen,
+    isSaveAsOpen,
+    isSavedProjectPickerOpen,
+    isShortcutCheatSheetOpen,
+    pendingAudioImport,
+    pendingDeleteBus,
+    pendingDeleteSavedProjectId,
+    pendingDeleteTrack,
+    pendingInstrumentChange,
+    pendingProjectExport,
+    pendingRecoveryPrompt,
+    pendingRenameClip,
+    pendingSaveAsDuplicate,
+    pendingTimeSignatureChange,
+  ])
+
   const quickSendControlsByTrackId = Object.fromEntries(
     mixerState.trackChannels.map((channel) => [
       channel.trackId,
@@ -8855,18 +8996,8 @@ function App() {
                 </ul>
               </section>
               <p className="app-about-modal__copyright">
-                Copyright © {appCopyrightYear} WaveForge.
+                Copyright © {appCopyrightYear} freeCodeCamp.
               </p>
-              {appGitHubUrl ? (
-                <a
-                  className="app-about-modal__link"
-                  href={appGitHubUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  GitHub
-                </a>
-              ) : null}
               <div className="app-confirm-modal__actions">
                 <button
                   type="button"

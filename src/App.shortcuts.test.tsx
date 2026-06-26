@@ -848,7 +848,9 @@ describe('App file menu keyboard shortcuts', () => {
     expect(within(dialog).getByText('Using the mixer')).toBeInTheDocument()
     expect(within(dialog).getByText('Exporting audio')).toBeInTheDocument()
     expect(
-      within(dialog).getByText('Use File > New Project to start clean, or rename the current project from the header.')
+      within(dialog).getByText(
+        'Use File > New Project to start clean, or rename the current project from the header.'
+      )
     ).toBeInTheDocument()
 
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
@@ -874,13 +876,10 @@ describe('App file menu keyboard shortcuts', () => {
     expect(within(dialog).getByText('TypeScript')).toBeInTheDocument()
     expect(within(dialog).getByText('Vite')).toBeInTheDocument()
     expect(within(dialog).getByText('Web Audio API')).toBeInTheDocument()
-    expect(within(dialog).getByText(/Copyright © .* WaveForge\./)).toBeInTheDocument()
-    expect(within(dialog).getByRole('link', { name: 'GitHub' })).toHaveAttribute(
-      'href',
-      'https://github.com/jdwilkin4/wave-forge'
-    )
+    expect(within(dialog).getByText(/Copyright © .* freeCodeCamp\./)).toBeInTheDocument()
+    expect(within(dialog).queryByRole('link', { name: 'GitHub' })).not.toBeInTheDocument()
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    fireEvent.click(dialog.parentElement!)
 
     expect(screen.queryByRole('dialog', { name: 'About WaveForge' })).not.toBeInTheDocument()
   })

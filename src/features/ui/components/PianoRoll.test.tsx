@@ -2487,6 +2487,18 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).not.toHaveBeenCalled()
   })
 
+  it('closes the custom clear notes modal when clicking the backdrop', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Notes' }))
+    const dialog = screen.getByRole('dialog', { name: 'Clear all notes?' })
+    fireEvent.click(dialog.parentElement!)
+
+    expect(screen.queryByRole('dialog', { name: 'Clear all notes?' })).not.toBeInTheDocument()
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
   it('confirms the custom clear notes modal and deletes all notes', () => {
     const onUpdateMidiNotes = vi.fn()
     const manyNotes = Array.from({ length: 9 }, (_, index) => ({
