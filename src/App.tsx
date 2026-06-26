@@ -995,6 +995,14 @@ interface PendingInstrumentChange {
   patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
 }
 
+const INSTRUMENT_AUDITION_PITCH = 60
+const INSTRUMENT_AUDITION_VELOCITY = 100
+const INSTRUMENT_AUDITION_PHRASE: Array<{ delayMs: number; durationSeconds: number }> = [
+  { delayMs: 0, durationSeconds: 0.18 },
+  { delayMs: 220, durationSeconds: 0.18 },
+  { delayMs: 440, durationSeconds: 0.32 },
+]
+
 const timelineNeedsTimeSignatureConfirmation = (timeline: TimelineState): boolean => {
   const hasClips = timeline.tracks.some((track) => track.clips.length > 0)
   const hasMarkers = (timeline.markers ?? []).length > 0
@@ -1634,6 +1642,44 @@ function App() {
     initialBpm: timeline.bpm,
     metronomeEnabled: isMetronomeEnabled,
   })
+
+  const instrumentAuditionTimeoutsRef = useRef<number[]>([])
+  const [pendingInstrumentAuditionTrackId, setPendingInstrumentAuditionTrackId] = useState<
+    string | null
+  >(null)
+  const clearInstrumentAuditionTimeouts = useCallback(() => {
+    for (const timeoutId of instrumentAuditionTimeoutsRef.current) {
+      window.clearTimeout(timeoutId)
+    }
+    instrumentAuditionTimeoutsRef.current = []
+  }, [])
+  const playInstrumentAuditionPhrase = useCallback(
+    (trackId: string) => {
+      clearInstrumentAuditionTimeouts()
+
+      for (const note of INSTRUMENT_AUDITION_PHRASE) {
+        const audition = () => {
+          void auditionMidiNote(
+            trackId,
+            INSTRUMENT_AUDITION_PITCH,
+            INSTRUMENT_AUDITION_VELOCITY,
+            note.durationSeconds
+          )
+        }
+
+        if (note.delayMs === 0) {
+          audition()
+          continue
+        }
+
+        const timeoutId = window.setTimeout(audition, note.delayMs)
+        instrumentAuditionTimeoutsRef.current.push(timeoutId)
+      }
+    },
+    [auditionMidiNote, clearInstrumentAuditionTimeouts]
+  )
+
+  useEffect(() => clearInstrumentAuditionTimeouts, [clearInstrumentAuditionTimeouts])
 
   const [masterVolume, setMasterVolume] = useState(1)
   const historyRef = useRef<{
@@ -4666,9 +4712,25 @@ function App() {
             : track
         ),
       }))
+
+      if (instrumentId) {
+        setPendingInstrumentAuditionTrackId(trackId)
+      }
     },
     [markProjectDirty, recordUndoSnapshot]
   )
+
+  useEffect(() => {
+    if (!pendingInstrumentAuditionTrackId) return
+
+    const track = timeline.tracks.find(
+      (candidate) => candidate.id === pendingInstrumentAuditionTrackId
+    )
+    setPendingInstrumentAuditionTrackId(null)
+
+    if (!track || track.type !== 'midi') return
+    playInstrumentAuditionPhrase(pendingInstrumentAuditionTrackId)
+  }, [pendingInstrumentAuditionTrackId, playInstrumentAuditionPhrase, timeline.tracks])
 
   const handleInstrumentChange = useCallback(
     (
