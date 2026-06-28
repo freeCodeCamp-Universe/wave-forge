@@ -13,6 +13,7 @@ import { ContextMenu, type ContextMenuItem } from './ContextMenu'
 
 export interface PianoRollProps {
   selectedClip: Clip | null
+  instrument?: PianoRollInstrumentContext | null
   timeSignature?: TimeSignature
   activeMidiNotes?: number[]
   ghostNotes?: PianoRollGhostNote[]
@@ -23,6 +24,17 @@ export interface PianoRollProps {
   onUpdateMidiNotes: (notes: MidiNote[]) => void
   onBeginMidiEdit?: () => void
   onAuditionNote?: (pitch: number, velocity: number) => void
+}
+
+export interface PianoRollPlayableRange {
+  lowMidi: number
+  highMidi: number
+}
+
+export interface PianoRollInstrumentContext {
+  id: string
+  displayName: string
+  playableRange?: PianoRollPlayableRange
 }
 
 export interface PianoRollGhostNote extends MidiNote {
@@ -37,6 +49,31 @@ const getPitchName = (midiNote: number): string => {
   const octave = Math.floor(midiNote / 12) - 1
   const noteIndex = midiNote % 12
   return `${PITCH_NAMES[noteIndex]}${octave}`
+}
+
+const formatPitchRange = (range: PianoRollPlayableRange): string =>
+  `${getPitchName(range.lowMidi)}–${getPitchName(range.highMidi)}`
+
+const normalizePlayableRange = (
+  range: PianoRollPlayableRange | undefined
+): PianoRollPlayableRange | null => {
+  if (!range) return null
+  const lowMidi = clamp(Math.round(range.lowMidi), MIN_MIDI_PITCH, MAX_MIDI_PITCH)
+  const highMidi = clamp(Math.round(range.highMidi), MIN_MIDI_PITCH, MAX_MIDI_PITCH)
+  if (lowMidi > highMidi) return null
+  return { lowMidi, highMidi }
+}
+
+const isPitchInPlayableRange = (pitch: number, range: PianoRollPlayableRange | null): boolean =>
+  !range || (pitch >= range.lowMidi && pitch <= range.highMidi)
+
+const clampPitchToPlayableRange = (
+  pitch: number,
+  range: PianoRollPlayableRange | null
+): number => {
+  const clampedPitch = clamp(Math.round(pitch), MIN_MIDI_PITCH, MAX_MIDI_PITCH)
+  if (!range) return clampedPitch
+  return clamp(clampedPitch, range.lowMidi, range.highMidi)
 }
 
 const MIN_PITCH = 21
@@ -931,6 +968,7 @@ export const transformMidiNotes = ({
   amount,
   clipDurationBeats = Number.POSITIVE_INFINITY,
   random = Math.random,
+  playableRange,
 }: {
   notes: MidiNote[]
   targetNoteIds: string[]
@@ -938,6 +976,7 @@ export const transformMidiNotes = ({
   amount: number
   clipDurationBeats?: number
   random?: () => number
+  playableRange?: PianoRollPlayableRange | null
 }): MidiNote[] => {
   if (targetNoteIds.length === 0) return notes
 
@@ -1015,7 +1054,7 @@ export const transformMidiNotes = ({
       case 'transpose':
         return {
           ...note,
-          pitch: clamp(Math.round(note.pitch + amount), MIN_MIDI_PITCH, MAX_MIDI_PITCH),
+          pitch: clampPitchToPlayableRange(note.pitch + amount, playableRange ?? null),
         }
       case 'scaleVelocity':
         return {
@@ -1101,6 +1140,47 @@ export const getPianoRollPitchRows = ({
   })
 }
 
+const getInstrumentAwarePianoRollPitchRows = ({
+  root,
+  scale,
+  foldToScale,
+  usedPitches,
+  foldToUsedNotes,
+  playableRange,
+}: {
+  root: string | number
+  scale: PianoRollScale
+  foldToScale: boolean
+  usedPitches: number[]
+  foldToUsedNotes: boolean
+  playableRange: PianoRollPlayableRange | null
+}): number[] => {
+  if (!playableRange) {
+    return getPianoRollPitchRows({
+      root,
+      scale,
+      foldToScale,
+      usedPitches,
+      foldToUsedNotes,
+    })
+  }
+
+  const playableRows = getPianoRollPitchRows({
+    root,
+    scale,
+    foldToScale,
+    usedPitches,
+    foldToUsedNotes,
+    minPitch: playableRange.lowMidi,
+    pitchCount: playableRange.highMidi - playableRange.lowMidi + 1,
+  })
+  const outOfRangeUsedPitches = usedPitches.filter(
+    (pitch) => !isPitchInPlayableRange(pitch, playableRange)
+  )
+
+  return Array.from(new Set([...playableRows, ...outOfRangeUsedPitches])).sort((a, b) => b - a)
+}
+
 export const getPianoRollDrumRows = (usedPitches?: number[], foldToUsedNotes = false): number[] => {
   const usedPitchSet = new Set(usedPitches ?? [])
 
@@ -1141,6 +1221,7 @@ const getNumericInputValue = (value: string, fallback: number): number => {
 
 const PianoRoll = ({
   selectedClip,
+  instrument = null,
   timeSignature = [4, 4],
   activeMidiNotes = [],
   ghostNotes = [],
@@ -1237,18 +1318,39 @@ const PianoRoll = ({
   const gridLines = getPianoRollGridLines(TOTAL_BEATS, snapIncrement, timeSignature)
   const usedPitches = useMemo(() => Array.from(new Set(notes.map((note) => note.pitch))), [notes])
   const isDrumMode = editorMode === 'drum'
+  const playableRange = useMemo(
+    () => (!isDrumMode ? normalizePlayableRange(instrument?.playableRange) : null),
+    [instrument?.playableRange, isDrumMode]
+  )
+  const hasOutOfRangeNotes = useMemo(
+    () => playableRange !== null && notes.some((note) => !isPitchInPlayableRange(note.pitch, playableRange)),
+    [notes, playableRange]
+  )
+  const instrumentRangeLabel =
+    !isDrumMode && instrument && playableRange
+      ? `${instrument.displayName} range: ${formatPitchRange(playableRange)}`
+      : null
   const visiblePitches = useMemo(
     () =>
       isDrumMode
         ? getPianoRollDrumRows(usedPitches, isFoldToUsedNotesEnabled)
-        : getPianoRollPitchRows({
+        : getInstrumentAwarePianoRollPitchRows({
             root: scaleRoot,
             scale: scaleType,
             foldToScale: isFoldToScaleEnabled,
             usedPitches,
             foldToUsedNotes: isFoldToUsedNotesEnabled,
+            playableRange,
           }),
-    [isDrumMode, isFoldToScaleEnabled, isFoldToUsedNotesEnabled, scaleRoot, scaleType, usedPitches]
+    [
+      isDrumMode,
+      isFoldToScaleEnabled,
+      isFoldToUsedNotesEnabled,
+      playableRange,
+      scaleRoot,
+      scaleType,
+      usedPitches,
+    ]
   )
   const pitchIndexByPitch = useMemo(
     () => new Map(visiblePitches.map((pitch, index) => [pitch, index])),
@@ -1577,7 +1679,9 @@ const PianoRoll = ({
 
   const createChordFromRootNote = useCallback(
     (rootNote: MidiNote, selectedRootIds: string[] = []) => {
-      const chordNotes = createPianoRollChordNotes(rootNote, chordType, { includeRoot: false })
+      const chordNotes = createPianoRollChordNotes(rootNote, chordType, {
+        includeRoot: false,
+      }).filter((note) => isPitchInPlayableRange(note.pitch, playableRange))
       if (chordNotes.length === 0) return
 
       const nextSelectedNoteIds = Array.from(new Set([...selectedRootIds, rootNote.id]))
@@ -1586,7 +1690,7 @@ const PianoRoll = ({
       selectNoteIds([...nextSelectedNoteIds, ...chordNotes.map((note) => note.id)])
       auditionNote(rootNote.pitch, getMidiVelocityValue(rootNote.velocity))
     },
-    [auditionNote, chordType, onBeginMidiEdit, selectNoteIds, updateNotes]
+    [auditionNote, chordType, onBeginMidiEdit, playableRange, selectNoteIds, updateNotes]
   )
 
   const getOriginalNotesForEdit = useCallback((noteIds: string[]) => {
@@ -1745,14 +1849,13 @@ const PianoRoll = ({
   const handleInspectorPitchChange = useCallback(
     (event: React.ChangeEvent<HTMLInputElement>) => {
       updateSelectedNote({
-        pitch: clamp(
-          Math.round(getNumericInputValue(event.currentTarget.value, MIN_MIDI_PITCH)),
-          MIN_MIDI_PITCH,
-          MAX_MIDI_PITCH
+        pitch: clampPitchToPlayableRange(
+          getNumericInputValue(event.currentTarget.value, MIN_MIDI_PITCH),
+          playableRange
         ),
       })
     },
-    [updateSelectedNote]
+    [playableRange, updateSelectedNote]
   )
 
   const handleInspectorStartBeatChange = useCallback(
@@ -1933,8 +2036,9 @@ const PianoRoll = ({
       transform: midiTransform,
       amount: midiTransformAmount,
       clipDurationBeats,
+      playableRange,
     })
-  }, [clipDurationBeats, midiTransform, midiTransformAmount, targetSelectedNoteIds])
+  }, [clipDurationBeats, midiTransform, midiTransformAmount, playableRange, targetSelectedNoteIds])
 
   const handlePreviewMidiTransform = useCallback(() => {
     const nextNotes = getMidiTransformPreview()
@@ -1972,8 +2076,9 @@ const PianoRoll = ({
       if (!pos) return
       const startBeat = clamp(pos.beat, 0, Math.max(0, clipDurationBeats - snapIncrement))
       const pitch = isScaleSnapEnabled
-        ? snapPitchToScale(pos.pitch, scaleRoot, scaleType)
+        ? clampPitchToPlayableRange(snapPitchToScale(pos.pitch, scaleRoot, scaleType), playableRange)
         : pos.pitch
+      if (!isPitchInPlayableRange(pitch, playableRange)) return
 
       const point = getGridPoint(e)
       if (!point) return
@@ -2004,8 +2109,11 @@ const PianoRoll = ({
           probability: DEFAULT_NOTE_PROBABILITY,
         }
         const newNotes = isChordCreateModeEnabled
-          ? createPianoRollChordNotes(rootNote, chordType)
+          ? createPianoRollChordNotes(rootNote, chordType).filter((note) =>
+              isPitchInPlayableRange(note.pitch, playableRange)
+            )
           : [rootNote]
+        if (newNotes.length === 0) return
         createdNoteIds = newNotes.map((note) => note.id)
         updateNotes([...notesRef.current, ...newNotes])
         selectNoteIds(newNotes.map((note) => note.id))
@@ -2040,6 +2148,7 @@ const PianoRoll = ({
       isFixedDrumLengthEnabled,
       isScaleSnapEnabled,
       onBeginMidiEdit,
+      playableRange,
       scaleRoot,
       scaleType,
       selectNoteIds,
@@ -2268,7 +2377,7 @@ const PianoRoll = ({
             const snappedMovedPitch = isScaleSnapEnabled
               ? snapPitchToScale(movedPitch, scaleRoot, scaleType)
               : movedPitch
-            const nextPitch = clamp(snappedMovedPitch, MIN_PITCH, MAX_PITCH)
+            const nextPitch = clampPitchToPlayableRange(snappedMovedPitch, playableRange)
             if (note.id === editState.noteId) {
               nextAuditionPitch = nextPitch
               nextAuditionVelocity = getMidiVelocityValue(note.velocity)
@@ -2314,6 +2423,7 @@ const PianoRoll = ({
       gridHeight,
       isScaleSnapEnabled,
       onBeginMidiEdit,
+      playableRange,
       pitchIndexByPitch,
       pitchRowCount,
       scaleRoot,
@@ -2364,8 +2474,11 @@ const PianoRoll = ({
           velocity: DEFAULT_MIDI_VELOCITY,
         }
         const newNotes = isChordCreateModeEnabled
-          ? createPianoRollChordNotes(rootNote, chordType)
+          ? createPianoRollChordNotes(rootNote, chordType).filter((note) =>
+              isPitchInPlayableRange(note.pitch, playableRange)
+            )
           : [rootNote]
+        if (newNotes.length === 0) return
 
         updateNotes([...notesRef.current, ...newNotes])
         selectNoteIds(newNotes.map((note) => note.id))
@@ -2409,6 +2522,7 @@ const PianoRoll = ({
     isDrumMode,
     isFixedDrumLengthEnabled,
     onBeginMidiEdit,
+    playableRange,
     selectNoteIds,
     selectedNote?.durationBeats,
     snapIncrement,
@@ -2470,7 +2584,9 @@ const PianoRoll = ({
       const rootNote = notesRef.current.find((note) => note.id === noteId)
       if (!rootNote) return
 
-      const chordNotes = createPianoRollChordNotes(rootNote, nextChordType, { includeRoot: false })
+      const chordNotes = createPianoRollChordNotes(rootNote, nextChordType, {
+        includeRoot: false,
+      }).filter((note) => isPitchInPlayableRange(note.pitch, playableRange))
       if (chordNotes.length === 0) return
 
       const selectedRootIds = targetSelectedNoteIds.includes(noteId) ? targetSelectedNoteIds : []
@@ -2481,7 +2597,7 @@ const PianoRoll = ({
       )
       auditionNote(rootNote.pitch, getMidiVelocityValue(rootNote.velocity))
     },
-    [auditionNote, onBeginMidiEdit, selectNoteIds, targetSelectedNoteIds, updateNotes]
+    [auditionNote, onBeginMidiEdit, playableRange, selectNoteIds, targetSelectedNoteIds, updateNotes]
   )
 
   const handleCreateChordFromSelection = useCallback(() => {
@@ -2617,23 +2733,31 @@ const PianoRoll = ({
       const pitchDelta = direction * (isOctaveMove ? 12 : 1)
 
       if (isOctaveMove) {
-        const nextPitch = clamp(pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH)
-        return isScaleSnapEnabled ? snapPitchToScale(nextPitch, scaleRoot, scaleType) : nextPitch
+        const nextPitch = clampPitchToPlayableRange(pitch + pitchDelta, playableRange)
+        return isScaleSnapEnabled
+          ? clampPitchToPlayableRange(snapPitchToScale(nextPitch, scaleRoot, scaleType), playableRange)
+          : nextPitch
       }
 
       if (isFoldToScaleEnabled) {
         const pitchIndex = pitchIndexByPitch.get(pitch)
         if (pitchIndex === undefined) return pitch
 
-        return visiblePitches[clamp(pitchIndex - direction, 0, pitchRowCount - 1)] ?? pitch
+        return clampPitchToPlayableRange(
+          visiblePitches[clamp(pitchIndex - direction, 0, pitchRowCount - 1)] ?? pitch,
+          playableRange
+        )
       }
 
-      const nextPitch = clamp(pitch + pitchDelta, MIN_MIDI_PITCH, MAX_MIDI_PITCH)
-      return isScaleSnapEnabled ? snapPitchToScale(nextPitch, scaleRoot, scaleType) : nextPitch
+      const nextPitch = clampPitchToPlayableRange(pitch + pitchDelta, playableRange)
+      return isScaleSnapEnabled
+        ? clampPitchToPlayableRange(snapPitchToScale(nextPitch, scaleRoot, scaleType), playableRange)
+        : nextPitch
     },
     [
       isFoldToScaleEnabled,
       isScaleSnapEnabled,
+      playableRange,
       pitchIndexByPitch,
       pitchRowCount,
       scaleRoot,
@@ -3262,6 +3386,14 @@ const PianoRoll = ({
             </fieldset>
 
             <span className="piano-roll__info">{notes.length} notes</span>
+            {instrumentRangeLabel ? (
+              <span className="piano-roll__range-status">{instrumentRangeLabel}</span>
+            ) : null}
+            {hasOutOfRangeNotes ? (
+              <span className="piano-roll__range-warning">
+                Some notes are outside the {instrument?.displayName ?? 'instrument'} range.
+              </span>
+            ) : null}
           </div>
 
           {areAdvancedMidiToolsOpen ? (
@@ -3435,8 +3567,8 @@ const PianoRoll = ({
               <span>Pitch</span>
               <input
                 type="number"
-                min={MIN_MIDI_PITCH}
-                max={MAX_MIDI_PITCH}
+                min={playableRange?.lowMidi ?? MIN_MIDI_PITCH}
+                max={playableRange?.highMidi ?? MAX_MIDI_PITCH}
                 step={1}
                 value={selectedNote.pitch}
                 onChange={handleInspectorPitchChange}
@@ -3593,12 +3725,13 @@ const PianoRoll = ({
               const isRoot = normalizeRootNote(pitch) === normalizeRootNote(scaleRoot)
               const isOctaveBoundary = normalizeRootNote(pitch) === 0
               const isActiveMidiNote = activeMidiNotes.includes(pitch)
+              const isOutOfInstrumentRange = !isPitchInPlayableRange(pitch, playableRange)
               const rowLabel = isDrumMode ? getPianoRollDrumName(pitch) : getPitchName(pitch)
               const drumRowClassName = isDrumMode ? getPianoRollDrumRowClassName(pitch) : ''
               return (
                 <div
                   key={pitch}
-                  className={`piano-roll__pitch-row${isDrumMode ? ' piano-roll__pitch-row--drum' : ''}${drumRowClassName}${!isDrumMode && isBlack ? ' piano-roll__pitch-row--black' : ''}${!isDrumMode && isInScale ? ' piano-roll__pitch-row--in-scale' : ''}${!isDrumMode && !isInScale ? ' piano-roll__pitch-row--out-of-scale' : ''}${!isDrumMode && isRoot ? ' piano-roll__pitch-row--root' : ''}${!isDrumMode && isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}`}
+                  className={`piano-roll__pitch-row${isDrumMode ? ' piano-roll__pitch-row--drum' : ''}${drumRowClassName}${!isDrumMode && isBlack ? ' piano-roll__pitch-row--black' : ''}${!isDrumMode && isInScale ? ' piano-roll__pitch-row--in-scale' : ''}${!isDrumMode && !isInScale ? ' piano-roll__pitch-row--out-of-scale' : ''}${!isDrumMode && isRoot ? ' piano-roll__pitch-row--root' : ''}${!isDrumMode && isOctaveBoundary ? ' piano-roll__pitch-row--octave' : ''}${isActiveMidiNote ? ' piano-roll__pitch-row--active-midi' : ''}${isOutOfInstrumentRange ? ' piano-roll__pitch-row--out-of-instrument-range' : ''}`}
                   style={{ top: i * pitchHeight, height: pitchHeight }}
                 >
                   <button
@@ -3684,6 +3817,7 @@ const PianoRoll = ({
               const isPreviewed = previewNoteById.has(note.id)
               const probability = getMidiProbabilityValue(note.probability)
               const hasProbability = probability < MAX_NOTE_PROBABILITY
+              const isOutOfInstrumentRange = !isPitchInPlayableRange(note.pitch, playableRange)
               const noteWidth = note.durationBeats * BEAT_WIDTH
               const drumHitWidth = Math.min(noteWidth, Math.max(14, pitchHeight - 4))
               const drumNoteClassName = isDrumMode
@@ -3692,7 +3826,7 @@ const PianoRoll = ({
               return (
                 <div
                   key={note.id}
-                  className={`piano-roll__note${drumNoteClassName}${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hasProbability ? ' piano-roll__note--probability' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}`}
+                  className={`piano-roll__note${drumNoteClassName}${isSelected ? ' piano-roll__note--selected' : ''}${isGroupSelected ? ' piano-roll__note--group-selected' : ''}${isGrooved ? ' piano-roll__note--groove-applied' : ''}${isPreviewed ? ' piano-roll__note--transform-preview' : ''}${hasProbability ? ' piano-roll__note--probability' : ''}${hoveredVelocityNoteId === note.id ? ' piano-roll__note--velocity-hovered' : ''}${isOutOfInstrumentRange ? ' piano-roll__note--out-of-instrument-range' : ''}`}
                   style={
                     {
                       left: PIANO_ROLL_GUTTER_WIDTH + note.startBeat * BEAT_WIDTH,
@@ -3706,7 +3840,11 @@ const PianoRoll = ({
                   onMouseDown={handleNoteMouseDown(note, 'move')}
                   onContextMenu={(event) => handleNoteContextMenu(event, note.id)}
                   onDoubleClick={() => handleDeleteNote(note.id)}
-                  title="Double-click to delete"
+                  title={
+                    isOutOfInstrumentRange
+                      ? `${getPitchName(note.pitch)} is outside the ${instrument?.displayName ?? 'instrument'} range`
+                      : 'Double-click to delete'
+                  }
                 >
                   {hasProbability ? (
                     <span className="piano-roll__note-probability">{probability}%</span>

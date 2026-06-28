@@ -8,7 +8,6 @@ import { organDefinition } from './Organ'
 import { padDefinition } from './Pad'
 import { samplerDefinition } from './Sampler'
 import { simpleSynthDefinition } from './SimpleSynth'
-import { stringsDefinition } from './Strings'
 import type {
   BuiltInInstrumentId,
   Instrument,
@@ -27,10 +26,17 @@ const DEFINITIONS: InstrumentDefinition[] = [
   grandPianoDefinition,
   bassDefinition,
   organDefinition,
-  stringsDefinition,
   leadDefinition,
   padDefinition,
 ]
+
+const REMOVED_SAMPLED_STRING_INSTRUMENT_IDS = new Set([
+  'sampled-violins',
+  'sampled-violas',
+  'sampled-celli',
+  'sampled-basses',
+  'string-ensemble',
+])
 
 const LEGACY_KIND_TO_INSTRUMENT_ID: Record<TrackInstrumentKind, BuiltInInstrumentId> = {
   'simple-synth': 'simple-synth',
@@ -46,7 +52,6 @@ const INSTRUMENT_ID_TO_LEGACY_KIND: Record<BuiltInInstrumentId, TrackInstrumentK
   'grand-piano': 'simple-synth',
   bass: 'simple-synth',
   organ: 'simple-synth',
-  strings: 'simple-synth',
   lead: 'simple-synth',
   pad: 'simple-synth',
 }
@@ -64,6 +69,9 @@ const disposeInstrument = (instrument: Instrument): void => {
 export const isInstrumentId = (value: unknown): value is InstrumentId =>
   typeof value === 'string' && DEFINITIONS.some((definition) => definition.id === value)
 
+export const isRemovedSampledStringInstrumentId = (value: unknown): value is string =>
+  typeof value === 'string' && REMOVED_SAMPLED_STRING_INSTRUMENT_IDS.has(value)
+
 export const getInstrumentIdFromKind = (kind: TrackInstrumentKind | undefined): InstrumentId => {
   if (!kind) return DEFAULT_INSTRUMENT_ID
   return LEGACY_KIND_TO_INSTRUMENT_ID[kind] ?? DEFAULT_INSTRUMENT_ID
@@ -75,6 +83,8 @@ export const getLegacyInstrumentKind = (instrumentId: InstrumentId): TrackInstru
 export const getTrackInstrumentId = (
   track: Pick<Track, 'instrument' | 'instrumentId'>
 ): InstrumentId => {
+  if (isRemovedSampledStringInstrumentId(track.instrumentId)) return DEFAULT_INSTRUMENT_ID
+
   if (
     track.instrumentId === 'simple-synth' &&
     (track.instrument?.kind === 'drumKit' || track.instrument?.kind === 'sampler')

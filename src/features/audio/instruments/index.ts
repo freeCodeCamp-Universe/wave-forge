@@ -6,6 +6,7 @@ export {
   getTrackInstrumentId,
   instrumentManager,
   isInstrumentId,
+  isRemovedSampledStringInstrumentId,
 } from './InstrumentManager'
 export { type ManagedInstrument } from './InstrumentAdapter'
 export type {

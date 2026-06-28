@@ -8,7 +8,6 @@ export type BuiltInInstrumentId =
   | 'grand-piano'
   | 'bass'
   | 'organ'
-  | 'strings'
   | 'lead'
   | 'pad'
 
@@ -40,6 +39,11 @@ export interface InstrumentAdsrDefaults {
   releaseSeconds: number
 }
 
+export interface InstrumentPlayableRange {
+  lowMidi: number
+  highMidi: number
+}
+
 export interface InstrumentMetadata {
   id: InstrumentId
   name: string
@@ -50,6 +54,12 @@ export interface InstrumentMetadata {
   defaultWaveform?: TrackInstrumentWaveform
   adsr: InstrumentAdsrDefaults
   presets: InstrumentPreset[]
+  displayName?: string
+  playableRange?: InstrumentPlayableRange
+  recommendedRange?: InstrumentPlayableRange
+  sampleCoverage?: InstrumentPlayableRange & {
+    mappedSamples?: number
+  }
 }
 
 export interface InstrumentFactoryContext {

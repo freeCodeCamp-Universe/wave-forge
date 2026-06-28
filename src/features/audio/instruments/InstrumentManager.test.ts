@@ -5,6 +5,7 @@ import {
   getLegacyInstrumentKind,
   getTrackInstrumentId,
   instrumentManager,
+  isRemovedSampledStringInstrumentId,
 } from './InstrumentManager'
 import type { Instrument, InstrumentDefinition } from './types'
 
@@ -54,7 +55,6 @@ describe('InstrumentManager', () => {
       'grand-piano',
       'bass',
       'organ',
-      'strings',
       'lead',
       'pad',
     ])
@@ -71,6 +71,17 @@ describe('InstrumentManager', () => {
     expect(getLegacyInstrumentKind('drum-kit')).toBe('drumKit')
     expect(getLegacyInstrumentKind('sampler')).toBe('sampler')
     expect(getLegacyInstrumentKind('pad')).toBe('simple-synth')
+  })
+
+  it('treats removed sampled string ids as Simple Synth fallbacks', () => {
+    expect(isRemovedSampledStringInstrumentId('sampled-violins')).toBe(true)
+    expect(isRemovedSampledStringInstrumentId('string-ensemble')).toBe(true)
+    expect(
+      getTrackInstrumentId({
+        instrumentId: 'sampled-violins',
+        instrument: { kind: 'simple-synth', waveform: 'triangle', volume: 0.8 },
+      })
+    ).toBe('simple-synth')
   })
 
   it('prefers track.instrumentId over legacy track.instrument.kind', () => {

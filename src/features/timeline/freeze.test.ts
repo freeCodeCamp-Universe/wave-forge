@@ -119,4 +119,38 @@ describe('track freeze and bounce workflows', () => {
       durationTimePositionToBeats(bounced.tracks[0].clips[1].duration, timeline.timeSignature)
     ).toBe(7)
   })
+
+  it('preserves stable instrument identity through freeze and bounce render workflows', () => {
+    vi.spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000006')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000007')
+    const timeline = createFreezeTimeline()
+    timeline.tracks[0] = {
+      ...timeline.tracks[0],
+      instrumentId: 'pad',
+      instrument: {
+        kind: 'simple-synth',
+        waveform: 'sawtooth',
+        volume: 0.8,
+      },
+    }
+
+    const renderTimeline = createTrackRenderTimeline(timeline, 'track-midi')
+    const frozen = freezeTrackWithRenderedAudio(timeline, 'track-midi', {
+      audioBufferId: 'blob:string-freeze',
+    })
+    const bounced = bounceTrackInPlaceWithRenderedAudio(timeline, 'track-midi', {
+      audioBufferId: 'blob:string-bounce',
+    })
+
+    expect(renderTimeline.tracks[0].instrumentId).toBe('pad')
+    expect(frozen.tracks[0].instrumentId).toBe('pad')
+    expect(frozen.tracks[0].frozen?.originalClips[0].type).toBe('midi')
+    expect(bounced.tracks[0].instrumentId).toBe('pad')
+    expect(bounced.tracks[0].clips[0]).toMatchObject({ type: 'midi', hidden: true, muted: true })
+    expect(bounced.tracks[0].clips[1]).toMatchObject({
+      type: 'audio',
+      audioBufferId: 'blob:string-bounce',
+    })
+  })
 })

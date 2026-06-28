@@ -147,7 +147,6 @@ describe('TrackInspector', () => {
 
     expect(groups.map((group) => group.label)).toEqual([
       'Keyboard',
-      'Strings',
       'Bass',
       'Synth',
       'Drums',
@@ -160,12 +159,15 @@ describe('TrackInspector', () => {
       }))
     ).toEqual([
       { label: 'Keyboard', options: ['Grand Piano', 'Electric Piano', 'Organ'] },
-      { label: 'Strings', options: ['Strings'] },
       { label: 'Bass', options: ['Bass'] },
       { label: 'Synth', options: ['Lead', 'Pad', 'Simple Synth'] },
       { label: 'Drums', options: ['Drum Kit'] },
       { label: 'Sampler', options: ['Sampler'] },
     ])
+    expect(instrumentTypeSelect).not.toHaveTextContent('Violins')
+    expect(instrumentTypeSelect).not.toHaveTextContent('Violas')
+    expect(instrumentTypeSelect).not.toHaveTextContent('Celli')
+    expect(instrumentTypeSelect).not.toHaveTextContent('Basses')
   })
 
   it('allows selecting Drum Kit as a MIDI track instrument', () => {

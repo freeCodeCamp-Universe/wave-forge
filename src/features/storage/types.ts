@@ -1,6 +1,6 @@
 import type { Clip, MeterEvent, TempoEvent, TimelineMarker, TimelineState } from '../timeline/types'
 import { createDefaultInstrumentSettings } from '../timeline/types'
-import { getTrackInstrumentId } from '../audio/instruments'
+import { getTrackInstrumentId, isRemovedSampledStringInstrumentId } from '../audio/instruments'
 import {
   clampTimePositionToTimelineStart,
   durationTimePositionToBeats,
@@ -204,6 +204,16 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
           ? 'midi'
           : 'audio')
 
+      const usesRemovedSampledStringInstrument = isRemovedSampledStringInstrumentId(
+        track.instrumentId
+      )
+      const normalizedInstrument = usesRemovedSampledStringInstrument
+        ? createDefaultInstrumentSettings()
+        : {
+            ...createDefaultInstrumentSettings(),
+            ...(track.instrument ?? {}),
+          }
+
       return {
         ...trackWithoutEditorMode,
         type: trackType,
@@ -212,13 +222,7 @@ export const normalizeTimeline = (timeline: TimelineState): TimelineState => ({
           (trackType === 'midi' ? '#dbb8ff' : trackType === 'folder' ? '#99c9ff' : '#99c9ff'),
         parentFolderId: track.parentFolderId ?? null,
         folderCollapsed: Boolean(track.folderCollapsed),
-        instrument:
-          trackType === 'folder'
-            ? undefined
-            : {
-                ...createDefaultInstrumentSettings(),
-                ...(track.instrument ?? {}),
-              },
+        instrument: trackType === 'folder' ? undefined : normalizedInstrument,
         instrumentId: trackType === 'folder' ? undefined : getTrackInstrumentId(track),
         clips: trackType === 'folder' ? [] : track.clips.map(normalizeClip),
       }
@@ -245,6 +249,7 @@ const normalizeProjectMetadata = (
 
 export const migrateProject = (project: PersistedProject): Project => {
   const sourceVersion = project.metadata?.schemaVersion ?? project.schemaVersion ?? 1
+  const sampledStringsReplaced = timelineReferencesRemovedSampledStrings(project.timeline)
   const timeline = normalizeTimeline(project.timeline)
 
   return {
@@ -257,6 +262,7 @@ export const migrateProject = (project: PersistedProject): Project => {
           sourceVersion < PROJECT_SCHEMA_VERSION
             ? sourceVersion
             : project.metadata?.migratedFromVersion,
+        sampledStringsReplaced: sampledStringsReplaced ? true : undefined,
       },
       timeline,
       project.createdAt,
@@ -309,6 +315,12 @@ export interface ProjectJsonExportMetadata {
   audioAssetsIncluded: boolean
   audioAssetWarning?: string
 }
+
+export const SAMPLED_STRINGS_UNAVAILABLE_MESSAGE =
+  'Sampled strings are unavailable in this version. Track changed to Simple Synth.'
+
+export const timelineReferencesRemovedSampledStrings = (timeline: TimelineState): boolean =>
+  timeline.tracks.some((track) => isRemovedSampledStringInstrumentId(track.instrumentId))
 
 export const serializeProjectToJson = (
   project: Project,

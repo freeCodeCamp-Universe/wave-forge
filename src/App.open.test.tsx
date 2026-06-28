@@ -159,7 +159,8 @@ describe('App file menu open project', () => {
 
   const clickOpen = () => {
     openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Open ⌘O' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open Project… ⌘O' }))
+    fireEvent.click(screen.getByRole('button', { name: /Open From Computer/ }))
   }
 
   const clickOpenSavedProject = () => {

@@ -28,7 +28,6 @@ import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
 import { GrandPianoInstrument } from '../instruments/GrandPiano'
 import { BassInstrument } from '../instruments/Bass'
 import { OrganInstrument } from '../instruments/Organ'
-import { StringsInstrument } from '../instruments/Strings'
 import { LeadInstrument } from '../instruments/Lead'
 
 const getToneGainMock = () =>
@@ -929,18 +928,17 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
     }
   })
 
-  it('schedules MIDI clips through StringsInstrument for Strings tracks', async () => {
-    const triggerSpy = vi.spyOn(StringsInstrument.prototype, 'triggerNote')
+  it('schedules MIDI clips through SimpleSynth for removed sampled string tracks', async () => {
     const synthTriggerSpy = vi.spyOn(SimpleSynth.prototype, 'triggerNote')
     const midiClip = createMidiClip(
-      'strings-clip',
-      'Strings Clip',
+      'violins-clip',
+      'Violins Clip',
       createTimePosition(1, 0, 0),
       createTimePosition(1, 0, 0),
       '#dbb8ff',
       [
         {
-          id: 'strings-note',
+          id: 'violins-note',
           pitch: 55,
           startBeat: 0,
           durationBeats: 1,
@@ -952,13 +950,13 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
       ...createTimelineState(),
       tracks: [
         {
-          ...createTrack('track-1', 'Strings', 'midi'),
-          instrumentId: 'strings',
+          ...createTrack('track-1', 'Violins', 'midi'),
+          instrumentId: 'sampled-violins',
           instrument: {
             kind: 'simple-synth',
             waveform: 'sawtooth',
             volume: 0.8,
-            presetId: 'warm-strings',
+            presetId: 'sonatina-sustain',
           },
           clips: [midiClip],
         },
@@ -975,12 +973,41 @@ describe('MultiTrackPlaybackEngine mixer integration', () => {
       const scheduledCallback = vi.mocked(Tone.getTransport().scheduleOnce).mock.calls[0][0]
       scheduledCallback(42)
 
-      expect(triggerSpy).toHaveBeenCalledWith(55, 42, 0.5, 88)
-      expect(synthTriggerSpy).not.toHaveBeenCalled()
+      expect(synthTriggerSpy).toHaveBeenCalledWith(55, 42, 0.5, 88)
     } finally {
       engine.dispose()
-      triggerSpy.mockRestore()
       synthTriggerSpy.mockRestore()
+    }
+  })
+
+  it('auditions removed sampled violin tracks through SimpleSynth', async () => {
+    const synthAuditionSpy = vi.spyOn(SimpleSynth.prototype, 'auditionNote')
+    const timeline: TimelineState = {
+      ...createTimelineState(),
+      tracks: [
+        {
+          ...createTrack('track-1', 'Violins', 'midi'),
+          instrumentId: 'sampled-violins',
+          instrument: {
+            kind: 'simple-synth',
+            waveform: 'sawtooth',
+            volume: 0.8,
+            presetId: 'sonatina-sustain',
+          },
+        },
+      ],
+    }
+    const engine = new MultiTrackPlaybackEngine()
+
+    try {
+      engine.initializeTracks(timeline.tracks, createMixerStateFromTracks(timeline.tracks))
+
+      await expect(engine.auditionNote('track-1', 69, 100, 0.9)).resolves.toBe(true)
+
+      expect(synthAuditionSpy).toHaveBeenCalledWith(69, 100, 0.9)
+    } finally {
+      engine.dispose()
+      synthAuditionSpy.mockRestore()
     }
   })
 

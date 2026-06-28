@@ -128,6 +128,102 @@ describe('StorageService', () => {
   })
 
   describe('normalizeProject', () => {
+    it('replaces saved sampled Violins tracks with Simple Synth', () => {
+      const project = normalizeProject({
+        id: 'strings-id',
+        name: 'Strings Project',
+        createdAt: 1,
+        updatedAt: 2,
+        timeline: {
+          ...createMockTimeline(),
+          tracks: [
+            {
+              id: 'track-violins',
+              name: 'Violins',
+              type: 'midi',
+              volume: 1,
+              pan: 0,
+              muted: false,
+              solo: false,
+              isArmed: false,
+              clips: [],
+              eqLow: 0,
+              eqMid: 0,
+              eqHigh: 0,
+              instrumentId: 'sampled-violins',
+              instrument: {
+                kind: 'simple-synth',
+                waveform: 'sawtooth',
+                volume: 0.8,
+                presetId: 'sonatina-sustain',
+              },
+            },
+          ],
+        },
+      })
+
+      expect(project.timeline.tracks[0]).toEqual(
+        expect.objectContaining({
+          instrumentId: 'simple-synth',
+          instrument: expect.objectContaining({
+            kind: 'simple-synth',
+            waveform: 'triangle',
+            volume: 0.8,
+          }),
+        })
+      )
+      expect(project.timeline.tracks[0].instrument).not.toHaveProperty('presetId')
+      expect(project.metadata.sampledStringsReplaced).toBe(true)
+    })
+
+    it('replaces saved String Ensemble tracks with Simple Synth', () => {
+      const project = normalizeProject({
+        id: 'ensemble-id',
+        name: 'Ensemble Project',
+        createdAt: 1,
+        updatedAt: 2,
+        timeline: {
+          ...createMockTimeline(),
+          tracks: [
+            {
+              id: 'track-ensemble',
+              name: 'String Ensemble',
+              type: 'midi',
+              volume: 1,
+              pan: 0,
+              muted: false,
+              solo: false,
+              isArmed: false,
+              clips: [],
+              eqLow: 0,
+              eqMid: 0,
+              eqHigh: 0,
+              instrumentId: 'string-ensemble',
+              instrument: {
+                kind: 'simple-synth',
+                waveform: 'sawtooth',
+                volume: 0.8,
+                presetId: 'sonatina-sustain',
+              },
+            },
+          ],
+        },
+      })
+
+      expect(project.timeline.tracks[0]).toEqual(
+        expect.objectContaining({
+          instrumentId: 'simple-synth',
+          instrument: expect.objectContaining({
+            kind: 'simple-synth',
+            waveform: 'triangle',
+            volume: 0.8,
+          }),
+        })
+      )
+      expect(project.timeline.tracks[0].instrument).not.toHaveProperty('presetId')
+      expect(project.metadata.sampledStringsReplaced).toBe(true)
+    })
+
     it('adds default mixer state for old projects without mixer data', () => {
       const timeline = createMockTimeline(['track-1'])
       const project = normalizeProject({

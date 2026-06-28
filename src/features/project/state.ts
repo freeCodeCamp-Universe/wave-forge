@@ -16,6 +16,7 @@ export interface ProjectMetadata {
   timeSignature?: [number, number]
   lastOperationId?: string
   migratedFromVersion?: number
+  sampledStringsReplaced?: boolean
 }
 
 export interface PersistentProjectState {

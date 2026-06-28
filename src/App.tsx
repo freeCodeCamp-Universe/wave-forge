@@ -33,6 +33,7 @@ import {
 import {
   getInstrumentIdFromKind,
   getTrackInstrumentId,
+  instrumentManager,
   type InstrumentId,
 } from './features/audio/instruments'
 import { getFolderDescendantTrackIds, isFolderTrack } from './features/timeline/trackFolders'
@@ -148,6 +149,10 @@ import {
 } from './features/audio/midi'
 import { useTransportShortcuts } from './features/ui/hooks/useTransportShortcuts'
 import { normalizeProject, type Project, type ProjectListItem } from './features/storage'
+import {
+  SAMPLED_STRINGS_UNAVAILABLE_MESSAGE,
+  timelineReferencesRemovedSampledStrings,
+} from './features/storage/types'
 import type {
   TimelineMarkerCommand,
   TimelineMarkerCommandAction,
@@ -992,13 +997,8 @@ interface PendingInstrumentChange {
   patch: Partial<TrackInstrumentSettings> & { instrumentId?: InstrumentId }
 }
 
-const INSTRUMENT_AUDITION_PITCH = 60
 const INSTRUMENT_AUDITION_VELOCITY = 100
-const INSTRUMENT_AUDITION_PHRASE: Array<{ delayMs: number; durationSeconds: number }> = [
-  { delayMs: 0, durationSeconds: 0.18 },
-  { delayMs: 220, durationSeconds: 0.18 },
-  { delayMs: 440, durationSeconds: 0.32 },
-]
+const INSTRUMENT_AUDITION_DURATION_SECONDS = 0.9
 
 const timelineNeedsTimeSignatureConfirmation = (timeline: TimelineState): boolean => {
   const hasClips = timeline.tracks.some((track) => track.clips.length > 0)
@@ -1633,6 +1633,7 @@ function App() {
     updateTrackVolume,
     updateTrackPan,
     auditionMidiNote,
+    releaseAuditionNotes,
     engine,
     seekToSeconds,
   } = useTransport({
@@ -1643,10 +1644,15 @@ function App() {
   })
 
   const instrumentAuditionTimeoutsRef = useRef<number[]>([])
+  const instrumentAuditionDebounceRef = useRef<number | null>(null)
   const [pendingInstrumentAuditionTrackId, setPendingInstrumentAuditionTrackId] = useState<
     string | null
   >(null)
   const clearInstrumentAuditionTimeouts = useCallback(() => {
+    if (instrumentAuditionDebounceRef.current !== null) {
+      window.clearTimeout(instrumentAuditionDebounceRef.current)
+      instrumentAuditionDebounceRef.current = null
+    }
     for (const timeoutId of instrumentAuditionTimeoutsRef.current) {
       window.clearTimeout(timeoutId)
     }
@@ -1655,27 +1661,20 @@ function App() {
   const playInstrumentAuditionPhrase = useCallback(
     (trackId: string) => {
       clearInstrumentAuditionTimeouts()
+      releaseAuditionNotes(trackId)
 
-      for (const note of INSTRUMENT_AUDITION_PHRASE) {
-        const audition = () => {
-          void auditionMidiNote(
-            trackId,
-            INSTRUMENT_AUDITION_PITCH,
-            INSTRUMENT_AUDITION_VELOCITY,
-            note.durationSeconds
-          )
-        }
+      instrumentAuditionDebounceRef.current = window.setTimeout(() => {
+        instrumentAuditionDebounceRef.current = null
 
-        if (note.delayMs === 0) {
-          audition()
-          continue
-        }
-
-        const timeoutId = window.setTimeout(audition, note.delayMs)
-        instrumentAuditionTimeoutsRef.current.push(timeoutId)
-      }
+        void auditionMidiNote(
+          trackId,
+          60,
+          INSTRUMENT_AUDITION_VELOCITY,
+          INSTRUMENT_AUDITION_DURATION_SECONDS
+        )
+      }, 160)
     },
-    [auditionMidiNote, clearInstrumentAuditionTimeouts]
+    [auditionMidiNote, clearInstrumentAuditionTimeouts, releaseAuditionNotes]
   )
 
   useEffect(() => clearInstrumentAuditionTimeouts, [clearInstrumentAuditionTimeouts])
@@ -2053,6 +2052,10 @@ function App() {
     [selectedTrackId, timeline.tracks]
   )
   const selectedEditorTrack = selectedClipTrack ?? selectedTrack
+  const selectedEditorInstrumentMetadata = useMemo(() => {
+    if (!selectedEditorTrack) return null
+    return instrumentManager.getDefinition(getTrackInstrumentId(selectedEditorTrack)).metadata
+  }, [selectedEditorTrack])
   const isSelectedEditorTrackDrumKit =
     selectedEditorTrack !== null && getTrackInstrumentId(selectedEditorTrack) === 'drum-kit'
   const pendingRenameClip = useMemo(
@@ -2540,24 +2543,31 @@ function App() {
 
   const applyLoadedProject = useCallback(
     (loaded: Project, nextProjectId: string | null) => {
-      const missingAudioCount = loaded.timeline.tracks.reduce(
+      const hadRemovedSampledStrings =
+        Boolean(loaded.metadata.sampledStringsReplaced) ||
+        timelineReferencesRemovedSampledStrings(loaded.timeline)
+      const normalizedLoaded = hadRemovedSampledStrings ? normalizeProject(loaded) : loaded
+      const missingAudioCount = normalizedLoaded.timeline.tracks.reduce(
         (count, track) => count + track.clips.filter((clip) => clip.audioMissing).length,
         0
       )
 
       stop()
       revokeAllManagedObjectUrls()
-      registerTimelineObjectUrls(loaded.timeline)
+      registerTimelineObjectUrls(normalizedLoaded.timeline)
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
-      recoveryProjectIdRef.current = nextProjectId ?? loaded.id
+      recoveryProjectIdRef.current = nextProjectId ?? normalizedLoaded.id
       setProjectId(nextProjectId)
       setHasActiveProject(true)
-      setProjectName(loaded.name?.trim() || 'Untitled Project')
-      setProjectMetadata(loaded.metadata)
-      setLastSavedAt(loaded.updatedAt ?? null)
-      setLastSaveSource(loaded.updatedAt ? 'manual' : null)
+      setProjectName(normalizedLoaded.name?.trim() || 'Untitled Project')
+      setProjectMetadata(normalizedLoaded.metadata)
+      setLastSavedAt(normalizedLoaded.updatedAt ?? null)
+      setLastSaveSource(normalizedLoaded.updatedAt ? 'manual' : null)
       setIsDirty(false)
+      if (hadRemovedSampledStrings) {
+        showTransientStatus(SAMPLED_STRINGS_UNAVAILABLE_MESSAGE, 'info')
+      }
       setPlaybackMessage(
         missingAudioCount > 0
           ? `${missingAudioCount} recorded audio ${missingAudioCount === 1 ? 'asset is' : 'assets are'} missing. Affected clips will stay visible but cannot play.`
@@ -2565,10 +2575,19 @@ function App() {
       )
       setSelectedTrackId(null)
       selectClip(null)
-      setTimeline(loaded.timeline)
-      setMixerState(reconcileMixerStateWithTracks(loaded.timeline.tracks, loaded.mixerState))
+      setTimeline(normalizedLoaded.timeline)
+      setMixerState(
+        reconcileMixerStateWithTracks(normalizedLoaded.timeline.tracks, normalizedLoaded.mixerState)
+      )
     },
-    [refreshHistoryState, registerTimelineObjectUrls, revokeAllManagedObjectUrls, selectClip, stop]
+    [
+      refreshHistoryState,
+      registerTimelineObjectUrls,
+      revokeAllManagedObjectUrls,
+      selectClip,
+      showTransientStatus,
+      stop,
+    ]
   )
 
   const handleSave = useCallback(async () => {
@@ -9533,6 +9552,17 @@ function App() {
                 <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>
                   <PianoRoll
                     selectedClip={selectedClip}
+                    instrument={
+                      selectedEditorInstrumentMetadata
+                        ? {
+                            id: selectedEditorInstrumentMetadata.id,
+                            displayName:
+                              selectedEditorInstrumentMetadata.displayName ??
+                              selectedEditorInstrumentMetadata.name,
+                            playableRange: selectedEditorInstrumentMetadata.playableRange,
+                          }
+                        : null
+                    }
                     timeSignature={timeline.timeSignature}
                     activeMidiNotes={activeMidiNotes}
                     ghostNotes={pianoRollGhostNotes}

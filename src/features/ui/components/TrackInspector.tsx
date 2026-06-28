@@ -82,11 +82,6 @@ const INSTRUMENT_SELECT_GROUPS: Array<{
     instrumentOrder: ['grand-piano', 'electric-piano', 'organ'],
   },
   {
-    category: 'ensemble',
-    label: 'Strings',
-    instrumentOrder: ['strings'],
-  },
-  {
     category: 'bass',
     label: 'Bass',
     instrumentOrder: ['bass'],

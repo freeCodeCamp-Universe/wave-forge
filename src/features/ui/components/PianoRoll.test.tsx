@@ -1669,6 +1669,101 @@ describe('PianoRoll', () => {
     expect(pitchLabels).not.toContain('G#0')
   })
 
+  it('uses instrument playable ranges without changing other instruments', () => {
+    render(
+      <PianoRoll
+        selectedClip={editableMidiClip}
+        instrument={{
+          id: 'test-range-instrument',
+          displayName: 'Range Test',
+          playableRange: { lowMidi: 53, highMidi: 96 },
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    const pitchLabels = Array.from(document.querySelectorAll('.piano-roll__pitch-label')).map(
+      (label) => label.textContent
+    )
+
+    expect(screen.getByText('Range Test range: F3–C7')).toBeInTheDocument()
+    expect(pitchLabels).toHaveLength(44)
+    expect(pitchLabels[0]).toBe('C7')
+    expect(pitchLabels[pitchLabels.length - 1]).toBe('F3')
+    expect(pitchLabels).not.toContain('A0')
+    expect(pitchLabels).not.toContain('C8')
+  })
+
+  it('preserves existing out-of-range instrument notes with a warning style', () => {
+    const outOfRangeClip: Clip = {
+      ...editableMidiClip,
+      notes: [
+        {
+          id: 'too-high',
+          pitch: 108,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 80,
+        },
+      ],
+    }
+
+    render(
+      <PianoRoll
+        selectedClip={outOfRangeClip}
+        instrument={{
+          id: 'test-range-instrument',
+          displayName: 'Range Test',
+          playableRange: { lowMidi: 53, highMidi: 96 },
+        }}
+        onUpdateMidiNotes={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Some notes are outside the Range Test range.')).toBeInTheDocument()
+    expect(screen.getByText('C8')).toBeInTheDocument()
+    expect(screen.getByText('C8').parentElement).toHaveClass(
+      'piano-roll__pitch-row--out-of-instrument-range'
+    )
+  })
+
+  it('prevents creating notes outside the instrument playable range', () => {
+    const outOfRangeClip: Clip = {
+      ...editableMidiClip,
+      notes: [
+        {
+          id: 'too-high',
+          pitch: 108,
+          startBeat: 0,
+          durationBeats: 1,
+          velocity: 80,
+        },
+      ],
+    }
+    const onUpdateMidiNotes = vi.fn()
+
+    render(
+      <PianoRoll
+        selectedClip={outOfRangeClip}
+        instrument={{
+          id: 'test-range-instrument',
+          displayName: 'Range Test',
+          playableRange: { lowMidi: 53, highMidi: 96 },
+        }}
+        onUpdateMidiNotes={onUpdateMidiNotes}
+      />
+    )
+
+    const container = document.querySelector<HTMLElement>('.piano-roll__container')!
+    container.scrollTop = 0
+    fireEvent.mouseDown(document.querySelector('.piano-roll__grid')!, {
+      clientX: PIANO_ROLL_GUTTER_WIDTH + PIANO_ROLL_BEAT_WIDTH * 2,
+      clientY: 2,
+    })
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
   it('builds playable Drum Kit rows with named drum labels', () => {
     expect(getPianoRollDrumRows()).toEqual([50, 49, 47, 46, 45, 42, 39, 38, 36])
     expect(getPianoRollDrumRows([36, 38, 42], true)).toEqual([42, 38, 36])

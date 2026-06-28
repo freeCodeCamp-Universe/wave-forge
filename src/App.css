@@ -7943,7 +7943,9 @@ button.mixer-slot:focus-visible,
 }
 
 .piano-roll__value-label,
-.piano-roll__status {
+.piano-roll__status,
+.piano-roll__range-status,
+.piano-roll__range-warning {
   font-family: var(--font-mono);
   font-size: 0.62rem;
   color: var(--muted-color);
@@ -7952,6 +7954,14 @@ button.mixer-slot:focus-visible,
 
 .piano-roll__status {
   color: var(--success-color, #acd157);
+}
+
+.piano-roll__range-status {
+  color: var(--accent-blue, #99c9ff);
+}
+
+.piano-roll__range-warning {
+  color: var(--warning-color, #f1be32);
 }
 
 .piano-roll__segmented {
@@ -8274,6 +8284,24 @@ button.mixer-slot:focus-visible,
   opacity: 0.58;
 }
 
+.piano-roll__pitch-row--out-of-instrument-range {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(241, 190, 50, 0.08) 0,
+      rgba(241, 190, 50, 0.08) 4px,
+      transparent 4px,
+      transparent 9px
+    ),
+    rgba(27, 27, 50, 0.22);
+  border-bottom-color: rgba(241, 190, 50, 0.24);
+  opacity: 0.78;
+}
+
+.piano-roll__pitch-row--out-of-instrument-range .piano-roll__pitch-label {
+  color: var(--warning-color, #f1be32);
+}
+
 .piano-roll__pitch-row--root {
   background: rgba(172, 209, 87, 0.16);
   border-bottom-color: rgba(172, 209, 87, 0.48);
@@ -8502,6 +8530,21 @@ button.mixer-slot:focus-visible,
   background: var(--accent-green, #acd157);
   border-color: var(--primary-color, #f5f6f7);
   opacity: 0.86;
+}
+
+.piano-roll__note--out-of-instrument-range {
+  background:
+    repeating-linear-gradient(
+      135deg,
+      rgba(10, 10, 35, 0.38) 0,
+      rgba(10, 10, 35, 0.38) 4px,
+      transparent 4px,
+      transparent 8px
+    ),
+    var(--warning-color, #f1be32);
+  border-color: var(--warning-color, #f1be32);
+  cursor: not-allowed;
+  opacity: 0.68;
 }
 
 .piano-roll__note--drum-hit {

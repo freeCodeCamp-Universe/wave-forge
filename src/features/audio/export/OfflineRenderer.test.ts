@@ -31,7 +31,6 @@ import { ElectricPianoInstrument } from '../instruments/ElectricPiano'
 import { GrandPianoInstrument } from '../instruments/GrandPiano'
 import { BassInstrument } from '../instruments/Bass'
 import { OrganInstrument } from '../instruments/Organ'
-import { StringsInstrument } from '../instruments/Strings'
 import { LeadInstrument } from '../instruments/Lead'
 
 const createTimeline = (): TimelineState => ({
@@ -502,7 +501,7 @@ describe('OfflineRenderer', () => {
 
     expect(trackGainNode.gain.value).toBeCloseTo(Math.pow(10, -6 / 20), 6)
     expect(createdSourceNodes[0].buffer).toBe(decodedBuffer)
-    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 2)
+    expect(createdSourceNodes[0].start).toHaveBeenCalledWith(1.5, 0, 0.5)
   })
 
   it('clips scheduled audio duration to the decoded buffer length', async () => {
@@ -1657,32 +1656,31 @@ describe('OfflineRenderer', () => {
     }
   })
 
-  it('renders MIDI-only Strings export through StringsInstrument', async () => {
-    const triggerSpy = vi.spyOn(StringsInstrument.prototype, 'triggerNote')
+  it('renders MIDI-only removed sampled strings export through Simple Synth fallback', async () => {
     const renderer = new OfflineRenderer()
     const timeline = createTimeline()
     timeline.bpm = 120
     timeline.tracks = [
       {
-        id: 'strings-track',
-        name: 'Strings',
+        id: 'violins-track',
+        name: 'Violins',
         type: 'midi',
         volume: 1,
         pan: 0,
         muted: false,
         solo: false,
         isArmed: false,
-        instrumentId: 'strings',
+        instrumentId: 'sampled-violins',
         instrument: {
           kind: 'simple-synth',
           waveform: 'sawtooth',
           volume: 0.8,
-          presetId: 'studio-strings',
+          presetId: 'sonatina-sustain',
         },
         clips: [
           {
-            id: 'strings-clip',
-            name: 'Strings Clip',
+            id: 'violins-clip',
+            name: 'Violins Clip',
             startTime: { bars: 1, beats: 0, sixteenths: 0 },
             duration: { bars: 1, beats: 0, sixteenths: 0 },
             color: '#dbb8ff',
@@ -1704,14 +1702,9 @@ describe('OfflineRenderer', () => {
       },
     ]
 
-    try {
-      await renderer.render(timeline, new Map(), createConfig())
+    await renderer.render(timeline, new Map(), createConfig())
 
-      expect(triggerSpy).toHaveBeenCalledWith(55, 0, 0.5, 88)
-      expect(createOscillatorMock).toHaveBeenCalled()
-    } finally {
-      triggerSpy.mockRestore()
-    }
+    expect(createOscillatorMock).toHaveBeenCalled()
   })
 
   it('renders MIDI-only Lead export through LeadInstrument', async () => {

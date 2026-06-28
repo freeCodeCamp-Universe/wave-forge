@@ -42,6 +42,7 @@ interface UseTransportReturn {
     velocity?: number,
     durationSeconds?: number
   ) => Promise<boolean>
+  releaseAuditionNotes: (trackId?: string) => void
 }
 
 interface UseTransportOptions {
@@ -345,6 +346,10 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     [ensureAudioReady, isPlaying, mixerState, timeline.tracks]
   )
 
+  const releaseAuditionNotes = useCallback((trackId?: string) => {
+    engineRef.current?.releaseAuditionNotes(trackId)
+  }, [])
+
   return {
     isPlaying,
     currentTime,
@@ -367,6 +372,7 @@ export const useTransport = (options: UseTransportOptions): UseTransportReturn =
     updateMixerState,
     getTrackChain,
     auditionMidiNote,
+    releaseAuditionNotes,
   }
 }
 
