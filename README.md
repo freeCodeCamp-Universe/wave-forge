@@ -25,6 +25,9 @@ npm run build
 # Run tests
 npm test
 
+# Run tests once
+npx vitest run
+
 # Run tests with coverage
 npm run test:coverage
 
@@ -40,10 +43,13 @@ npm run format
 ```
 src/
 ├── features/
-│   ├── audio/       # Audio engine types and logic
+│   ├── assets/      # Project asset collection and references
+│   ├── audio/       # Audio engine, export, MIDI, and instruments
+│   ├── mixer/       # Mixer state, routing, buses, and operations
+│   ├── project/     # Project metadata, complexity, and events
+│   ├── storage/     # Project persistence and serialization
 │   ├── timeline/    # Timeline state management
-│   ├── ui/          # UI components
-│   └── storage/    # Project persistence
+│   └── ui/          # UI components and hooks
 ├── test/            # Test setup and utilities
 └── App.tsx          # Main application
 ```
@@ -63,8 +69,8 @@ src/
   - **Sampler** for imported samples with root-note pitch shifting, trim controls, ADSR controls, and persisted sample assets
   - **Drum Kit** with kick, snare, hats, clap, toms, crash, and dedicated drum-track defaults
   - **Grand Piano** and **Electric Piano** keyboard instruments
-  - **Bass**, **Organ**, **Strings**, **Lead**, and **Pad** instruments with dedicated presets
-  - Automatic Middle C instrument audition phrase when selecting an instrument
+  - **Bass**, **Organ**, **Lead**, and **Pad** instruments with dedicated presets
+  - Middle C instrument preview when selecting an instrument
 - Track inspector controls for instrument selection, sample import/preview, instrument ADSR, EQ, inserts, sends, output routing, and track metadata
 - Mixer with per-track and folder volume, pan, mute, solo, meters, send visualization, aux buses, bus presets, output routing, and master strip
 - Insert effects for gain, filter, compressor, delay, and reverb, with pre/post send modes and bus routing
@@ -79,3 +85,16 @@ src/
 - Responsive, touch-friendly freeCodeCamp-inspired DAW UI with mobile, landscape, and viewport-height layout coverage
 - Performance-oriented code splitting for the piano roll, drum editor, mixer workspace, Tone.js, and offline rendering paths
 - Throttled playhead and meter updates to reduce unnecessary rerenders during playback
+
+## Deployment
+
+Deployment configuration lives in `platform.yaml`.
+
+- **Site**: `wave-forge`
+- **Build command**: `npm run build`
+- **Output directory**: `dist`
+- **Preview deploys**: enabled
+
+## License
+
+WaveForge is licensed under the BSD 3-Clause License. See `LICENSE`.
