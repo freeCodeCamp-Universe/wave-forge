@@ -1,5 +1,11 @@
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
-import { DEFAULT_THEME, type ThemeContextValue, type WaveForgeTheme } from './theme'
+import {
+  applyTheme,
+  getInitialTheme,
+  saveThemePreference,
+  type ThemeContextValue,
+  type WaveForgeTheme,
+} from './theme'
 
 export const ThemeContext = createContext<ThemeContextValue | null>(null)
 
@@ -8,14 +14,25 @@ interface ThemeProviderProps {
 }
 
 export function ThemeProvider({ children }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<WaveForgeTheme>(DEFAULT_THEME)
+  const [theme, setThemeState] = useState<WaveForgeTheme>(() => getInitialTheme())
 
   useEffect(() => {
-    document.documentElement.setAttribute('data-theme', theme)
+    applyTheme(theme)
   }, [theme])
 
+  const setTheme = useCallback((nextTheme: WaveForgeTheme) => {
+    saveThemePreference(nextTheme)
+    applyTheme(nextTheme)
+    setThemeState(nextTheme)
+  }, [])
+
   const toggleTheme = useCallback(() => {
-    setTheme((currentTheme) => (currentTheme === 'dark' ? 'light' : 'dark'))
+    setThemeState((currentTheme) => {
+      const nextTheme = currentTheme === 'dark' ? 'light' : 'dark'
+      saveThemePreference(nextTheme)
+      applyTheme(nextTheme)
+      return nextTheme
+    })
   }, [])
 
   const value = useMemo<ThemeContextValue>(
