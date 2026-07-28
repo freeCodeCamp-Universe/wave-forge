@@ -15,22 +15,11 @@
   --accent-green: #acd157;
   --accent-red: #ffadad;
 
-  --primary-background: var(--gray-90);
-  --secondary-background: var(--gray-85);
-  --tertiary-background: var(--gray-80);
-  --border-color: var(--gray-75);
-
-  --primary-color: var(--gray-00);
-  --secondary-color: var(--gray-10);
-  --muted-color: var(--gray-45);
-
-  --highlight-color: var(--accent-blue);
-  --success-color: var(--accent-green);
-  --danger-color: var(--accent-red);
-  --warning-color: var(--accent-yellow);
-  --emphasis-color: var(--accent-purple);
-
-  --focus-ring: #198eee;
+  --accent-purple-dark: #5a01a7;
+  --accent-yellow-dark: #4d3800;
+  --accent-blue-dark: #002ead;
+  --accent-green-dark: #00471b;
+  --accent-red-dark: #850000;
 
   --font-sans: 'Lato', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   --font-mono: 'Fira Mono', Menlo, Consolas, monospace;
@@ -38,6 +27,255 @@
   --header-height: 38px;
   --font-base: 18px;
   --app-viewport-height: 100vh;
+}
+
+:root,
+html[data-theme='dark'] {
+  color-scheme: dark;
+
+  --wf-accent-purple: #dbb8ff;
+  --wf-accent-yellow: #f1be32;
+  --wf-accent-blue: #99c9ff;
+  --wf-accent-green: #acd157;
+  --wf-accent-red: #ffadad;
+
+  --wf-app-background: var(--gray-90);
+  --wf-secondary-background: var(--gray-85);
+  --wf-surface-elevated: var(--gray-80);
+  --wf-surface-hover: var(--gray-75);
+  --wf-border: var(--gray-75);
+  --wf-border-subtle: rgba(59, 59, 79, 0.72);
+  --wf-border-strong: var(--gray-15);
+
+  --wf-text-primary: var(--gray-00);
+  --wf-text-secondary: var(--gray-10);
+  --wf-text-muted: var(--gray-45);
+  --wf-focus-ring: #198eee;
+
+  --wf-menu-background: var(--gray-85);
+  --wf-menu-surface: var(--gray-80);
+  --wf-menu-hover: var(--gray-80);
+  --wf-menu-border: var(--gray-75);
+  --wf-menu-text: var(--gray-10);
+  --wf-menu-text-muted: var(--gray-45);
+  --wf-menu-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
+
+  --wf-dialog-backdrop: rgba(10, 10, 35, 0.82);
+  --wf-dialog-background: var(--gray-80);
+  --wf-dialog-border: var(--gray-75);
+  --wf-dialog-text: var(--gray-00);
+  --wf-dialog-text-secondary: var(--gray-10);
+
+  --wf-modal-backdrop: rgba(10, 10, 35, 0.82);
+  --wf-modal-background: var(--gray-80);
+  --wf-modal-border: var(--gray-75);
+  --wf-modal-text: var(--gray-00);
+  --wf-modal-text-secondary: var(--gray-10);
+
+  --wf-tooltip-background: var(--gray-90);
+  --wf-tooltip-border: var(--gray-75);
+  --wf-tooltip-text: var(--gray-00);
+  --wf-tooltip-shadow: 0 12px 28px rgba(0, 0, 0, 0.34);
+
+  --wf-selected-background: rgba(153, 201, 255, 0.16);
+  --wf-selected-border: var(--wf-accent-blue);
+  --wf-selected-text: var(--gray-00);
+
+  --wf-warning: var(--wf-accent-yellow);
+  --wf-warning-background: rgba(241, 190, 50, 0.12);
+  --wf-warning-border: rgba(241, 190, 50, 0.34);
+  --wf-warning-text: var(--wf-accent-yellow);
+  --wf-success: var(--wf-accent-green);
+  --wf-success-background: rgba(172, 209, 87, 0.1);
+  --wf-success-border: rgba(172, 209, 87, 0.36);
+  --wf-success-text: var(--wf-accent-green);
+  --wf-destructive: var(--wf-accent-red);
+  --wf-destructive-background: rgba(255, 173, 173, 0.1);
+  --wf-destructive-border: rgba(255, 173, 173, 0.4);
+  --wf-destructive-text: var(--wf-accent-red);
+
+  --wf-transport-background: var(--gray-85);
+  --wf-transport-surface: var(--gray-80);
+  --wf-transport-control: var(--gray-80);
+  --wf-transport-control-hover: var(--gray-75);
+  --wf-transport-active: var(--wf-accent-green);
+  --wf-transport-recording: var(--wf-accent-red);
+  --wf-transport-text: var(--gray-10);
+
+  --wf-timeline-background: var(--gray-80);
+  --wf-timeline-surface: var(--gray-85);
+  --wf-timeline-header: var(--gray-85);
+  --wf-timeline-grid-bar: rgba(153, 201, 255, 0.24);
+  --wf-timeline-grid-beat: rgba(59, 59, 79, 0.28);
+  --wf-timeline-grid-subdivision: rgba(59, 59, 79, 0.08);
+  --wf-timeline-row-divider: rgba(59, 59, 79, 0.66);
+  --wf-timeline-selection: var(--wf-accent-yellow);
+  --wf-timeline-selection-fill: rgba(241, 190, 50, 0.12);
+  --wf-timeline-playhead: var(--wf-accent-green);
+
+  --wf-piano-roll-background: var(--gray-90);
+  --wf-piano-roll-surface: var(--gray-85);
+  --wf-piano-roll-header: var(--gray-85);
+  --wf-piano-roll-grid-line: rgba(59, 59, 79, 0.3);
+  --wf-piano-roll-grid-strong: rgba(153, 201, 255, 0.55);
+  --wf-piano-roll-note: var(--wf-accent-blue);
+  --wf-piano-roll-note-selected: var(--gray-00);
+  --wf-piano-roll-velocity: var(--wf-accent-blue);
+
+  --wf-mixer-background: var(--gray-85);
+  --wf-mixer-surface: var(--gray-80);
+  --wf-mixer-channel: var(--gray-80);
+  --wf-mixer-channel-hover: var(--gray-75);
+  --wf-mixer-control: var(--gray-90);
+  --wf-mixer-meter-background: #100e0f;
+  --wf-mixer-text: var(--gray-00);
+  --wf-mixer-text-secondary: var(--gray-10);
+
+  --wf-inspector-background: var(--gray-85);
+  --wf-inspector-surface: var(--gray-80);
+  --wf-inspector-control: var(--gray-90);
+  --wf-inspector-border: var(--gray-75);
+  --wf-inspector-text: var(--gray-00);
+  --wf-inspector-text-secondary: var(--gray-10);
+}
+
+html[data-theme='light'] {
+  color-scheme: light;
+
+  --wf-accent-purple: #5a01a7;
+  --wf-accent-yellow: #4d3800;
+  --wf-accent-blue: #002ead;
+  --wf-accent-green: #00471b;
+  --wf-accent-red: #850000;
+
+  --wf-app-background: var(--gray-00);
+  --wf-secondary-background: var(--gray-05);
+  --wf-surface-elevated: var(--gray-10);
+  --wf-surface-hover: var(--gray-15);
+  --wf-border: var(--gray-75);
+  --wf-border-subtle: rgba(59, 59, 79, 0.32);
+  --wf-border-strong: var(--gray-90);
+
+  --wf-text-primary: var(--gray-90);
+  --wf-text-secondary: var(--gray-85);
+  --wf-text-muted: var(--gray-75);
+  --wf-focus-ring: #198eee;
+
+  --wf-menu-background: var(--gray-00);
+  --wf-menu-surface: var(--gray-05);
+  --wf-menu-hover: var(--gray-10);
+  --wf-menu-border: var(--gray-75);
+  --wf-menu-text: var(--gray-90);
+  --wf-menu-text-muted: var(--gray-75);
+  --wf-menu-shadow: 0 12px 28px rgba(10, 10, 35, 0.18);
+
+  --wf-dialog-backdrop: rgba(10, 10, 35, 0.32);
+  --wf-dialog-background: var(--gray-00);
+  --wf-dialog-border: var(--gray-75);
+  --wf-dialog-text: var(--gray-90);
+  --wf-dialog-text-secondary: var(--gray-85);
+
+  --wf-modal-backdrop: rgba(10, 10, 35, 0.32);
+  --wf-modal-background: var(--gray-00);
+  --wf-modal-border: var(--gray-75);
+  --wf-modal-text: var(--gray-90);
+  --wf-modal-text-secondary: var(--gray-85);
+
+  --wf-tooltip-background: var(--gray-90);
+  --wf-tooltip-border: var(--gray-75);
+  --wf-tooltip-text: var(--gray-00);
+  --wf-tooltip-shadow: 0 12px 28px rgba(10, 10, 35, 0.22);
+
+  --wf-selected-background: rgba(0, 46, 173, 0.12);
+  --wf-selected-border: var(--wf-accent-blue);
+  --wf-selected-text: var(--gray-90);
+
+  --wf-warning: var(--wf-accent-yellow);
+  --wf-warning-background: rgba(77, 56, 0, 0.1);
+  --wf-warning-border: rgba(77, 56, 0, 0.32);
+  --wf-warning-text: var(--wf-accent-yellow);
+  --wf-success: var(--wf-accent-green);
+  --wf-success-background: rgba(0, 71, 27, 0.1);
+  --wf-success-border: rgba(0, 71, 27, 0.3);
+  --wf-success-text: var(--wf-accent-green);
+  --wf-destructive: var(--wf-accent-red);
+  --wf-destructive-background: rgba(133, 0, 0, 0.1);
+  --wf-destructive-border: rgba(133, 0, 0, 0.32);
+  --wf-destructive-text: var(--wf-accent-red);
+
+  --wf-transport-background: var(--gray-05);
+  --wf-transport-surface: var(--gray-10);
+  --wf-transport-control: var(--gray-00);
+  --wf-transport-control-hover: var(--gray-10);
+  --wf-transport-active: var(--wf-accent-green);
+  --wf-transport-recording: var(--wf-accent-red);
+  --wf-transport-text: var(--gray-90);
+
+  --wf-timeline-background: var(--gray-05);
+  --wf-timeline-surface: var(--gray-00);
+  --wf-timeline-header: var(--gray-10);
+  --wf-timeline-grid-bar: rgba(0, 46, 173, 0.34);
+  --wf-timeline-grid-beat: rgba(59, 59, 79, 0.28);
+  --wf-timeline-grid-subdivision: rgba(59, 59, 79, 0.12);
+  --wf-timeline-row-divider: rgba(59, 59, 79, 0.36);
+  --wf-timeline-selection: var(--wf-accent-yellow);
+  --wf-timeline-selection-fill: rgba(77, 56, 0, 0.1);
+  --wf-timeline-playhead: var(--wf-accent-green);
+
+  --wf-piano-roll-background: var(--gray-00);
+  --wf-piano-roll-surface: var(--gray-05);
+  --wf-piano-roll-header: var(--gray-10);
+  --wf-piano-roll-grid-line: rgba(59, 59, 79, 0.24);
+  --wf-piano-roll-grid-strong: rgba(0, 46, 173, 0.42);
+  --wf-piano-roll-note: var(--wf-accent-blue);
+  --wf-piano-roll-note-selected: var(--gray-90);
+  --wf-piano-roll-velocity: var(--wf-accent-blue);
+
+  --wf-mixer-background: var(--gray-05);
+  --wf-mixer-surface: var(--gray-00);
+  --wf-mixer-channel: var(--gray-10);
+  --wf-mixer-channel-hover: var(--gray-15);
+  --wf-mixer-control: var(--gray-00);
+  --wf-mixer-meter-background: var(--gray-90);
+  --wf-mixer-text: var(--gray-90);
+  --wf-mixer-text-secondary: var(--gray-85);
+
+  --wf-inspector-background: var(--gray-05);
+  --wf-inspector-surface: var(--gray-00);
+  --wf-inspector-control: var(--gray-00);
+  --wf-inspector-border: var(--gray-75);
+  --wf-inspector-text: var(--gray-90);
+  --wf-inspector-text-secondary: var(--gray-85);
+}
+
+:root,
+html[data-theme='dark'],
+html[data-theme='light'] {
+  --primary-background: var(--wf-app-background);
+  --secondary-background: var(--wf-secondary-background);
+  --tertiary-background: var(--wf-surface-elevated);
+  --border-color: var(--wf-border);
+
+  --primary-color: var(--wf-text-primary);
+  --secondary-color: var(--wf-text-secondary);
+  --muted-color: var(--wf-text-muted);
+  --tertiary-color: var(--wf-text-muted);
+
+  --highlight-color: var(--wf-accent-blue);
+  --success-color: var(--wf-success);
+  --danger-color: var(--wf-destructive);
+  --warning-color: var(--wf-warning);
+  --emphasis-color: var(--wf-accent-purple);
+
+  --accent-purple: var(--wf-accent-purple);
+  --accent-yellow: var(--wf-accent-yellow);
+  --accent-blue: var(--wf-accent-blue);
+  --accent-green: var(--wf-accent-green);
+  --accent-red: var(--wf-accent-red);
+
+  --focus-ring: var(--wf-focus-ring);
+  --focus-color: var(--wf-focus-ring);
+  --font-body: var(--font-sans);
 }
 
 @supports (height: 100dvh) {
