@@ -35,8 +35,6 @@ const storageMocks = vi.hoisted(() => ({
   loadSavedProject: vi.fn(),
   deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
-  downloadPortableProject: vi.fn(),
-  loadPortableProjectFromFile: vi.fn(),
   saveRecoverySnapshot: vi.fn(),
   getRecoverableSnapshot: vi.fn(),
   deleteRecoverySnapshot: vi.fn(),
@@ -119,8 +117,6 @@ describe('App file menu open project', () => {
     storageMocks.loadSavedProject.mockReset()
     storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
-    storageMocks.downloadPortableProject.mockReset()
-    storageMocks.loadPortableProjectFromFile.mockReset()
     storageMocks.saveRecoverySnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockResolvedValue(null)
@@ -137,9 +133,7 @@ describe('App file menu open project', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
-      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
-      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
@@ -166,11 +160,6 @@ describe('App file menu open project', () => {
   const clickOpenSavedProject = () => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
-  }
-
-  const clickImportPortableProject = () => {
-    openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Import Portable Project…' }))
   }
 
   const makeProjectDirty = () => {
@@ -227,17 +216,12 @@ describe('App file menu open project', () => {
     expect(await screen.findByText('Clean Load')).toBeInTheDocument()
   })
 
-  it('imports a portable project through the file menu', async () => {
-    storageMocks.loadPortableProjectFromFile.mockResolvedValue(
-      createLoadedProject('Portable Load', 'portable-project-id')
-    )
+  it('does not show Portable Project actions in the file menu', () => {
     render(<App />)
 
-    clickImportPortableProject()
+    openFileMenu()
 
-    await waitFor(() => expect(storageMocks.loadPortableProjectFromFile).toHaveBeenCalledTimes(1))
-    expect(await screen.findByText('Portable Load')).toBeInTheDocument()
-    expect(screen.queryByText(/recorded audio .* missing/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Portable Project/i })).not.toBeInTheDocument()
   })
 
   it('adds imported project files to Open Recent', async () => {
@@ -295,9 +279,7 @@ describe('App file menu open project', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
-      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
-      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
@@ -347,6 +329,7 @@ describe('App file menu open project', () => {
     expect(within(detailsPanel).getByText('2')).toBeInTheDocument()
     expect(within(projectList).queryByText(/2 tracks/)).not.toBeInTheDocument()
     expect(screen.queryByText(/3 clips/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Portable Project/i)).not.toBeInTheDocument()
   })
 
   it('shows an empty state when there are no saved projects', async () => {

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StorageService } from './features/storage'
 
@@ -50,11 +50,6 @@ describe('App file menu save with playable project content', () => {
   const clickExportProjectFile = () => {
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Export Project JSON' }))
-  }
-
-  const clickExportPortableProject = () => {
-    openFileMenu()
-    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project Bundle' }))
   }
 
   const openProjectSettings = () => {
@@ -274,25 +269,12 @@ describe('App file menu save with playable project content', () => {
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
   })
 
-  it('exports a portable project bundle with a .waveforge filename', async () => {
-    const { anchorClick, createdAnchors, createObjectURL } = setupDownloadMock()
+  it('does not show Portable Project export in the File menu', () => {
     render(<App />)
 
-    clickExportPortableProject()
+    openFileMenu()
 
-    expect(
-      screen.getByRole('dialog', { name: 'Export Portable Project Bundle' })
-    ).toBeInTheDocument()
-    expect(screen.getByText('Includes recordings')).toBeInTheDocument()
-    expect(screen.getByText('Includes samples')).toBeInTheDocument()
-    expect(screen.getByText('Fully portable')).toBeInTheDocument()
-    expect(anchorClick).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Export Bundle' }))
-
-    await waitFor(() => expect(anchorClick).toHaveBeenCalledTimes(1))
-    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob))
-    expect(createdAnchors[0].download).toBe('untitled-project.waveforge')
+    expect(screen.queryByRole('button', { name: /Portable Project/i })).not.toBeInTheDocument()
   })
 
   it('uses a sanitized .waveforge.json filename when exporting a project file', async () => {

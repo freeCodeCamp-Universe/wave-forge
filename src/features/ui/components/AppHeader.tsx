@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
-import { FileJson, Package } from 'lucide-react'
+import { FileJson } from 'lucide-react'
 import type { MixerBusTemplateId } from '../../mixer'
 import type { MixerBusPreset } from '../../mixer/busPresets'
 import { ThemeToggle } from '../../theme/ThemeToggle'
@@ -34,13 +34,11 @@ export interface AppHeaderProps {
   onSaveAsProject?: () => void
   onLoadProject?: () => void
   onImportAudio?: () => void
-  onImportPortableProject?: () => void
   onOpenSavedProjects?: () => void
   recentProjects?: AppHeaderRecentProject[]
   onOpenRecentProject?: (recentProjectId: string) => void
   onRefreshRecentProjects?: () => void
   onExportProjectFile?: () => void
-  onExportPortableProject?: () => void
   onExportWAV?: () => void
   onExportStems?: () => void
   onProjectNameChange?: (name: string) => void
@@ -135,13 +133,11 @@ export function AppHeader({
   onSaveAsProject,
   onLoadProject,
   onImportAudio,
-  onImportPortableProject,
   onOpenSavedProjects,
   recentProjects = [],
   onOpenRecentProject,
   onRefreshRecentProjects,
   onExportProjectFile,
-  onExportPortableProject,
   onExportWAV,
   onExportStems,
   onProjectNameChange,
@@ -366,10 +362,6 @@ export function AppHeader({
                     />
                   ))}
                 <DropdownItem label="Import Audio…" onClick={() => handleItem(onImportAudio)} />
-                <DropdownItem
-                  label="Import Portable Project…"
-                  onClick={() => handleItem(onImportPortableProject)}
-                />
                 <DropdownItem label="Projects" onClick={() => handleItem(onOpenSavedProjects)} />
                 <DropdownItem label="Rename Project…" onClick={() => handleItem(beginRename)} />
                 <DropdownItem
@@ -395,11 +387,6 @@ export function AppHeader({
                   label="Export Project JSON"
                   icon={<FileJson size={14} strokeWidth={2} />}
                   onClick={() => handleItem(onExportProjectFile)}
-                />
-                <DropdownItem
-                  label="Export Portable Project Bundle"
-                  icon={<Package size={14} strokeWidth={2} />}
-                  onClick={() => handleItem(onExportPortableProject)}
                 />
                 <DropdownSeparator />
                 <DropdownItem

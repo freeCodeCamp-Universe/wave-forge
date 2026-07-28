@@ -14,8 +14,6 @@ const storageMocks = vi.hoisted(() => ({
   loadSavedProject: vi.fn(),
   deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
-  downloadPortableProject: vi.fn(),
-  loadPortableProjectFromFile: vi.fn(),
   saveRecoverySnapshot: vi.fn(),
   getRecoverableSnapshot: vi.fn(),
   deleteRecoverySnapshot: vi.fn(),
@@ -178,8 +176,6 @@ describe('App file menu keyboard shortcuts', () => {
     storageMocks.loadSavedProject.mockReset()
     storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
-    storageMocks.downloadPortableProject.mockReset()
-    storageMocks.loadPortableProjectFromFile.mockReset()
     storageMocks.saveRecoverySnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockResolvedValue(null)
@@ -197,9 +193,7 @@ describe('App file menu keyboard shortcuts', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
-      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
-      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
@@ -878,6 +872,7 @@ describe('App file menu keyboard shortcuts', () => {
     expect(within(dialog).getByText('Save project')).toBeInTheDocument()
     expect(within(dialog).getByText('Duplicate selected clips')).toBeInTheDocument()
     expect(within(dialog).getByText('PRE/POST ArrowLeft')).toBeInTheDocument()
+    expect(within(dialog).queryByText(/Portable Project/i)).not.toBeInTheDocument()
 
     fireEvent.change(within(dialog).getByLabelText('Search shortcuts'), {
       target: { value: 'marker' },

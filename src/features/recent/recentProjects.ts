@@ -5,7 +5,7 @@ export const RECENT_PROJECTS_STORAGE_KEY = 'waveforge-recent-projects'
 export const RECENT_PROJECTS_LIMIT = 15
 
 export type RecentProjectKind = 'browser' | 'imported'
-export type ImportedRecentProjectSource = 'Project JSON' | 'Portable Bundle'
+export type ImportedRecentProjectSource = 'Project JSON'
 
 export interface BrowserRecentProject {
   id: string
@@ -59,8 +59,7 @@ const isRecentProjectEntry = (value: unknown): value is RecentProjectEntry => {
   if (item.kind === 'imported') {
     return (
       typeof (item as ImportedRecentProject).projectJson === 'string' &&
-      ((item as ImportedRecentProject).source === 'Project JSON' ||
-        (item as ImportedRecentProject).source === 'Portable Bundle')
+      (item as ImportedRecentProject).source === 'Project JSON'
     )
   }
 

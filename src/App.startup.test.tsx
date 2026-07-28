@@ -16,8 +16,6 @@ const storageMocks = vi.hoisted(() => ({
   loadSavedProject: vi.fn(),
   deleteSavedProject: vi.fn(),
   downloadProjectJson: vi.fn(),
-  downloadPortableProject: vi.fn(),
-  loadPortableProjectFromFile: vi.fn(),
   saveRecoverySnapshot: vi.fn(),
   getRecoverableSnapshot: vi.fn(),
   deleteRecoverySnapshot: vi.fn(),
@@ -83,8 +81,6 @@ describe('App startup project modal', () => {
     storageMocks.loadSavedProject.mockReset()
     storageMocks.deleteSavedProject.mockReset()
     storageMocks.downloadProjectJson.mockReset()
-    storageMocks.downloadPortableProject.mockReset()
-    storageMocks.loadPortableProjectFromFile.mockReset()
     storageMocks.saveRecoverySnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockReset()
     storageMocks.getRecoverableSnapshot.mockResolvedValue(null)
@@ -100,9 +96,7 @@ describe('App startup project modal', () => {
       clearError: storageMocks.clearError,
       saveProject: storageMocks.saveProject,
       downloadProjectJson: storageMocks.downloadProjectJson,
-      downloadPortableProject: storageMocks.downloadPortableProject,
       loadProjectFromFile: storageMocks.loadProjectFromFile,
-      loadPortableProjectFromFile: storageMocks.loadPortableProjectFromFile,
       listProjects: storageMocks.listProjects,
       loadSavedProject: storageMocks.loadSavedProject,
       deleteSavedProject: storageMocks.deleteSavedProject,
@@ -127,6 +121,7 @@ describe('App startup project modal', () => {
     expect(screen.getByRole('button', { name: 'Create New Project' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Open Saved Project/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Open From Computer/ })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Portable Project/i })).not.toBeInTheDocument()
   })
 
   it('creates a named project and updates the header title', async () => {

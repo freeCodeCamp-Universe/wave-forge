@@ -113,17 +113,38 @@ describe('recent projects', () => {
 
   it('stores and parses imported project snapshots', () => {
     const project = createProject('imported-1', 'Imported Session')
-    const entry = addImportedRecentProject([], project, 'Portable Bundle', project.id, 50)[0]
+    const entry = addImportedRecentProject([], project, 'Project JSON', null, 50)[0]
 
     expect(entry).toMatchObject({
       kind: 'imported',
-      source: 'Portable Bundle',
+      source: 'Project JSON',
       name: 'Imported Session',
-      openProjectId: 'imported-1',
+      openProjectId: null,
     })
     expect(entry.kind === 'imported' ? parseImportedRecentProject(entry)?.name : null).toBe(
       'Imported Session'
     )
+  })
+
+  it('ignores obsolete imported portable project entries from persisted state', () => {
+    const storage = new MemoryStorage()
+    storage.setItem(
+      RECENT_PROJECTS_STORAGE_KEY,
+      JSON.stringify([
+        {
+          id: 'imported:Portable Bundle:old-project',
+          kind: 'imported',
+          source: 'Portable Bundle',
+          name: 'Old Portable Session',
+          updatedAt: 10,
+          lastOpenedAt: 20,
+          projectJson: JSON.stringify(createProject('old-project', 'Old Portable Session')),
+          openProjectId: 'old-project',
+        },
+      ])
+    )
+
+    expect(readRecentProjects(storage)).toEqual([])
   })
 
   it('clears corrupt persisted data', () => {

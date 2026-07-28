@@ -78,7 +78,7 @@ src/
 - Freeze and bounce-in-place rendering for tracks
 - WAV export for audio, MIDI, mixed timelines, sampler-backed MIDI tracks, stems, and rendered/frozen tracks
 - Local project storage with recorded audio, imported audio, sampler samples, stable asset references, and missing-asset handling
-- Startup project flow, recent projects, project browser, save/open/delete/duplicate/rename actions, project settings, JSON export, and portable project import/export
+- Startup project flow, recent projects, project browser, save/open/delete/duplicate/rename actions, project settings, and JSON export
 - Project recovery snapshots, autosave controls, dirty-state prompts, and deterministic project serialization with schema migration support
 - Project complexity monitoring across tracks, clips, effects, automation, instruments, buses, and assets
 - Expanded keyboard shortcuts, shortcut help, contextual status messaging, and transient/persistent playback notices

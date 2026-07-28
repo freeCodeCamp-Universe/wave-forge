@@ -144,36 +144,24 @@ describe('AppHeader', () => {
     expect(screen.queryByRole('button', { name: 'Open' })).not.toBeInTheDocument()
   })
 
-  it('labels project export formats clearly in the File menu', () => {
+  it('shows JSON export without Portable Project actions in the File menu', () => {
     const onExportProjectFile = vi.fn()
-    const onExportPortableProject = vi.fn()
     render(
       <AppHeader
         projectName="Session One"
         onExportProjectFile={onExportProjectFile}
-        onExportPortableProject={onExportPortableProject}
       />
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'File' }))
     const jsonExport = screen.getByRole('button', { name: 'Export Project JSON' })
-    const portableExport = screen.getByRole('button', {
-      name: 'Export Portable Project Bundle',
-    })
 
     expect(jsonExport.querySelector('svg')).toBeInTheDocument()
-    expect(portableExport.querySelector('svg')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Export Project File' })).not.toBeInTheDocument()
-    expect(
-      screen.queryByRole('button', { name: 'Export Portable Project' })
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Portable Project/i })).not.toBeInTheDocument()
 
     fireEvent.click(jsonExport)
     expect(onExportProjectFile).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(screen.getByRole('button', { name: 'File' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Export Portable Project Bundle' }))
-    expect(onExportPortableProject).toHaveBeenCalledTimes(1)
   })
 
   it('opens Project Assets from the File menu', () => {

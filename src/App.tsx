@@ -8,7 +8,6 @@ import {
   Mic,
   MoreHorizontal,
   Music,
-  Package,
   SlidersHorizontal,
   X,
   type LucideIcon,
@@ -916,8 +915,6 @@ interface ProjectSettingsDraft {
 
 type ProjectBrowserSort = 'date-desc' | 'date-asc' | 'name-asc' | 'name-desc'
 
-type ProjectExportPreviewKind = 'json' | 'portable'
-
 type AutoSaveIntervalSeconds = 0 | 30 | 60 | 300
 
 type LastSaveSource = 'manual' | 'auto' | null
@@ -1277,7 +1274,6 @@ function App() {
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
   const [pendingRecentProjectId, setPendingRecentProjectId] = useState<string | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(readRecentProjects)
-  const [isPortableProjectImportPending, setIsPortableProjectImportPending] = useState(false)
   const [pendingDeleteSavedProjectId, setPendingDeleteSavedProjectId] = useState<string | null>(
     null
   )
@@ -1290,9 +1286,7 @@ function App() {
   const [pendingSaveAsDuplicate, setPendingSaveAsDuplicate] =
     useState<PendingSaveAsDuplicate | null>(null)
   const [shouldDownloadSaveAsJson, setShouldDownloadSaveAsJson] = useState(false)
-  const [pendingProjectExport, setPendingProjectExport] = useState<ProjectExportPreviewKind | null>(
-    null
-  )
+  const [pendingProjectExport, setPendingProjectExport] = useState(false)
   const [pendingAudioImport, setPendingAudioImport] = useState<PendingAudioImport | null>(null)
   const [audioImportProgress, setAudioImportProgress] = useState<string | null>(null)
   const [playbackMessage, setPlaybackMessageState] = useState<StatusNotice | null>(null)
@@ -2483,9 +2477,7 @@ function App() {
     clearError: clearStorageError,
     saveProject,
     downloadProjectJson,
-    downloadPortableProject,
     loadProjectFromFile,
-    loadPortableProjectFromFile,
     listProjects,
     loadSavedProject,
     deleteSavedProject,
@@ -2760,15 +2752,11 @@ function App() {
   }, [lastSavedAt, mixerState, projectId, projectMetadata, projectName, timeline])
 
   const handleExportProjectFile = useCallback(() => {
-    setPendingProjectExport('json')
-  }, [])
-
-  const handleExportPortableProject = useCallback(() => {
-    setPendingProjectExport('portable')
+    setPendingProjectExport(true)
   }, [])
 
   const cancelProjectExportPreview = useCallback(() => {
-    setPendingProjectExport(null)
+    setPendingProjectExport(false)
   }, [])
 
   const confirmProjectExportPreview = useCallback(() => {
@@ -2776,23 +2764,16 @@ function App() {
 
     const exportProject = createProjectForExport()
 
-    if (pendingProjectExport === 'json') {
-      if (timelineHasRecordedAudioAssets(timeline)) {
-        setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
-      } else {
-        setPlaybackMessage(null)
-      }
-
-      downloadProjectJson(exportProject)
+    if (timelineHasRecordedAudioAssets(timeline)) {
+      setPlaybackMessage(JSON_AUDIO_ASSET_MESSAGE)
     } else {
       setPlaybackMessage(null)
-      void downloadPortableProject(exportProject)
     }
 
-    setPendingProjectExport(null)
+    downloadProjectJson(exportProject)
+    setPendingProjectExport(false)
   }, [
     createProjectForExport,
-    downloadPortableProject,
     downloadProjectJson,
     pendingProjectExport,
     timeline,
@@ -2806,14 +2787,6 @@ function App() {
     addImportedProjectToRecent(loaded, 'Project JSON', null)
     return true
   }, [addImportedProjectToRecent, applyLoadedProject, loadProjectFromFile])
-
-  const openPortableProjectFromFile = useCallback(async () => {
-    const loaded = await loadPortableProjectFromFile()
-    if (!loaded) return
-
-    applyLoadedProject(loaded, loaded.id)
-    addImportedProjectToRecent(loaded, 'Portable Bundle', loaded.id)
-  }, [addImportedProjectToRecent, applyLoadedProject, loadPortableProjectFromFile])
 
   const handleLoad = useCallback(() => {
     if (isDirty) {
@@ -2837,16 +2810,6 @@ function App() {
     setIsOpenProjectChooserOpen(false)
     handleLoad()
   }, [handleLoad])
-
-  const handleImportPortableProject = useCallback(() => {
-    if (isDirty) {
-      setIsPortableProjectImportPending(true)
-      setIsOpenProjectConfirmOpen(true)
-      return
-    }
-
-    void openPortableProjectFromFile()
-  }, [isDirty, openPortableProjectFromFile])
 
   const loadRecentProjectById = useCallback(
     async (recentProjectId: string) => {
@@ -2901,7 +2864,6 @@ function App() {
     setIsOpenProjectConfirmOpen(false)
     setPendingSavedProjectId(null)
     setPendingRecentProjectId(null)
-    setIsPortableProjectImportPending(false)
   }, [])
 
   const confirmOpenProject = useCallback(() => {
@@ -2931,21 +2893,13 @@ function App() {
       return
     }
 
-    if (isPortableProjectImportPending) {
-      setIsPortableProjectImportPending(false)
-      void openPortableProjectFromFile()
-      return
-    }
-
     void openProjectFromFile()
   }, [
     applyLoadedProject,
     addBrowserProjectToRecent,
     isStartupSavedProjectPickerOpen,
-    isPortableProjectImportPending,
     loadSavedProject,
     loadRecentProjectById,
-    openPortableProjectFromFile,
     openProjectFromFile,
     pendingSavedProjectId,
     pendingRecentProjectId,
@@ -7813,8 +7767,6 @@ function App() {
           void refreshRecentProjects()
         }}
         onExportProjectFile={handleExportProjectFile}
-        onImportPortableProject={handleImportPortableProject}
-        onExportPortableProject={handleExportPortableProject}
         onExportWAV={() => {
           void handleExport()
         }}
@@ -8059,40 +8011,22 @@ function App() {
             >
               <div className="app-export-preview-modal__header">
                 <span className="app-export-preview-modal__icon" aria-hidden="true">
-                  {pendingProjectExport === 'json' ? (
-                    <FileJson size={20} strokeWidth={2} />
-                  ) : (
-                    <Package size={20} strokeWidth={2} />
-                  )}
+                  <FileJson size={20} strokeWidth={2} />
                 </span>
                 <div>
                   <h2 id="project-export-preview-title" className="app-confirm-modal__title">
-                    {pendingProjectExport === 'json'
-                      ? 'Export Project JSON'
-                      : 'Export Portable Project Bundle'}
+                    Export Project JSON
                   </h2>
                   <p className="app-confirm-modal__copy">
-                    {pendingProjectExport === 'json'
-                      ? 'A compact project file for structure-only backup and review.'
-                      : 'A complete bundle for moving this project between machines.'}
+                    A compact project file for structure-only backup and review.
                   </p>
                 </div>
               </div>
 
               <ul className="app-export-preview-modal__list" aria-label="Export includes">
-                {pendingProjectExport === 'json' ? (
-                  <>
-                    <li>Small</li>
-                    <li>Structure only</li>
-                    <li>Does not include recordings/samples</li>
-                  </>
-                ) : (
-                  <>
-                    <li>Includes recordings</li>
-                    <li>Includes samples</li>
-                    <li>Fully portable</li>
-                  </>
-                )}
+                <li>Small</li>
+                <li>Structure only</li>
+                <li>Does not include recordings/samples</li>
               </ul>
 
               <dl className="app-export-preview-modal__metadata" aria-label="Project metadata">
@@ -8141,7 +8075,7 @@ function App() {
                   className="app-confirm-modal__btn app-confirm-modal__btn--primary"
                   onClick={confirmProjectExportPreview}
                 >
-                  {pendingProjectExport === 'json' ? 'Export JSON' : 'Export Bundle'}
+                  Export JSON
                 </button>
               </div>
             </div>
