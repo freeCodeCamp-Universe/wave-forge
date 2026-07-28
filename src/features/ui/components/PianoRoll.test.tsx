@@ -2266,9 +2266,11 @@ describe('PianoRoll', () => {
     Object.defineProperty(container, 'clientWidth', { configurable: true, value: 500 })
     container.scrollLeft = 0
 
-    fireEvent.wheel(container, { deltaX: -120 })
+    const preventDefault = vi.fn()
+    fireEvent.wheel(container, { deltaX: -120, preventDefault })
 
     expect(container.scrollLeft).toBe(0)
+    expect(preventDefault).not.toHaveBeenCalled()
   })
 
   it('renders the playhead and visible notes in content coordinates while scrolled', () => {

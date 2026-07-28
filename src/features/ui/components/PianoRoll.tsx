@@ -2893,7 +2893,6 @@ const PianoRoll = ({
       )
 
       if (nextScrollLeft === 0 && event.deltaX < 0) {
-        event.preventDefault()
         container.scrollLeft = 0
         updateViewportFromContainer(container)
       }
