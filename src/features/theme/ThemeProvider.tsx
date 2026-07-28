@@ -41,7 +41,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       setTheme,
       toggleTheme,
     }),
-    [theme, toggleTheme]
+    [theme, setTheme, toggleTheme]
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

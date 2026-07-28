@@ -1,4 +1,5 @@
 import { LiveAudioVisualizer } from 'react-audio-visualize'
+import { useEffect, useState } from 'react'
 import type { RecordingStateName } from '../../ui/hooks/useRecording'
 import type { TimelineState } from '../types'
 import { durationTimePositionToBeats, timePositionToBeats } from '../operations'
@@ -13,12 +14,42 @@ interface RecordingWaveformPreviewProps {
   mediaRecorder: MediaRecorder | null
 }
 
+const getThemeColor = (name: string, fallback: string) => {
+  if (typeof document === 'undefined') return fallback
+
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
 export const RecordingWaveformPreview = ({
   timeline,
   viewport,
   recordingState,
   mediaRecorder,
 }: RecordingWaveformPreviewProps) => {
+  const [barColor, setBarColor] = useState(() =>
+    getThemeColor('--wf-recording-waveform', 'red')
+  )
+
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined') return
+
+    const updateBarColor = () => {
+      setBarColor(getThemeColor('--wf-recording-waveform', 'red'))
+    }
+    const observer = new MutationObserver(updateBarColor)
+
+    updateBarColor()
+    observer.observe(document.documentElement, {
+      attributeFilter: ['data-theme'],
+      attributes: true,
+    })
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [])
+
   if (recordingState !== 'recording' || !mediaRecorder) {
     return null
   }
@@ -71,7 +102,7 @@ export const RecordingWaveformPreview = ({
               gap={1}
               smoothingTimeConstant={0.55}
               backgroundColor="transparent"
-              barColor="rgba(255, 173, 173, 0.92)"
+              barColor={barColor}
             />
           </div>
         )

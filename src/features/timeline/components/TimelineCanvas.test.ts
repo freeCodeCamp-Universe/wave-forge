@@ -652,14 +652,14 @@ describe('automation lane geometry', () => {
 
   it('assigns subtle semantic colors to automation target families', () => {
     expect(getAutomationLaneColor({ type: 'track-volume', trackId: 'track-1' }).accent).toBe(
-      '#acd157'
+      'var(--wf-automation-volume)'
     )
     expect(getAutomationLaneColor({ type: 'track-pan', trackId: 'track-1' }).accent).toBe(
-      '#dbb8ff'
+      'var(--wf-automation-pan)'
     )
     expect(
       getAutomationLaneColor({ type: 'eq-band', trackId: 'track-1', band: 'low' }).accent
-    ).toBe('#ffb86c')
+    ).toBe('var(--wf-automation-eq)')
     expect(
       getAutomationLaneColor({
         type: 'effect-param',
@@ -667,7 +667,7 @@ describe('automation lane geometry', () => {
         effectName: 'filter',
         parameterId: 'cutoff',
       }).accent
-    ).toBe('#f1be32')
+    ).toBe('var(--wf-automation-filter)')
     expect(
       getAutomationLaneColor({
         type: 'effect-param',
@@ -675,7 +675,7 @@ describe('automation lane geometry', () => {
         effectName: 'delay',
         parameterId: 'feedback',
       }).accent
-    ).toBe('#99c9ff')
+    ).toBe('var(--wf-automation-delay)')
     expect(
       getAutomationLaneColor({
         type: 'effect-param',
@@ -683,10 +683,10 @@ describe('automation lane geometry', () => {
         effectName: 'compressor',
         parameterId: 'threshold',
       }).accent
-    ).toBe('#ffadad')
+    ).toBe('var(--wf-automation-compressor)')
     expect(
       getAutomationLaneColor({ type: 'send-level', trackId: 'track-1', sendId: 'send-1' }).accent
-    ).toBe('#7de6e8')
+    ).toBe('var(--wf-automation-send)')
   })
 })
 

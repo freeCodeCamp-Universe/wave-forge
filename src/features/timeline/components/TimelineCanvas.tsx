@@ -65,25 +65,207 @@ const AUTOMATION_TOOLTIP_HEIGHT = 24
 const AUTOMATION_TOOLTIP_OFFSET = 12
 const AUTOMATION_FINE_DRAG_SCALE = 0.25
 const AUTOMATION_COARSE_DRAG_SCALE = 2
-const TIMELINE_COLORS = {
-  surface: '#1b1b32',
-  surfaceSoft: '#202038',
-  gridBar: 'rgba(153, 201, 255, 0.24)',
-  gridBeat: 'rgba(59, 59, 79, 0.28)',
-  gridSubdivision: 'rgba(59, 59, 79, 0.08)',
-  rowDivider: 'rgba(59, 59, 79, 0.66)',
-  automationLane: 'rgba(153, 201, 255, 0.045)',
-  automationLaneCollapsed: 'rgba(10, 10, 35, 0.42)',
-  automationMidline: 'rgba(245, 246, 247, 0.055)',
-  selection: '#f1be32',
-  selectionGlow: 'rgba(241, 190, 50, 0.42)',
-  timeSelectionFill: 'rgba(241, 190, 50, 0.105)',
-  timeSelectionHeaderFill: 'rgba(241, 190, 50, 0.18)',
-  timeSelectionStroke: 'rgba(241, 190, 50, 0.78)',
-  groupSelection: '#99c9ff',
-  groupSelectionGlow: 'rgba(153, 201, 255, 0.32)',
-  recording: '#ffadad',
-} as const
+interface AutomationLaneColor {
+  accent: string
+  line: string
+  fill: string
+  border: string
+}
+
+interface TimelineCanvasTheme {
+  surface: string
+  surfaceSoft: string
+  gridBar: string
+  gridBeat: string
+  gridSubdivision: string
+  rowDivider: string
+  rulerMarkerLane: string
+  rulerDivider: string
+  rulerText: string
+  rulerBar: string
+  rulerBeat: string
+  rulerSubdivision: string
+  rulerCompound: string
+  markerText: string
+  markerStroke: string
+  loopFill: string
+  loopHeaderFill: string
+  loopDisabledFill: string
+  loopDisabledHeaderFill: string
+  loopHandle: string
+  loopDisabledHandle: string
+  loopHandleLine: string
+  loopDisabledHandleLine: string
+  selection: string
+  selectionGlow: string
+  selectionHandle: string
+  groupSelection: string
+  groupSelectionGlow: string
+  groupSelectionHandle: string
+  timeSelectionFill: string
+  timeSelectionHeaderFill: string
+  timeSelectionStroke: string
+  recording: string
+  recordingFillStart: string
+  recordingFillEnd: string
+  recordingShadow: string
+  recordingWaveform: string
+  recordingWaveformFill: string
+  clipFill: string
+  clipText: string
+  clipLabelBackground: string
+  clipGainBackground: string
+  clipGainText: string
+  clipWaveform: string
+  waveformCenter: string
+  waveformFillEdge: string
+  waveformFill: string
+  midi: string
+  midiFillStart: string
+  midiFillEnd: string
+  midiShadow: string
+  midiNote: string
+  midiNoteEmpty: string
+  midiBadgeBackground: string
+  midiBadgeBorder: string
+  midiOverlap: string
+  darkStroke: string
+  loopOverlayFill: string
+  loopOverlayStroke: string
+  loopOverlayStripe: string
+  loopHandleFill: string
+  loopHandleIdleFill: string
+  fadeFill: string
+  fadeStroke: string
+  crossfadeFill: string
+  crossfadeStroke: string
+  automationLane: string
+  automationLaneCollapsed: string
+  automationMidline: string
+  automationPointSelectedStroke: string
+  folderFill: string
+  folderSelectedFill: string
+  folderAccent: string
+  laneDivider: string
+  marqueeFill: string
+  marqueeStroke: string
+  playhead: string
+  automation: Record<AutomationLaneColorKey, AutomationLaneColor>
+}
+
+type AutomationLaneColorKey =
+  | 'volume'
+  | 'pan'
+  | 'eq'
+  | 'filter'
+  | 'delay'
+  | 'compressor'
+  | 'send'
+  | 'fallback'
+
+const readCssToken = (style: CSSStyleDeclaration, token: string): string =>
+  style.getPropertyValue(token).trim()
+
+const getTimelineCanvasTheme = (source: Element): TimelineCanvasTheme => {
+  const style = getComputedStyle(source)
+  const token = (name: string) => readCssToken(style, name)
+  const automationColor = (name: AutomationLaneColorKey): AutomationLaneColor => ({
+    accent: token(`--wf-automation-${name}`),
+    line: token(`--wf-automation-${name}-line`),
+    fill: token(`--wf-automation-${name}-fill`),
+    border: token(`--wf-automation-${name}-border`),
+  })
+
+  return {
+    surface: token('--wf-timeline-surface'),
+    surfaceSoft: token('--wf-timeline-surface-soft'),
+    gridBar: token('--wf-timeline-grid-bar'),
+    gridBeat: token('--wf-timeline-grid-beat'),
+    gridSubdivision: token('--wf-timeline-grid-subdivision'),
+    rowDivider: token('--wf-timeline-row-divider'),
+    rulerMarkerLane: token('--wf-timeline-ruler-marker-lane'),
+    rulerDivider: token('--wf-timeline-ruler-divider'),
+    rulerText: token('--wf-timeline-ruler-text'),
+    rulerBar: token('--wf-timeline-ruler-bar'),
+    rulerBeat: token('--wf-timeline-ruler-beat'),
+    rulerSubdivision: token('--wf-timeline-ruler-subdivision'),
+    rulerCompound: token('--wf-timeline-ruler-compound'),
+    markerText: token('--wf-timeline-marker-text'),
+    markerStroke: token('--wf-timeline-marker-stroke'),
+    loopFill: token('--wf-timeline-loop-fill'),
+    loopHeaderFill: token('--wf-timeline-loop-header-fill'),
+    loopDisabledFill: token('--wf-timeline-loop-disabled-fill'),
+    loopDisabledHeaderFill: token('--wf-timeline-loop-disabled-header-fill'),
+    loopHandle: token('--wf-timeline-loop-handle'),
+    loopDisabledHandle: token('--wf-timeline-loop-disabled-handle'),
+    loopHandleLine: token('--wf-timeline-loop-handle-line'),
+    loopDisabledHandleLine: token('--wf-timeline-loop-disabled-handle-line'),
+    selection: token('--wf-timeline-selection'),
+    selectionGlow: token('--wf-timeline-selection-glow'),
+    selectionHandle: token('--wf-timeline-selection-handle'),
+    groupSelection: token('--wf-timeline-group-selection'),
+    groupSelectionGlow: token('--wf-timeline-group-selection-glow'),
+    groupSelectionHandle: token('--wf-timeline-group-selection-handle'),
+    timeSelectionFill: token('--wf-timeline-selection-fill'),
+    timeSelectionHeaderFill: token('--wf-timeline-time-selection-header-fill'),
+    timeSelectionStroke: token('--wf-timeline-time-selection-stroke'),
+    recording: token('--wf-timeline-recording'),
+    recordingFillStart: token('--wf-timeline-recording-fill-start'),
+    recordingFillEnd: token('--wf-timeline-recording-fill-end'),
+    recordingShadow: token('--wf-timeline-recording-shadow'),
+    recordingWaveform: token('--wf-timeline-recording-waveform'),
+    recordingWaveformFill: token('--wf-timeline-recording-waveform-fill'),
+    clipFill: token('--wf-timeline-clip-fill'),
+    clipText: token('--wf-timeline-clip-text'),
+    clipLabelBackground: token('--wf-timeline-clip-label-background'),
+    clipGainBackground: token('--wf-timeline-clip-gain-background'),
+    clipGainText: token('--wf-timeline-clip-gain-text'),
+    clipWaveform: token('--wf-timeline-clip-waveform'),
+    waveformCenter: token('--wf-timeline-waveform-center'),
+    waveformFillEdge: token('--wf-timeline-waveform-fill-edge'),
+    waveformFill: token('--wf-timeline-waveform-fill'),
+    midi: token('--wf-timeline-midi'),
+    midiFillStart: token('--wf-timeline-midi-fill-start'),
+    midiFillEnd: token('--wf-timeline-midi-fill-end'),
+    midiShadow: token('--wf-timeline-midi-shadow'),
+    midiNote: token('--wf-timeline-midi-note'),
+    midiNoteEmpty: token('--wf-timeline-midi-note-empty'),
+    midiBadgeBackground: token('--wf-timeline-midi-badge-background'),
+    midiBadgeBorder: token('--wf-timeline-midi-badge-border'),
+    midiOverlap: token('--wf-timeline-midi-overlap'),
+    darkStroke: token('--wf-timeline-dark-stroke'),
+    loopOverlayFill: token('--wf-timeline-loop-overlay-fill'),
+    loopOverlayStroke: token('--wf-timeline-loop-overlay-stroke'),
+    loopOverlayStripe: token('--wf-timeline-loop-overlay-stripe'),
+    loopHandleFill: token('--wf-timeline-loop-handle-fill'),
+    loopHandleIdleFill: token('--wf-timeline-loop-handle-idle-fill'),
+    fadeFill: token('--wf-timeline-fade-fill'),
+    fadeStroke: token('--wf-timeline-fade-stroke'),
+    crossfadeFill: token('--wf-timeline-crossfade-fill'),
+    crossfadeStroke: token('--wf-timeline-crossfade-stroke'),
+    automationLane: token('--wf-timeline-automation-lane'),
+    automationLaneCollapsed: token('--wf-timeline-automation-lane-collapsed'),
+    automationMidline: token('--wf-timeline-automation-midline'),
+    automationPointSelectedStroke: token('--wf-timeline-automation-point-selected-stroke'),
+    folderFill: token('--wf-timeline-folder-fill'),
+    folderSelectedFill: token('--wf-timeline-folder-selected-fill'),
+    folderAccent: token('--wf-timeline-folder-accent'),
+    laneDivider: token('--wf-timeline-lane-divider'),
+    marqueeFill: token('--wf-timeline-marquee-fill'),
+    marqueeStroke: token('--wf-timeline-marquee-stroke'),
+    playhead: token('--wf-timeline-playhead'),
+    automation: {
+      volume: automationColor('volume'),
+      pan: automationColor('pan'),
+      eq: automationColor('eq'),
+      filter: automationColor('filter'),
+      delay: automationColor('delay'),
+      compressor: automationColor('compressor'),
+      send: automationColor('send'),
+      fallback: automationColor('fallback'),
+    },
+  }
+}
 
 export interface TimelineViewport {
   scrollX: number
@@ -160,70 +342,83 @@ const AUTOMATION_PARAMETER_LABELS: Record<string, string> = {
   wet: 'Mix',
 }
 
-const AUTOMATION_LANE_COLORS = {
+const AUTOMATION_LANE_COLOR_TOKENS: Record<AutomationLaneColorKey, AutomationLaneColor> = {
   volume: {
-    accent: '#acd157',
-    line: 'rgba(172, 209, 87, 0.74)',
-    fill: 'rgba(172, 209, 87, 0.055)',
-    border: 'rgba(172, 209, 87, 0.34)',
+    accent: 'var(--wf-automation-volume)',
+    line: 'var(--wf-automation-volume-line)',
+    fill: 'var(--wf-automation-volume-fill)',
+    border: 'var(--wf-automation-volume-border)',
   },
   pan: {
-    accent: '#dbb8ff',
-    line: 'rgba(219, 184, 255, 0.74)',
-    fill: 'rgba(219, 184, 255, 0.052)',
-    border: 'rgba(219, 184, 255, 0.32)',
+    accent: 'var(--wf-automation-pan)',
+    line: 'var(--wf-automation-pan-line)',
+    fill: 'var(--wf-automation-pan-fill)',
+    border: 'var(--wf-automation-pan-border)',
   },
   eq: {
-    accent: '#ffb86c',
-    line: 'rgba(255, 184, 108, 0.72)',
-    fill: 'rgba(255, 184, 108, 0.05)',
-    border: 'rgba(255, 184, 108, 0.3)',
+    accent: 'var(--wf-automation-eq)',
+    line: 'var(--wf-automation-eq-line)',
+    fill: 'var(--wf-automation-eq-fill)',
+    border: 'var(--wf-automation-eq-border)',
   },
   filter: {
-    accent: '#f1be32',
-    line: 'rgba(241, 190, 50, 0.72)',
-    fill: 'rgba(241, 190, 50, 0.052)',
-    border: 'rgba(241, 190, 50, 0.32)',
+    accent: 'var(--wf-automation-filter)',
+    line: 'var(--wf-automation-filter-line)',
+    fill: 'var(--wf-automation-filter-fill)',
+    border: 'var(--wf-automation-filter-border)',
   },
   delay: {
-    accent: '#99c9ff',
-    line: 'rgba(153, 201, 255, 0.72)',
-    fill: 'rgba(153, 201, 255, 0.052)',
-    border: 'rgba(153, 201, 255, 0.32)',
+    accent: 'var(--wf-automation-delay)',
+    line: 'var(--wf-automation-delay-line)',
+    fill: 'var(--wf-automation-delay-fill)',
+    border: 'var(--wf-automation-delay-border)',
   },
   compressor: {
-    accent: '#ffadad',
-    line: 'rgba(255, 173, 173, 0.72)',
-    fill: 'rgba(255, 173, 173, 0.05)',
-    border: 'rgba(255, 173, 173, 0.3)',
+    accent: 'var(--wf-automation-compressor)',
+    line: 'var(--wf-automation-compressor-line)',
+    fill: 'var(--wf-automation-compressor-fill)',
+    border: 'var(--wf-automation-compressor-border)',
   },
   send: {
-    accent: '#7de6e8',
-    line: 'rgba(125, 230, 232, 0.72)',
-    fill: 'rgba(125, 230, 232, 0.05)',
-    border: 'rgba(125, 230, 232, 0.3)',
+    accent: 'var(--wf-automation-send)',
+    line: 'var(--wf-automation-send-line)',
+    fill: 'var(--wf-automation-send-fill)',
+    border: 'var(--wf-automation-send-border)',
   },
   fallback: {
-    accent: '#d0d0d5',
-    line: 'rgba(208, 208, 213, 0.68)',
-    fill: 'rgba(208, 208, 213, 0.04)',
-    border: 'rgba(208, 208, 213, 0.26)',
+    accent: 'var(--wf-automation-fallback)',
+    line: 'var(--wf-automation-fallback-line)',
+    fill: 'var(--wf-automation-fallback-fill)',
+    border: 'var(--wf-automation-fallback-border)',
   },
-} as const
+}
 
 export const getAutomationLaneColor = (target: AutomationTarget) => {
   if (target.type === 'track-volume' || target.type === 'master-volume') {
-    return AUTOMATION_LANE_COLORS.volume
+    return AUTOMATION_LANE_COLOR_TOKENS.volume
   }
-  if (target.type === 'track-pan') return AUTOMATION_LANE_COLORS.pan
-  if (target.type === 'eq-band') return AUTOMATION_LANE_COLORS.eq
-  if (target.type === 'send-level') return AUTOMATION_LANE_COLORS.send
+  if (target.type === 'track-pan') return AUTOMATION_LANE_COLOR_TOKENS.pan
+  if (target.type === 'eq-band') return AUTOMATION_LANE_COLOR_TOKENS.eq
+  if (target.type === 'send-level') return AUTOMATION_LANE_COLOR_TOKENS.send
   if (target.type === 'effect-param') {
-    if (target.effectName === 'filter') return AUTOMATION_LANE_COLORS.filter
-    if (target.effectName === 'delay') return AUTOMATION_LANE_COLORS.delay
-    if (target.effectName === 'compressor') return AUTOMATION_LANE_COLORS.compressor
+    if (target.effectName === 'filter') return AUTOMATION_LANE_COLOR_TOKENS.filter
+    if (target.effectName === 'delay') return AUTOMATION_LANE_COLOR_TOKENS.delay
+    if (target.effectName === 'compressor') return AUTOMATION_LANE_COLOR_TOKENS.compressor
   }
-  return AUTOMATION_LANE_COLORS.fallback
+  return AUTOMATION_LANE_COLOR_TOKENS.fallback
+}
+
+const getAutomationLaneColorKey = (target: AutomationTarget): AutomationLaneColorKey => {
+  if (target.type === 'track-volume' || target.type === 'master-volume') return 'volume'
+  if (target.type === 'track-pan') return 'pan'
+  if (target.type === 'eq-band') return 'eq'
+  if (target.type === 'send-level') return 'send'
+  if (target.type === 'effect-param') {
+    if (target.effectName === 'filter') return 'filter'
+    if (target.effectName === 'delay') return 'delay'
+    if (target.effectName === 'compressor') return 'compressor'
+  }
+  return 'fallback'
 }
 
 const toHumanAutomationLabel = (value: string | undefined, fallback: string): string => {
@@ -889,6 +1084,7 @@ interface RenderData {
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
   selectedAutomationPointId: string | null
   selectedMarkerId: string | null
+  theme: TimelineCanvasTheme
 }
 
 interface LoopDragState {
@@ -970,16 +1166,17 @@ const drawRuler = (
   width: number,
   startBeat: number,
   selectedMarkerId: string | null,
-  markerDragState: MarkerDragState | null
+  markerDragState: MarkerDragState | null,
+  theme: TimelineCanvasTheme
 ): void => {
   const gridWidth = Math.max(0, width - TRACK_HEADER_WIDTH)
   const ticks = getTimelineRulerTicks(viewport, width, startBeat)
 
-  ctx.fillStyle = TIMELINE_COLORS.surface
+  ctx.fillStyle = theme.surface
   ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, HEADER_HEIGHT)
-  ctx.fillStyle = 'rgba(245, 246, 247, 0.025)'
+  ctx.fillStyle = theme.rulerMarkerLane
   ctx.fillRect(TRACK_HEADER_WIDTH, 0, gridWidth, MARKER_LANE_HEIGHT)
-  ctx.strokeStyle = 'rgba(59, 59, 79, 0.62)'
+  ctx.strokeStyle = theme.rulerDivider
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(TRACK_HEADER_WIDTH, MARKER_LANE_HEIGHT + 0.5)
@@ -1022,7 +1219,7 @@ const drawRuler = (
     ctx.fill()
 
     ctx.globalAlpha = isSelected ? 0.55 : 0.26
-    ctx.strokeStyle = '#f5f6f7'
+    ctx.strokeStyle = theme.markerStroke
     ctx.lineWidth = isSelected ? 1.25 : 1
     ctx.stroke()
 
@@ -1034,7 +1231,7 @@ const drawRuler = (
     ctx.stroke()
 
     ctx.globalAlpha = 1
-    ctx.fillStyle = '#0a0a23'
+    ctx.fillStyle = theme.markerText
     ctx.fillText(
       getTruncatedMarkerLabel(ctx, marker.name, rect.width - MARKER_TAB_PADDING_X * 2),
       rect.left + MARKER_TAB_PADDING_X,
@@ -1048,10 +1245,10 @@ const drawRuler = (
     .filter((tick) => tick.type !== 'bar')
     .forEach((tick) => {
       ctx.strokeStyle = tick.isCompoundGrouping
-        ? 'rgba(153, 201, 255, 0.44)'
+        ? theme.rulerCompound
         : tick.type === 'beat'
-          ? 'rgba(133, 133, 145, 0.34)'
-          : 'rgba(133, 133, 145, 0.14)'
+          ? theme.rulerBeat
+          : theme.rulerSubdivision
       ctx.lineWidth = tick.isCompoundGrouping ? 1.15 : 1
       ctx.beginPath()
       ctx.moveTo(
@@ -1067,7 +1264,7 @@ const drawRuler = (
       ctx.stroke()
     })
 
-  ctx.fillStyle = '#f5f6f7'
+  ctx.fillStyle = theme.rulerText
   ctx.font = '12px "Fira Mono", monospace'
   ctx.textAlign = 'center'
 
@@ -1075,7 +1272,7 @@ const drawRuler = (
     .filter((tick) => tick.type === 'bar')
     .forEach((tick) => {
       ctx.fillText(tick.label ?? String(tick.bar), tick.x, MARKER_LANE_HEIGHT + 14)
-      ctx.strokeStyle = 'rgba(153, 201, 255, 0.92)'
+      ctx.strokeStyle = theme.rulerBar
       ctx.lineWidth = 1.5
       ctx.beginPath()
       ctx.moveTo(tick.x, MARKER_LANE_HEIGHT)
@@ -1199,7 +1396,8 @@ const drawLoopRegion = (
   viewport: TimelineViewport,
   width: number,
   height: number,
-  override: LoopDragState | null
+  override: LoopDragState | null,
+  theme: TimelineCanvasTheme
 ): void => {
   const loopRange = getLoopRangeBeats(timeline, override)
   if (!loopRange) return
@@ -1212,17 +1410,17 @@ const drawLoopRegion = (
   if (endX <= TRACK_HEADER_WIDTH || startX >= width || endX <= startX) return
 
   const isEnabled = timeline.loopEnabled
-  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.075)' : 'rgba(133, 133, 145, 0.06)'
+  ctx.fillStyle = isEnabled ? theme.loopFill : theme.loopDisabledFill
   ctx.fillRect(startX, HEADER_HEIGHT, endX - startX, Math.max(0, height - HEADER_HEIGHT))
 
-  ctx.fillStyle = isEnabled ? 'rgba(172, 209, 87, 0.2)' : 'rgba(133, 133, 145, 0.13)'
+  ctx.fillStyle = isEnabled ? theme.loopHeaderFill : theme.loopDisabledHeaderFill
   ctx.fillRect(startX, 0, endX - startX, HEADER_HEIGHT)
 
   const drawHandle = (x: number, edge: 'start' | 'end') => {
     if (x < TRACK_HEADER_WIDTH || x > width) return
 
-    ctx.strokeStyle = isEnabled ? 'rgba(172, 209, 87, 0.92)' : 'rgba(133, 133, 145, 0.76)'
-    ctx.fillStyle = isEnabled ? '#acd157' : '#858591'
+    ctx.strokeStyle = isEnabled ? theme.loopHandleLine : theme.loopDisabledHandleLine
+    ctx.fillStyle = isEnabled ? theme.loopHandle : theme.loopDisabledHandle
     ctx.lineWidth = 1.5
     ctx.beginPath()
     ctx.moveTo(x, 0)
@@ -1253,7 +1451,8 @@ const drawTimeSelection = (
   viewport: TimelineViewport,
   width: number,
   height: number,
-  dragState: TimeSelectionDragState | null
+  dragState: TimeSelectionDragState | null,
+  theme: TimelineCanvasTheme
 ): void => {
   const range = dragState
     ? {
@@ -1268,11 +1467,11 @@ const drawTimeSelection = (
   if (endX <= TRACK_HEADER_WIDTH || startX >= width || endX <= startX) return
 
   ctx.save()
-  ctx.fillStyle = TIMELINE_COLORS.timeSelectionHeaderFill
+  ctx.fillStyle = theme.timeSelectionHeaderFill
   ctx.fillRect(startX, MARKER_LANE_HEIGHT, endX - startX, HEADER_HEIGHT - MARKER_LANE_HEIGHT)
-  ctx.fillStyle = TIMELINE_COLORS.timeSelectionFill
+  ctx.fillStyle = theme.timeSelectionFill
   ctx.fillRect(startX, HEADER_HEIGHT, endX - startX, Math.max(0, height - HEADER_HEIGHT))
-  ctx.strokeStyle = TIMELINE_COLORS.timeSelectionStroke
+  ctx.strokeStyle = theme.timeSelectionStroke
   ctx.lineWidth = 1.25
   ctx.beginPath()
   ctx.moveTo(startX, MARKER_LANE_HEIGHT)
@@ -1288,17 +1487,18 @@ const drawTimelineGridLines = (
   viewport: TimelineViewport,
   width: number,
   height: number,
-  startBeat: number
+  startBeat: number,
+  theme: TimelineCanvasTheme
 ): void => {
   getTimelineRulerTicks(viewport, width, startBeat).forEach((tick) => {
     ctx.strokeStyle =
       tick.type === 'bar'
-        ? TIMELINE_COLORS.gridBar
+        ? theme.gridBar
         : tick.isCompoundGrouping
-          ? 'rgba(153, 201, 255, 0.18)'
+          ? theme.rulerCompound
           : tick.type === 'beat'
-            ? TIMELINE_COLORS.gridBeat
-            : TIMELINE_COLORS.gridSubdivision
+            ? theme.gridBeat
+            : theme.gridSubdivision
     ctx.lineWidth = tick.type === 'bar' ? 1.35 : tick.isCompoundGrouping ? 1.1 : 1
     ctx.beginPath()
     ctx.moveTo(tick.x, HEADER_HEIGHT)
@@ -1316,6 +1516,7 @@ const drawClip = (
   isGroupSelected: boolean,
   dragState: DragState | null,
   overlapVisual: ClipOverlapVisual,
+  theme: TimelineCanvasTheme,
   liveWaveformData?: Float32Array
 ): void => {
   const pixelsPerBeat = getPixelsPerBeat(viewport)
@@ -1353,6 +1554,7 @@ const drawClip = (
       isSelected,
       isGroupSelected,
       overlapVisual.hasOverlap,
+      theme,
       liveWaveformData
     )
     return
@@ -1369,7 +1571,8 @@ const drawClip = (
       isSelected,
       isGroupSelected,
       overlapVisual.hasOverlap,
-      viewport.timeSignature
+      viewport.timeSignature,
+      theme
     )
     return
   }
@@ -1385,7 +1588,8 @@ const drawClip = (
     isGroupSelected,
     overlapVisual,
     dragState,
-    viewport.timeSignature
+    viewport.timeSignature,
+    theme
   )
 }
 
@@ -1397,7 +1601,8 @@ const drawClipWaveform = (
   width: number,
   height: number,
   strokeStyle: string,
-  fillColor = 'rgba(255, 255, 255, 0.22)'
+  theme: TimelineCanvasTheme,
+  fillColor = theme.waveformFill
 ): void => {
   if (waveformData.length === 0 || width <= 8 || height <= 8) return
 
@@ -1457,9 +1662,9 @@ const drawClipWaveform = (
   const smoothedLowerEnvelope = smoothEnvelope(lowerEnvelope)
   const fillGradient = ctx.createLinearGradient(0, y + 4, 0, y + height - 4)
 
-  fillGradient.addColorStop(0, 'rgba(255, 255, 255, 0.06)')
+  fillGradient.addColorStop(0, theme.waveformFillEdge)
   fillGradient.addColorStop(0.5, fillColor)
-  fillGradient.addColorStop(1, 'rgba(255, 255, 255, 0.06)')
+  fillGradient.addColorStop(1, theme.waveformFillEdge)
 
   ctx.save()
   ctx.imageSmoothingEnabled = true
@@ -1467,7 +1672,7 @@ const drawClipWaveform = (
   ctx.roundRect(x, y, width, height, 4)
   ctx.clip()
 
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)'
+  ctx.strokeStyle = theme.waveformCenter
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.moveTo(visibleLeft, centerY)
@@ -1542,7 +1747,8 @@ const drawClipLoopOverlay = (
   y: number,
   width: number,
   height: number,
-  timeSignature: TimeSignature
+  timeSignature: TimeSignature,
+  theme: TimelineCanvasTheme
 ): void => {
   if (!clip.isLooped || width <= 28 || height <= 18) return
 
@@ -1561,17 +1767,17 @@ const drawClipLoopOverlay = (
 
   for (let segmentX = x + sourceWidth; segmentX < x + width - 1; segmentX += sourceWidth) {
     const segmentWidth = Math.min(sourceWidth, x + width - segmentX)
-    ctx.fillStyle = 'rgba(245, 246, 247, 0.055)'
+    ctx.fillStyle = theme.loopOverlayFill
     ctx.fillRect(segmentX, y, segmentWidth, height)
 
-    ctx.strokeStyle = 'rgba(241, 190, 50, 0.46)'
+    ctx.strokeStyle = theme.loopOverlayStroke
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(segmentX + 0.5, y + 4)
     ctx.lineTo(segmentX + 0.5, y + height - 4)
     ctx.stroke()
 
-    ctx.strokeStyle = 'rgba(245, 246, 247, 0.16)'
+    ctx.strokeStyle = theme.loopOverlayStripe
     ctx.lineWidth = 1
     for (let stripeX = segmentX - height; stripeX < segmentX + segmentWidth; stripeX += 10) {
       ctx.beginPath()
@@ -1592,7 +1798,8 @@ const drawClipLoopHandle = (
   width: number,
   height: number,
   isSelected: boolean,
-  isGroupSelected: boolean
+  isGroupSelected: boolean,
+  theme: TimelineCanvasTheme
 ): void => {
   if ((!isSelected && !clip.isLooped) || width <= 28 || height <= 20) return
 
@@ -1602,15 +1809,15 @@ const drawClipLoopHandle = (
   const handleY = y + 4
 
   ctx.save()
-  ctx.fillStyle = clip.isLooped ? 'rgba(241, 190, 50, 0.9)' : 'rgba(245, 246, 247, 0.72)'
-  ctx.strokeStyle = isGroupSelected ? TIMELINE_COLORS.groupSelection : 'rgba(10, 10, 35, 0.84)'
+  ctx.fillStyle = clip.isLooped ? theme.loopHandleFill : theme.loopHandleIdleFill
+  ctx.strokeStyle = isGroupSelected ? theme.groupSelection : theme.darkStroke
   ctx.lineWidth = 1
   ctx.beginPath()
   ctx.roundRect(handleX, handleY, handleWidth, handleHeight, 3)
   ctx.fill()
   ctx.stroke()
 
-  ctx.strokeStyle = 'rgba(10, 10, 35, 0.78)'
+  ctx.strokeStyle = theme.darkStroke
   ctx.lineWidth = 1.2
   ctx.beginPath()
   ctx.moveTo(handleX + 3.5, handleY + 6)
@@ -1633,24 +1840,25 @@ const drawRecordingPreviewClip = (
   isSelected: boolean,
   isGroupSelected: boolean,
   hasOverlap: boolean,
+  theme: TimelineCanvasTheme,
   liveWaveformData?: Float32Array
 ): void => {
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(255, 173, 173, 0.32)'
+    ctx.shadowColor = theme.recordingShadow
     ctx.shadowBlur = 8
   }
 
   const previewGradient = ctx.createLinearGradient(0, y, 0, y + height)
-  previewGradient.addColorStop(0, 'rgba(255, 173, 173, 0.18)')
-  previewGradient.addColorStop(1, 'rgba(133, 0, 0, 0.14)')
+  previewGradient.addColorStop(0, theme.recordingFillStart)
+  previewGradient.addColorStop(1, theme.recordingFillEnd)
 
   ctx.fillStyle = previewGradient
   ctx.strokeStyle = isGroupSelected
-    ? TIMELINE_COLORS.groupSelection
+    ? theme.groupSelection
     : isSelected
-      ? TIMELINE_COLORS.selection
-      : TIMELINE_COLORS.recording
+      ? theme.selection
+      : theme.recording
   ctx.lineWidth = isSelected || isGroupSelected ? 2 : 1.35
   ctx.setLineDash([7, 5])
 
@@ -1661,7 +1869,7 @@ const drawRecordingPreviewClip = (
   ctx.setLineDash([])
 
   if (width > 30) {
-    ctx.fillStyle = 'rgba(255, 173, 173, 0.88)'
+    ctx.fillStyle = theme.recording
     ctx.fillRect(x + 6, y + 5, Math.min(38, width - 12), 2)
   }
   ctx.restore()
@@ -1679,13 +1887,14 @@ const drawRecordingPreviewClip = (
       y,
       width,
       height,
-      'rgba(255, 173, 173, 0.86)',
-      'rgba(255, 173, 173, 0.22)'
+      theme.recordingWaveform,
+      theme,
+      theme.recordingWaveformFill
     )
   }
 
   if (width > 40) {
-    ctx.fillStyle = '#f5f6f7'
+    ctx.fillStyle = theme.clipText
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.fillText(clip.name, x + 8, y + 22)
@@ -1747,7 +1956,8 @@ const drawMidiClipPreview = (
   y: number,
   width: number,
   height: number,
-  timeSignature: TimeSignature
+  timeSignature: TimeSignature,
+  theme: TimelineCanvasTheme
 ): void => {
   const noteRects = getMidiNotePreviewRects(clip, x, y, width, height, timeSignature)
 
@@ -1757,7 +1967,7 @@ const drawMidiClipPreview = (
   ctx.clip()
 
   if (noteRects.length === 0) {
-    ctx.strokeStyle = 'rgba(219, 184, 255, 0.28)'
+    ctx.strokeStyle = theme.midiNoteEmpty
     ctx.lineWidth = 1
     ctx.setLineDash([3, 5])
     const centerY = y + height / 2
@@ -1769,7 +1979,7 @@ const drawMidiClipPreview = (
     return
   }
 
-  ctx.fillStyle = 'rgba(219, 184, 255, 0.78)'
+  ctx.fillStyle = theme.midiNote
   noteRects.forEach((rect) => {
     ctx.globalAlpha =
       0.45 +
@@ -1792,29 +2002,30 @@ const drawMidiClip = (
   isSelected: boolean,
   isGroupSelected: boolean,
   hasOverlap: boolean,
-  timeSignature: TimeSignature
+  timeSignature: TimeSignature,
+  theme: TimelineCanvasTheme
 ): void => {
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(219, 184, 255, 0.2)'
+    ctx.shadowColor = theme.midiShadow
     ctx.shadowBlur = 6
   }
 
   const fillGradient = ctx.createLinearGradient(0, y, 0, y + height)
-  fillGradient.addColorStop(0, 'rgba(219, 184, 255, 0.3)')
-  fillGradient.addColorStop(1, 'rgba(90, 1, 167, 0.2)')
+  fillGradient.addColorStop(0, theme.midiFillStart)
+  fillGradient.addColorStop(1, theme.midiFillEnd)
 
   ctx.fillStyle = fillGradient
   ctx.strokeStyle = isGroupSelected
-    ? TIMELINE_COLORS.groupSelection
+    ? theme.groupSelection
     : isSelected
-      ? TIMELINE_COLORS.selection
-      : '#dbb8ff'
+      ? theme.selection
+      : theme.midi
   ctx.lineWidth = isSelected || isGroupSelected ? 2.5 : hasOverlap ? 1.4 : 1.15
   if (isSelected || isGroupSelected) {
     ctx.shadowColor = isGroupSelected
-      ? TIMELINE_COLORS.groupSelectionGlow
-      : TIMELINE_COLORS.selectionGlow
+      ? theme.groupSelectionGlow
+      : theme.selectionGlow
     ctx.shadowBlur = 8
   }
 
@@ -1824,45 +2035,45 @@ const drawMidiClip = (
   ctx.stroke()
   ctx.restore()
 
-  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature)
-  drawMidiClipPreview(ctx, clip, x, y, width, height, timeSignature)
+  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature, theme)
+  drawMidiClipPreview(ctx, clip, x, y, width, height, timeSignature, theme)
 
   if (width > 54) {
-    ctx.fillStyle = 'rgba(10, 10, 35, 0.78)'
+    ctx.fillStyle = theme.midiBadgeBackground
     ctx.fillRect(x + 6, y + 6, 30, 14)
-    ctx.strokeStyle = 'rgba(219, 184, 255, 0.75)'
+    ctx.strokeStyle = theme.midiBadgeBorder
     ctx.lineWidth = 1
     ctx.strokeRect(x + 6, y + 6, 30, 14)
 
-    ctx.fillStyle = '#dbb8ff'
+    ctx.fillStyle = theme.midi
     ctx.font = '9px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.fillText('MIDI', x + 9, y + 16)
   }
 
   if (width > 92) {
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = theme.clipText
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.fillText(clip.name, x + 42, y + 18)
   } else if (width > 40) {
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = theme.clipText
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.fillText(clip.name, x + 6, y + 36)
   }
 
   if (hasOverlap && width > 24) {
-    ctx.fillStyle = 'rgba(219, 184, 255, 0.42)'
+    ctx.fillStyle = theme.midiOverlap
     ctx.fillRect(x + 6, y + 5, Math.min(22, width - 12), 2)
   }
 
   if (isSelected && width > 20) {
-    ctx.fillStyle = isGroupSelected ? '#f1be3288' : '#ffffff80'
+    ctx.fillStyle = isGroupSelected ? theme.groupSelectionHandle : theme.selectionHandle
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
-  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected)
+  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected, theme)
 }
 
 const drawAudioClip = (
@@ -1876,28 +2087,29 @@ const drawAudioClip = (
   isGroupSelected: boolean,
   overlapVisual: ClipOverlapVisual,
   dragState: DragState | null,
-  timeSignature: TimeSignature
+  timeSignature: TimeSignature,
+  theme: TimelineCanvasTheme
 ): void => {
   const hasOverlap = overlapVisual.hasOverlap
   ctx.save()
   if (hasOverlap) {
-    ctx.shadowColor = 'rgba(153, 201, 255, 0.18)'
+    ctx.shadowColor = theme.groupSelectionGlow
     ctx.shadowBlur = 6
   }
 
-  ctx.fillStyle = 'rgba(245, 246, 247, 0.14)'
+  ctx.fillStyle = theme.clipFill
   ctx.strokeStyle = isGroupSelected
-    ? TIMELINE_COLORS.groupSelection
+    ? theme.groupSelection
     : isSelected
-      ? TIMELINE_COLORS.selection
+      ? theme.selection
       : hasOverlap
-        ? '#99c9ff'
+        ? theme.groupSelection
         : clip.color
   ctx.lineWidth = isSelected || isGroupSelected ? 2.5 : hasOverlap ? 1.4 : 1
   if (isSelected || isGroupSelected) {
     ctx.shadowColor = isGroupSelected
-      ? TIMELINE_COLORS.groupSelectionGlow
-      : TIMELINE_COLORS.selectionGlow
+      ? theme.groupSelectionGlow
+      : theme.selectionGlow
     ctx.shadowBlur = 8
   }
 
@@ -1907,7 +2119,7 @@ const drawAudioClip = (
   ctx.stroke()
   ctx.restore()
 
-  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature)
+  drawClipLoopOverlay(ctx, clip, x, y, width, height, timeSignature, theme)
 
   const titleBarHeight = width > 40 ? 24 : 0
   const waveformY = y + titleBarHeight
@@ -1915,7 +2127,7 @@ const drawAudioClip = (
   const durationBeats = durationTimePositionToBeats(clip.duration, timeSignature)
 
   if (clip.waveformData && clip.waveformData.length > 0) {
-    drawClipWaveform(ctx, clip.waveformData, x, waveformY, width, waveformHeight, '#f5f6f7')
+    drawClipWaveform(ctx, clip.waveformData, x, waveformY, width, waveformHeight, theme.clipWaveform, theme)
   }
 
   drawAudioClipFadeOverlays(
@@ -1928,13 +2140,14 @@ const drawAudioClip = (
     durationBeats,
     overlapVisual,
     dragState,
-    isSelected
+    isSelected,
+    theme
   )
 
   if (width > 40) {
-    ctx.fillStyle = 'rgba(10, 10, 35, 0.74)'
+    ctx.fillStyle = theme.clipLabelBackground
     ctx.fillRect(x + 4, y + 4, Math.max(0, width - 8), 18)
-    ctx.fillStyle = '#ffffff'
+    ctx.fillStyle = theme.clipText
     ctx.font = '12px "Fira Mono", monospace'
     ctx.textAlign = 'left'
     ctx.textBaseline = 'alphabetic'
@@ -1943,20 +2156,20 @@ const drawAudioClip = (
 
   const clipGain = normalizeClipGain(clip)
   if (width > 78 && Math.abs(clipGain - 1) > 0.005) {
-    ctx.fillStyle = 'rgba(10, 10, 35, 0.82)'
+    ctx.fillStyle = theme.clipGainBackground
     ctx.fillRect(Math.max(x + 6, x + width - 52), y + height - 18, 46, 13)
-    ctx.fillStyle = '#99c9ff'
+    ctx.fillStyle = theme.clipGainText
     ctx.font = '9px "Fira Mono", monospace'
     ctx.textAlign = 'right'
     ctx.fillText(`${Math.round(clipGain * 100)}%`, x + width - 9, y + height - 8)
   }
 
   if (isSelected && width > 20) {
-    ctx.fillStyle = isGroupSelected ? '#f1be3288' : '#ffffff80'
+    ctx.fillStyle = isGroupSelected ? theme.groupSelectionHandle : theme.selectionHandle
     ctx.fillRect(x, y, RESIZE_HANDLE_WIDTH, height)
     ctx.fillRect(x + width - RESIZE_HANDLE_WIDTH, y, RESIZE_HANDLE_WIDTH, height)
   }
-  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected)
+  drawClipLoopHandle(ctx, clip, x, y, width, height, isSelected, isGroupSelected, theme)
 }
 
 const getDisplayedManualFadeBeats = (
@@ -2007,7 +2220,8 @@ const drawAudioClipFadeOverlays = (
   durationBeats: number,
   overlapVisual: ClipOverlapVisual,
   dragState: DragState | null,
-  isSelected: boolean
+  isSelected: boolean,
+  theme: TimelineCanvasTheme
 ): void => {
   if (width <= 20 || height <= 20 || durationBeats <= 0) return
 
@@ -2029,9 +2243,9 @@ const drawAudioClipFadeOverlays = (
     if (fadeWidth <= 1) return
     const startX = direction === 'in' ? x : x + width - fadeWidth
     const endX = direction === 'in' ? x + fadeWidth : x + width
-    ctx.fillStyle = 'rgba(241, 190, 50, 0.12)'
+    ctx.fillStyle = theme.fadeFill
     ctx.fillRect(startX, y + 3, fadeWidth, height - 6)
-    ctx.strokeStyle = 'rgba(241, 190, 50, 0.92)'
+    ctx.strokeStyle = theme.fadeStroke
     ctx.lineWidth = 1.3
     ctx.beginPath()
     ctx.moveTo(startX, direction === 'in' ? bottomY : topY)
@@ -2043,9 +2257,9 @@ const drawAudioClipFadeOverlays = (
     if (fadeWidth <= 1) return
     const startX = direction === 'in' ? x : x + width - fadeWidth
     const endX = direction === 'in' ? x + fadeWidth : x + width
-    ctx.fillStyle = 'rgba(153, 201, 255, 0.18)'
+    ctx.fillStyle = theme.crossfadeFill
     ctx.fillRect(startX, y + 3, fadeWidth, height - 6)
-    ctx.strokeStyle = 'rgba(153, 201, 255, 0.88)'
+    ctx.strokeStyle = theme.crossfadeStroke
     ctx.lineWidth = 1.15
     ctx.beginPath()
     const steps = 18
@@ -2066,8 +2280,8 @@ const drawAudioClipFadeOverlays = (
   drawLinearFade('in', fadeInWidth)
   drawLinearFade('out', fadeOutWidth)
 
-  ctx.fillStyle = '#f1be32'
-  ctx.strokeStyle = 'rgba(10, 10, 35, 0.86)'
+  ctx.fillStyle = theme.selection
+  ctx.strokeStyle = theme.darkStroke
   ctx.lineWidth = 1
   const fadeInHandleX = x + fadeInWidth
   const fadeOutHandleX = x + width - fadeOutWidth
@@ -2286,7 +2500,8 @@ const drawAutomationLanes = (
   viewport: TimelineViewport,
   automationVisible: boolean,
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
-  selectedAutomationPointId: string | null
+  selectedAutomationPointId: string | null,
+  theme: TimelineCanvasTheme
 ): void => {
   if (!automationVisible) return
 
@@ -2307,7 +2522,7 @@ const drawAutomationLanes = (
     const lane = findAutomationLane(timeline, rect.target)
     const points = sortAutomationPoints(lane?.points ?? [])
     const defaultValue = getAutomationDefaultValue(track, rect.target)
-    const laneColor = getAutomationLaneColor(rect.target)
+    const laneColor = theme.automation[getAutomationLaneColorKey(rect.target)]
     const centerY = getAutomationYFromValue(
       interpolateAutomationValue(points, startBeat, defaultValue),
       rect
@@ -2317,10 +2532,10 @@ const drawAutomationLanes = (
       rect.displayMode === 'overlay'
         ? laneColor.fill
         : rect.collapsed
-          ? TIMELINE_COLORS.automationLaneCollapsed
+          ? theme.automationLaneCollapsed
           : laneColor.fill
     ctx.fillRect(TRACK_HEADER_WIDTH, rect.top, canvasWidth - TRACK_HEADER_WIDTH, rect.height)
-    ctx.strokeStyle = TIMELINE_COLORS.automationMidline
+    ctx.strokeStyle = theme.automationMidline
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(TRACK_HEADER_WIDTH, rect.top + rect.height / 2)
@@ -2341,7 +2556,7 @@ const drawAutomationLanes = (
         const sample = previewSamples[0]
         ctx.globalAlpha = 0.78
         ctx.fillStyle = laneColor.accent
-        ctx.strokeStyle = 'rgba(10, 10, 35, 0.9)'
+        ctx.strokeStyle = theme.darkStroke
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.rect(sample.x - 2.5, sample.y - 2.5, 5, 5)
@@ -2421,8 +2636,8 @@ const drawAutomationLanes = (
         const x = timeToGridX(point.beat, viewport)
         const y = getAutomationYFromValue(point.value, rect)
 
-        ctx.fillStyle = isSelected ? TIMELINE_COLORS.selection : laneColor.accent
-        ctx.strokeStyle = isSelected ? '#fff3c4' : 'rgba(10, 10, 35, 0.86)'
+        ctx.fillStyle = isSelected ? theme.selection : laneColor.accent
+        ctx.strokeStyle = isSelected ? theme.automationPointSelectedStroke : theme.darkStroke
         ctx.lineWidth = isSelected ? 1.75 : 1
         ctx.beginPath()
         ctx.arc(x, y, isSelected ? 4 : 2.75, 0, Math.PI * 2)
@@ -2437,7 +2652,7 @@ const drawAutomationLanes = (
       const handle = getAutomationCurveHandlePosition(current, next, rect, viewport)
 
       ctx.fillStyle = laneColor.line
-      ctx.strokeStyle = 'rgba(10, 10, 35, 0.9)'
+      ctx.strokeStyle = theme.darkStroke
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.rect(handle.x - 3, handle.y - 3, 6, 6)
@@ -2453,9 +2668,10 @@ const drawTrackHeaders = (
   selectedTrackId: string | null,
   timeline: TimelineState,
   automationVisible: boolean,
-  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>
+  automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
+  theme: TimelineCanvasTheme
 ): void => {
-  ctx.fillStyle = TIMELINE_COLORS.surface
+  ctx.fillStyle = theme.surface
   ctx.fillRect(0, 0, TRACK_HEADER_WIDTH, ctx.canvas.height)
 
   getVisibleTracks(timeline).forEach(({ track, index, depth }) => {
@@ -2469,19 +2685,19 @@ const drawTrackHeaders = (
     const isSelected = track.id === selectedTrackId
 
     if (isFolderTrack(track)) {
-      ctx.fillStyle = 'rgba(153, 201, 255, 0.055)'
+      ctx.fillStyle = theme.folderFill
       ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
     }
 
     if (isSelected) {
       ctx.fillStyle = isFolderTrack(track)
-        ? 'rgba(153, 201, 255, 0.11)'
-        : TIMELINE_COLORS.surfaceSoft
+        ? theme.folderSelectedFill
+        : theme.surfaceSoft
       ctx.fillRect(0, y, TRACK_HEADER_WIDTH, rowHeight)
     }
 
     if (depth > 0) {
-      ctx.strokeStyle = 'rgba(153, 201, 255, 0.22)'
+      ctx.strokeStyle = theme.folderAccent
       ctx.lineWidth = 1
       ctx.beginPath()
       ctx.moveTo(10 + depth * 10, y + 8)
@@ -2489,7 +2705,7 @@ const drawTrackHeaders = (
       ctx.stroke()
     }
 
-    ctx.strokeStyle = TIMELINE_COLORS.rowDivider
+    ctx.strokeStyle = theme.rowDivider
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(0, y + rowHeight)
@@ -2509,9 +2725,10 @@ const drawTracks = (
   recordingPreviewWaveforms: Map<string, Float32Array> | null,
   automationVisible: boolean,
   automationLaneTargetsByTrack: Record<string, AutomationTarget[]>,
-  selectedAutomationPointId: string | null
+  selectedAutomationPointId: string | null,
+  theme: TimelineCanvasTheme
 ): void => {
-  ctx.fillStyle = TIMELINE_COLORS.surface
+  ctx.fillStyle = theme.surface
   ctx.fillRect(
     TRACK_HEADER_WIDTH,
     HEADER_HEIGHT,
@@ -2524,7 +2741,8 @@ const drawTracks = (
     viewport,
     ctx.canvas.getBoundingClientRect().width || ctx.canvas.width,
     ctx.canvas.getBoundingClientRect().height || ctx.canvas.height,
-    getTimelineScrollLeft(viewport) / getPixelsPerBeat(viewport)
+    getTimelineScrollLeft(viewport) / getPixelsPerBeat(viewport),
+    theme
   )
 
   getVisibleTracks(timeline).forEach(({ track, index }) => {
@@ -2539,7 +2757,7 @@ const drawTracks = (
     const overlapVisuals = getClipOverlapVisuals(track.clips, viewport.timeSignature)
     const isFolder = isFolderTrack(track)
 
-    ctx.strokeStyle = TIMELINE_COLORS.rowDivider
+    ctx.strokeStyle = theme.rowDivider
     ctx.lineWidth = 1
     ctx.beginPath()
     ctx.moveTo(TRACK_HEADER_WIDTH, y)
@@ -2547,14 +2765,14 @@ const drawTracks = (
     ctx.stroke()
 
     if (isFolder) {
-      ctx.fillStyle = 'rgba(153, 201, 255, 0.055)'
+      ctx.fillStyle = theme.folderFill
       ctx.fillRect(
         TRACK_HEADER_WIDTH,
         trackTop,
         ctx.canvas.width - TRACK_HEADER_WIDTH,
         TRACK_HEIGHT
       )
-      ctx.fillStyle = 'rgba(153, 201, 255, 0.22)'
+      ctx.fillStyle = theme.folderAccent
       ctx.fillRect(
         TRACK_HEADER_WIDTH,
         trackTop + TRACK_HEIGHT - 2,
@@ -2571,7 +2789,7 @@ const drawTracks = (
         automationLaneTargetsByTrack
       ).filter((rect) => rect.trackId === track.id)
       laneRects.forEach((rect) => {
-        ctx.strokeStyle = 'rgba(59, 59, 79, 0.46)'
+        ctx.strokeStyle = theme.laneDivider
         ctx.lineWidth = 1
         ctx.beginPath()
         ctx.moveTo(TRACK_HEADER_WIDTH, rect.bottom)
@@ -2626,6 +2844,7 @@ const drawTracks = (
           isGroupSelected,
           dragState,
           overlapVisual,
+          theme,
           recordingPreviewWaveforms?.get(clip.id)
         )
       })
@@ -2637,18 +2856,23 @@ const drawTracks = (
     viewport,
     automationVisible,
     automationLaneTargetsByTrack,
-    selectedAutomationPointId
+    selectedAutomationPointId,
+    theme
   )
 }
 
-const drawMarqueeSelection = (ctx: CanvasRenderingContext2D, state: MarqueeState | null): void => {
+const drawMarqueeSelection = (
+  ctx: CanvasRenderingContext2D,
+  state: MarqueeState | null,
+  theme: TimelineCanvasTheme
+): void => {
   if (!state || !state.didDrag) return
 
   const rect = getNormalizedMarqueeRect(state.startX, state.startY, state.currentX, state.currentY)
 
   ctx.save()
-  ctx.fillStyle = 'rgba(241, 190, 50, 0.12)'
-  ctx.strokeStyle = '#f1be32'
+  ctx.fillStyle = theme.marqueeFill
+  ctx.strokeStyle = theme.marqueeStroke
   ctx.lineWidth = 1.5
   ctx.setLineDash([5, 4])
   ctx.fillRect(rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top)
@@ -2659,18 +2883,19 @@ const drawMarqueeSelection = (ctx: CanvasRenderingContext2D, state: MarqueeState
 const drawPlayhead = (
   ctx: CanvasRenderingContext2D,
   currentBeat: number,
-  viewport: TimelineViewport
+  viewport: TimelineViewport,
+  theme: TimelineCanvasTheme
 ): void => {
   const x = getClampedPlayheadX(currentBeat, viewport)
 
-  ctx.strokeStyle = '#acd157'
+  ctx.strokeStyle = theme.playhead
   ctx.lineWidth = 2
   ctx.beginPath()
   ctx.moveTo(x, 0)
   ctx.lineTo(x, ctx.canvas.height)
   ctx.stroke()
 
-  ctx.fillStyle = '#acd157'
+  ctx.fillStyle = theme.playhead
   ctx.beginPath()
   ctx.moveTo(x, 0)
   ctx.lineTo(x + 5, 5)
@@ -2690,6 +2915,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     scrubBeats,
     loopDragState,
     timeSelectionDragState,
+    theme,
   } = data
   const pixelsPerBeat = getPixelsPerBeat(viewport)
   const startBeat = getTimelineScrollLeft(viewport) / pixelsPerBeat
@@ -2707,7 +2933,8 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     canvasWidth,
     startBeat,
     data.selectedMarkerId,
-    data.markerDragState
+    data.markerDragState,
+    theme
   )
   const marqueeSelectionIds =
     marqueeState && marqueeState.didDrag
@@ -2735,11 +2962,12 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     data.recordingPreviewWaveforms,
     data.automationVisible,
     data.automationLaneTargetsByTrack,
-    data.selectedAutomationPointId
+    data.selectedAutomationPointId,
+    theme
   )
-  drawTimeSelection(ctx, timeline, viewport, canvasWidth, canvasHeight, timeSelectionDragState)
-  drawLoopRegion(ctx, timeline, viewport, canvasWidth, canvasHeight, loopDragState)
-  drawMarqueeSelection(ctx, marqueeState)
+  drawTimeSelection(ctx, timeline, viewport, canvasWidth, canvasHeight, timeSelectionDragState, theme)
+  drawLoopRegion(ctx, timeline, viewport, canvasWidth, canvasHeight, loopDragState, theme)
+  drawMarqueeSelection(ctx, marqueeState, theme)
 
   const currentBeat =
     scrubBeats !== null
@@ -2747,7 +2975,7 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
       : playheadBeat !== undefined
         ? playheadBeat
         : timePositionToBeats(timeline.currentTime, timeline.timeSignature)
-  drawPlayhead(ctx, currentBeat, viewport)
+  drawPlayhead(ctx, currentBeat, viewport, theme)
   ctx.restore()
 
   drawTrackHeaders(
@@ -2756,7 +2984,8 @@ const renderTimeline = (ctx: CanvasRenderingContext2D, data: RenderData): void =
     data.selectedTrackId,
     timeline,
     data.automationVisible,
-    data.automationLaneTargetsByTrack
+    data.automationLaneTargetsByTrack,
+    theme
   )
 }
 
@@ -4135,6 +4364,7 @@ export const TimelineCanvas = ({
         automationLaneTargetsByTrack: automationLaneTargetsByTrackRef.current,
         selectedAutomationPointId: selectedAutomationPointIdRef.current,
         selectedMarkerId: selectedMarkerIdRef.current,
+        theme: getTimelineCanvasTheme(canvas),
       })
 
       rafRef.current = requestAnimationFrame(renderLoop)
@@ -4176,7 +4406,7 @@ export const TimelineCanvas = ({
           height: '100%',
           display: 'block',
           cursor: 'default',
-          background: '#0a0a23',
+          background: 'var(--wf-timeline-surface)',
         }}
       />
       <div

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect, useCallback, type ReactNode } from 'react'
 import { FileJson, Package } from 'lucide-react'
 import type { MixerBusTemplateId } from '../../mixer'
 import type { MixerBusPreset } from '../../mixer/busPresets'
+import { ThemeToggle } from '../../theme/ThemeToggle'
 
 export interface AppHeaderRecentProject {
   id: string
@@ -726,6 +727,9 @@ export function AppHeader({
             </span>
           </button>
         )}
+      </div>
+      <div className="app-header__right">
+        <ThemeToggle />
       </div>
     </header>
   )

@@ -19,6 +19,13 @@ const BAR_GAP = 4
 const DECAY_RATE = 0.02
 const CLIP_THRESHOLD = 0.98
 
+const getThemeColor = (name: string, fallback: string) => {
+  if (typeof document === 'undefined') return fallback
+
+  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
+  return value || fallback
+}
+
 export function MasterMeter({ level, label = 'Master', variant = 'master' }: MasterMeterProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const levelRef = useRef<MeterLevel>(level)
@@ -51,7 +58,16 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
 
     ctx.clearRect(0, 0, width, height)
 
-    ctx.fillStyle = '#100e0f'
+    const meterBackground = getThemeColor('--wf-mixer-meter-background', 'CanvasText')
+    const meterLow = getThemeColor('--wf-mixer-meter-low', 'green')
+    const meterMid = getThemeColor('--wf-mixer-meter-mid', 'gold')
+    const meterHigh = getThemeColor('--wf-mixer-meter-high', 'orange')
+    const meterClip = getThemeColor('--wf-mixer-meter-clip', 'red')
+    const meterPeak = getThemeColor('--wf-mixer-meter-peak', 'Canvas')
+    const meterClipFill = getThemeColor('--wf-mixer-meter-clip-fill', 'red')
+    const meterGrid = getThemeColor('--wf-mixer-meter-grid', 'Canvas')
+
+    ctx.fillStyle = meterBackground
     ctx.fillRect(0, 0, width, height)
 
     const channelWidth = isStereo ? BAR_WIDTH : width
@@ -81,10 +97,10 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
 
       if (fillHeight > 0) {
         const gradient = ctx.createLinearGradient(0, height, 0, 0)
-        gradient.addColorStop(0, '#51cf66')
-        gradient.addColorStop(0.6, '#ffd43b')
-        gradient.addColorStop(0.8, '#ff922b')
-        gradient.addColorStop(1, '#ff6b6b')
+        gradient.addColorStop(0, meterLow)
+        gradient.addColorStop(0.6, meterMid)
+        gradient.addColorStop(0.8, meterHigh)
+        gradient.addColorStop(1, meterClip)
 
         ctx.fillStyle = gradient
         ctx.fillRect(x, fillY, channelWidth, fillHeight)
@@ -92,16 +108,16 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
 
       if (peakRef.current[channelIndex] > 0) {
         const peakY = height - peakRef.current[channelIndex] * height
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)'
+        ctx.fillStyle = meterPeak
         ctx.fillRect(x, peakY - 1, channelWidth, 2)
       }
 
       if (clipRef.current || (currentLevel >= CLIP_THRESHOLD && !suppressNextClipRef.current)) {
-        ctx.fillStyle = 'rgba(255, 107, 107, 0.4)'
+        ctx.fillStyle = meterClipFill
         ctx.fillRect(x, 0, channelWidth, height * 0.1)
       }
 
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.2)'
+      ctx.fillStyle = meterGrid
       for (let i = 1; i <= 4; i++) {
         const y = height - (i / 5) * height
         ctx.fillRect(x, y, channelWidth, 1)
@@ -126,6 +142,26 @@ export function MasterMeter({ level, label = 'Master', variant = 'master' }: Mas
       }
     }
   }, [level, draw])
+
+  useEffect(() => {
+    if (typeof MutationObserver === 'undefined') return
+
+    const observer = new MutationObserver(() => {
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current)
+      }
+      animFrameRef.current = requestAnimationFrame(draw)
+    })
+
+    observer.observe(document.documentElement, {
+      attributeFilter: ['data-theme'],
+      attributes: true,
+    })
+
+    return () => {
+      observer.disconnect()
+    }
+  }, [draw])
 
   const handleResetClip = () => {
     clipRef.current = false

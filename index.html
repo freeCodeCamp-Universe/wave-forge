@@ -15,9 +15,8 @@
           savedTheme = null
         }
 
-        const browserTheme = window.matchMedia('(prefers-color-scheme: dark)').matches
-          ? 'dark'
-          : 'light'
+        const browserPrefersDark = window.matchMedia?.('(prefers-color-scheme: dark)')?.matches
+        const browserTheme = browserPrefersDark === false ? 'light' : 'dark'
         const theme = isWaveForgeTheme(savedTheme) ? savedTheme : browserTheme
 
         document.documentElement.setAttribute('data-theme', theme)
