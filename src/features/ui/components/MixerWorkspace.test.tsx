@@ -239,6 +239,26 @@ describe('MixerWorkspace send visualization', () => {
     expect(screen.getByText('Drum Kit')).toBeInTheDocument()
   })
 
+  it('exposes accessible names for mixer form controls', () => {
+    render(
+      <MixerWorkspace
+        tracks={[createTrack()]}
+        mixerState={createMixerState()}
+        engine={null}
+        isPlaying={false}
+        isActive
+        selectedTrackId={null}
+        masterVolume={1}
+        {...defaultHandlers}
+      />
+    )
+
+    expect(screen.getByRole('searchbox', { name: 'Search mixer tracks' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: 'Lead volume' })).toBeInTheDocument()
+    expect(screen.getByRole('slider', { name: 'Lead pan' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Lead output routing' })).toBeInTheDocument()
+  })
+
   it('uses timeline track color for mixer channel strips over mixer fallback color', () => {
     render(
       <MixerWorkspace

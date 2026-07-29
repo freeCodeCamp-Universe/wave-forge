@@ -8,6 +8,7 @@ import {
   type MidiAccessStatus,
   type MidiDevice,
 } from '../../audio/midi'
+import { isEditableTransportShortcutTarget } from '../transportShortcuts'
 
 const MIN_BPM = 20
 const MAX_BPM = 300
@@ -237,7 +238,8 @@ export const TransportBar = ({
 
       if (nextTaps.length < 3) return
 
-      const averageIntervalMs = (nextTaps[nextTaps.length - 1] - nextTaps[0]) / (nextTaps.length - 1)
+      const averageIntervalMs =
+        (nextTaps[nextTaps.length - 1] - nextTaps[0]) / (nextTaps.length - 1)
       if (averageIntervalMs <= 0) return
 
       setBpmFromTapTempo(60000 / averageIntervalMs)
@@ -249,18 +251,7 @@ export const TransportBar = ({
     const handleTapTempoShortcut = (event: globalThis.KeyboardEvent) => {
       if (event.key.toLowerCase() !== 't' || event.metaKey || event.ctrlKey || event.altKey) return
 
-      const target = event.target
-      if (target instanceof HTMLElement) {
-        const tagName = target.tagName.toLowerCase()
-        if (
-          tagName === 'input' ||
-          tagName === 'select' ||
-          tagName === 'textarea' ||
-          target.isContentEditable
-        ) {
-          return
-        }
-      }
+      if (isEditableTransportShortcutTarget(event.target)) return
 
       event.preventDefault()
       handleTapTempo()
@@ -321,12 +312,18 @@ export const TransportBar = ({
   return (
     <div className="transport">
       <div className="transport__row transport__row--primary" aria-label="Playback controls">
-        <button className="btn btn-icon transport-btn" title="Rewind" onClick={onRewind}>
+        <button
+          className="btn btn-icon transport-btn"
+          title="Rewind"
+          aria-label="Rewind"
+          onClick={onRewind}
+        >
           <Rewind size={14} strokeWidth={2.25} aria-hidden="true" />
         </button>
         <button
           className="btn btn-icon transport-btn primary"
           title={isPlaying ? 'Pause' : 'Play'}
+          aria-label={isPlaying ? 'Pause' : 'Play'}
           onClick={handlePlayPause}
         >
           {isPlaying ? (
@@ -335,12 +332,18 @@ export const TransportBar = ({
             <Play size={14} strokeWidth={2.25} aria-hidden="true" />
           )}
         </button>
-        <button className="btn btn-icon transport-btn" title="Stop" onClick={onStop}>
+        <button
+          className="btn btn-icon transport-btn"
+          title="Stop"
+          aria-label="Stop"
+          onClick={onStop}
+        >
           <Square size={14} strokeWidth={2.25} aria-hidden="true" />
         </button>
         <button
           className={`btn btn-icon transport-btn${isRecordActive ? ' recording' : ''}`}
           title={recordTitle}
+          aria-label={recordTitle}
           disabled={isRecordDisabled}
           onClick={onRecord}
         >
@@ -522,7 +525,10 @@ export const TransportBar = ({
           <option value="2-bars">2 Bars</option>
         </select>
       </div>
-      <div className="transport__row transport__row--secondary" aria-label="MIDI input and track message">
+      <div
+        className="transport__row transport__row--secondary"
+        aria-label="MIDI input and track message"
+      >
         <div className="transport-midi" aria-label="MIDI input device">
           <label className="transport-midi__label" htmlFor="transport-midi-input">
             MIDI

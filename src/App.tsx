@@ -76,6 +76,7 @@ import { ProjectAssetManager } from './features/ui/components/ProjectAssetManage
 import { RenderManager } from './features/ui/components/RenderManager'
 import { ContextMenu, type ContextMenuItem } from './features/ui/components/ContextMenu'
 import type { PianoRollGhostNote } from './features/ui/components/PianoRoll'
+import { useModalAccessibilityManager } from './features/ui/modalAccessibility'
 import { createMixerStateFromTracks } from './features/mixer'
 import {
   addMixerSendToChannel,
@@ -1212,6 +1213,8 @@ const createProjectSettingsDraft = ({
 })
 
 function App() {
+  useModalAccessibilityManager()
+
   const [timeline, setTimeline] = useState<TimelineState>(initialTimeline)
   const [mixerState, setMixerState] = useState(() =>
     createMixerStateFromTracks(initialTimeline.tracks)
@@ -2772,12 +2775,7 @@ function App() {
 
     downloadProjectJson(exportProject)
     setPendingProjectExport(false)
-  }, [
-    createProjectForExport,
-    downloadProjectJson,
-    pendingProjectExport,
-    timeline,
-  ])
+  }, [createProjectForExport, downloadProjectJson, pendingProjectExport, timeline])
 
   const openProjectFromFile = useCallback(async (): Promise<boolean> => {
     const loaded = await loadProjectFromFile()
@@ -8011,7 +8009,7 @@ function App() {
             >
               <div className="app-export-preview-modal__header">
                 <span className="app-export-preview-modal__icon" aria-hidden="true">
-                  <FileJson size={20} strokeWidth={2} />
+                  <FileJson size={20} strokeWidth={2} aria-hidden="true" />
                 </span>
                 <div>
                   <h2 id="project-export-preview-title" className="app-confirm-modal__title">
@@ -8166,9 +8164,13 @@ function App() {
                 transport.
               </p>
               <div className="app-project-settings-modal__grid">
-                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                <label
+                  className="app-project-settings-modal__field app-project-settings-modal__field--wide"
+                  htmlFor="project-settings-name"
+                >
                   <span className="app-project-settings-modal__label">Project name</span>
                   <input
+                    id="project-settings-name"
                     className="app-project-settings-modal__input"
                     aria-label="Project name"
                     value={projectSettingsDraft.projectName}
@@ -8181,11 +8183,15 @@ function App() {
                     Used for saves, exports, and the project header.
                   </span>
                 </label>
-                <label className="app-project-settings-modal__field">
+                <label
+                  className="app-project-settings-modal__field"
+                  htmlFor="project-settings-author"
+                >
                   <span className="app-project-settings-modal__label">Project Author</span>
                   <input
+                    id="project-settings-author"
                     className="app-project-settings-modal__input"
-                    aria-label="Project Author"
+                    autoComplete="name"
                     value={projectSettingsDraft.author}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('author', event.target.value)
@@ -8195,11 +8201,15 @@ function App() {
                     Credit shown in browser and exports.
                   </span>
                 </label>
-                <label className="app-project-settings-modal__field">
+                <label
+                  className="app-project-settings-modal__field"
+                  htmlFor="project-settings-genre"
+                >
                   <span className="app-project-settings-modal__label">Genre</span>
                   <input
+                    id="project-settings-genre"
                     className="app-project-settings-modal__input"
-                    aria-label="Genre"
+                    autoComplete="off"
                     value={projectSettingsDraft.genre}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('genre', event.target.value)
@@ -8209,11 +8219,14 @@ function App() {
                     Optional style or catalog tag.
                   </span>
                 </label>
-                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                <label
+                  className="app-project-settings-modal__field app-project-settings-modal__field--wide"
+                  htmlFor="project-settings-notes"
+                >
                   <span className="app-project-settings-modal__label">Notes</span>
                   <textarea
+                    id="project-settings-notes"
                     className="app-project-settings-modal__input app-project-settings-modal__textarea"
-                    aria-label="Notes"
                     value={projectSettingsDraft.notes}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('notes', event.target.value)
@@ -8235,43 +8248,83 @@ function App() {
                     {formatProjectMetadataDate(projectSettingsDraft.lastModified)}
                   </span>
                 </div>
-                <label className="app-project-settings-modal__field">
+                <label className="app-project-settings-modal__field" htmlFor="project-settings-bpm">
                   <span className="app-project-settings-modal__label">BPM</span>
                   <input
+                    id="project-settings-bpm"
                     className="app-project-settings-modal__input"
                     aria-label="BPM"
                     inputMode="decimal"
+                    aria-invalid={projectSettingsError?.startsWith('BPM') ? 'true' : undefined}
+                    aria-describedby={
+                      projectSettingsError?.startsWith('BPM')
+                        ? 'project-settings-bpm-hint project-settings-error'
+                        : 'project-settings-bpm-hint'
+                    }
                     value={projectSettingsDraft.bpm}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('bpm', event.target.value)
                     }
                   />
-                  <span className="app-project-settings-modal__hint">
+                  <span id="project-settings-bpm-hint" className="app-project-settings-modal__hint">
                     Quarter-note beats per minute, {MIN_PROJECT_BPM}-{MAX_PROJECT_BPM}.
                   </span>
                 </label>
-                <label className="app-project-settings-modal__field">
+                <label
+                  className="app-project-settings-modal__field"
+                  htmlFor="project-settings-numerator"
+                >
                   <span className="app-project-settings-modal__label">
                     Time signature numerator
                   </span>
                   <input
+                    id="project-settings-numerator"
                     className="app-project-settings-modal__input"
                     aria-label="Time signature numerator"
                     inputMode="numeric"
+                    aria-invalid={
+                      projectSettingsError?.startsWith('Time signature numerator')
+                        ? 'true'
+                        : undefined
+                    }
+                    aria-describedby={
+                      projectSettingsError?.startsWith('Time signature numerator')
+                        ? 'project-settings-numerator-hint project-settings-error'
+                        : 'project-settings-numerator-hint'
+                    }
                     value={projectSettingsDraft.numerator}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('numerator', event.target.value)
                     }
                   />
-                  <span className="app-project-settings-modal__hint">Beats per bar, 1-32.</span>
+                  <span
+                    id="project-settings-numerator-hint"
+                    className="app-project-settings-modal__hint"
+                  >
+                    Beats per bar, 1-32.
+                  </span>
                 </label>
-                <label className="app-project-settings-modal__field">
+                <label
+                  className="app-project-settings-modal__field"
+                  htmlFor="project-settings-denominator"
+                >
                   <span className="app-project-settings-modal__label">
                     Time signature denominator
                   </span>
                   <select
+                    id="project-settings-denominator"
                     className="app-project-settings-modal__input"
                     aria-label="Time signature denominator"
+                    aria-invalid={
+                      projectSettingsError?.startsWith('Time signature denominator')
+                        ? 'true'
+                        : undefined
+                    }
+                    aria-describedby={
+                      projectSettingsError?.startsWith('Time signature denominator')
+                        ? 'project-settings-denominator-hint project-settings-error'
+                        : 'project-settings-denominator-hint'
+                    }
                     value={projectSettingsDraft.denominator}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('denominator', event.target.value)
@@ -8283,13 +8336,21 @@ function App() {
                       </option>
                     ))}
                   </select>
-                  <span className="app-project-settings-modal__hint">Beat unit for the bar.</span>
+                  <span
+                    id="project-settings-denominator-hint"
+                    className="app-project-settings-modal__hint"
+                  >
+                    Beat unit for the bar.
+                  </span>
                 </label>
-                <label className="app-project-settings-modal__field">
+                <label
+                  className="app-project-settings-modal__field"
+                  htmlFor="project-settings-count-in"
+                >
                   <span className="app-project-settings-modal__label">Count-in default</span>
                   <select
+                    id="project-settings-count-in"
                     className="app-project-settings-modal__input"
-                    aria-label="Count-in default"
                     value={projectSettingsDraft.countInMode}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange(
@@ -8306,10 +8367,13 @@ function App() {
                     Default pre-roll before recording.
                   </span>
                 </label>
-                <label className="app-project-settings-modal__checkbox app-project-settings-modal__field--wide">
+                <label
+                  className="app-project-settings-modal__checkbox app-project-settings-modal__field--wide"
+                  htmlFor="project-settings-metronome"
+                >
                   <input
+                    id="project-settings-metronome"
                     type="checkbox"
-                    aria-label="Metronome default"
                     checked={projectSettingsDraft.metronomeEnabled}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange('metronomeEnabled', event.target.checked)
@@ -8320,11 +8384,14 @@ function App() {
                     <small>Enable the click from the transport by default for this session.</small>
                   </span>
                 </label>
-                <label className="app-project-settings-modal__field app-project-settings-modal__field--wide">
+                <label
+                  className="app-project-settings-modal__field app-project-settings-modal__field--wide"
+                  htmlFor="project-settings-auto-save"
+                >
                   <span className="app-project-settings-modal__label">Auto-save interval</span>
                   <select
+                    id="project-settings-auto-save"
                     className="app-project-settings-modal__input"
-                    aria-label="Auto-save interval"
                     value={projectSettingsDraft.autoSaveIntervalSeconds}
                     onChange={(event) =>
                       handleProjectSettingsDraftChange(
@@ -8346,7 +8413,11 @@ function App() {
                 </label>
               </div>
               {projectSettingsError && (
-                <p className="app-project-settings-modal__error" role="alert">
+                <p
+                  id="project-settings-error"
+                  className="app-project-settings-modal__error"
+                  role="alert"
+                >
                   {projectSettingsError}
                 </p>
               )}
@@ -8500,17 +8571,27 @@ function App() {
               <h2 id="rename-clip-title" className="app-confirm-modal__title">
                 Rename clip
               </h2>
-              <label className="app-save-as-modal__field">
+              <label className="app-save-as-modal__field" htmlFor="rename-clip-name">
                 <span className="app-save-as-modal__label">Clip name</span>
                 <input
+                  id="rename-clip-name"
                   className="app-save-as-modal__input"
                   value={renameClipName}
                   onChange={handleRenameClipNameChange}
+                  aria-invalid={renameClipError ? 'true' : undefined}
+                  aria-describedby={
+                    renameClipError
+                      ? 'rename-clip-name-description rename-clip-name-error'
+                      : 'rename-clip-name-description'
+                  }
                   autoFocus
                 />
               </label>
+              <p id="rename-clip-name-description" className="app-save-as-modal__hint">
+                Clip name is required.
+              </p>
               {renameClipError && (
-                <p className="app-save-as-modal__error" role="alert">
+                <p id="rename-clip-name-error" className="app-save-as-modal__error" role="alert">
                   {renameClipError}
                 </p>
               )}
@@ -8555,26 +8636,40 @@ function App() {
                 </button>
               </div>
               <div className="app-project-browser__toolbar">
-                <label className="app-project-browser__field">
+                <label className="app-project-browser__field" htmlFor="project-browser-search">
                   <span>Search</span>
                   <input
+                    id="project-browser-search"
                     className="app-project-browser__input"
+                    type="search"
                     value={projectBrowserSearch}
                     onChange={(event) => setProjectBrowserSearch(event.target.value)}
                     placeholder="Search projects"
+                    autoComplete="off"
                   />
                 </label>
               </div>
               {isSavedProjectListLoading ? (
-                <p className="app-confirm-modal__copy">Loading saved projects…</p>
+                <p className="app-confirm-modal__copy" role="status" aria-live="polite">
+                  Loading saved projects…
+                </p>
               ) : savedProjectItems.length === 0 ? (
-                <p className="app-confirm-modal__copy">No saved projects yet</p>
+                <p className="app-confirm-modal__copy" role="status">
+                  No saved projects yet
+                </p>
               ) : (
                 <div className="app-project-browser__content">
                   <section className="app-project-browser__section" aria-label="Project list">
                     <h3 className="app-project-browser__section-title">Projects</h3>
+                    <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+                      {visibleProjectItems.length === 1
+                        ? '1 project shown.'
+                        : `${visibleProjectItems.length} projects shown.`}
+                    </p>
                     {visibleProjectItems.length === 0 ? (
-                      <p className="app-confirm-modal__copy">No projects match your search.</p>
+                      <p className="app-confirm-modal__copy" role="status">
+                        No projects match your search.
+                      </p>
                     ) : (
                       <div className="app-project-picker__list">
                         {visibleProjectItems.map((item) => {
@@ -8599,6 +8694,7 @@ function App() {
                                   }}
                                 >
                                   <input
+                                    id={`rename-saved-project-${item.id}`}
                                     className="app-project-browser__input"
                                     value={renamingSavedProjectName}
                                     onChange={(event) => {
@@ -8606,10 +8702,26 @@ function App() {
                                       setRenamingSavedProjectError(null)
                                     }}
                                     aria-label={`Rename project: ${item.name}`}
+                                    aria-invalid={renamingSavedProjectError ? 'true' : undefined}
+                                    aria-describedby={
+                                      renamingSavedProjectError
+                                        ? `rename-saved-project-${item.id}-description rename-saved-project-${item.id}-error`
+                                        : `rename-saved-project-${item.id}-description`
+                                    }
                                     autoFocus
                                   />
+                                  <span
+                                    id={`rename-saved-project-${item.id}-description`}
+                                    className="app-save-as-modal__hint"
+                                  >
+                                    Project name is required.
+                                  </span>
                                   {renamingSavedProjectError ? (
-                                    <span className="app-project-browser__error" role="alert">
+                                    <span
+                                      id={`rename-saved-project-${item.id}-error`}
+                                      className="app-project-browser__error"
+                                      role="alert"
+                                    >
                                       {renamingSavedProjectError}
                                     </span>
                                   ) : null}
@@ -8831,25 +8943,40 @@ function App() {
               <h2 id="save-as-title" className="app-confirm-modal__title">
                 Save project copy
               </h2>
-              <label className="app-save-as-modal__field">
+              <label className="app-save-as-modal__field" htmlFor="save-as-project-name">
                 <span className="app-save-as-modal__label">Project name</span>
                 <input
+                  id="save-as-project-name"
                   className="app-save-as-modal__input"
                   value={saveAsName}
                   onChange={(event) => {
                     setSaveAsName(event.target.value)
                     setSaveAsError(null)
                   }}
+                  aria-invalid={saveAsError ? 'true' : undefined}
+                  aria-describedby={
+                    saveAsError
+                      ? 'save-as-project-name-description save-as-project-name-error'
+                      : 'save-as-project-name-description'
+                  }
                   autoFocus
                 />
               </label>
+              <p id="save-as-project-name-description" className="app-save-as-modal__hint">
+                Project name is required.
+              </p>
               {saveAsError && (
-                <p className="app-save-as-modal__error" role="alert">
+                <p
+                  id="save-as-project-name-error"
+                  className="app-save-as-modal__error"
+                  role="alert"
+                >
                   {saveAsError}
                 </p>
               )}
-              <label className="app-save-as-modal__checkbox">
+              <label className="app-save-as-modal__checkbox" htmlFor="save-as-download-json">
                 <input
+                  id="save-as-download-json"
                   type="checkbox"
                   checked={shouldDownloadSaveAsJson}
                   onChange={(event) => setShouldDownloadSaveAsJson(event.target.checked)}
@@ -8993,17 +9120,19 @@ function App() {
               <h2 id="keyboard-shortcuts-title" className="app-confirm-modal__title">
                 Keyboard Shortcuts
               </h2>
-              <label className="app-shortcuts-modal__search">
+              <label className="app-shortcuts-modal__search" htmlFor="keyboard-shortcuts-search">
                 <span>Search shortcuts</span>
                 <input
+                  id="keyboard-shortcuts-search"
                   type="search"
                   value={shortcutSearchQuery}
                   onChange={(event) => setShortcutSearchQuery(event.target.value)}
                   placeholder="Search by shortcut or action"
+                  autoComplete="off"
                   autoFocus
                 />
               </label>
-              <p className="app-shortcuts-modal__count" aria-live="polite">
+              <p className="app-shortcuts-modal__count" aria-live="polite" aria-atomic="true">
                 {shortcutResultCount === 1 ? '1 shortcut' : `${shortcutResultCount} shortcuts`}
               </p>
               {filteredKeyboardShortcutSections.length > 0 ? (
@@ -9278,14 +9407,14 @@ function App() {
                                 type="button"
                                 className="app-marker-manager__btn"
                                 onClick={() => handleSaveBusPreset(row.bus.id)}
-                                aria-label={`Save bus preset: ${row.bus.name}`}
+                                aria-label={`Save Preset for bus: ${row.bus.name}`}
                               >
                                 Save Preset
                               </button>
                               <select
                                 className="app-marker-manager__select"
                                 defaultValue=""
-                                aria-label={`Load preset for ${row.bus.name}`}
+                                aria-label={`Load Preset for bus: ${row.bus.name}`}
                                 onChange={(event) => {
                                   if (!event.target.value) return
                                   handleLoadBusPreset(row.bus.id, event.target.value)
@@ -9369,9 +9498,10 @@ function App() {
                   <dd>{pendingDeleteBusSends.length}</dd>
                 </div>
               </dl>
-              <label className="app-save-as-modal__field">
-                <span className="app-save-as-modal__label">Reassign sends to</span>
+              <label className="app-save-as-modal__field" htmlFor="delete-bus-reassign-target">
+                <span className="app-save-as-modal__label">Reassign sends target</span>
                 <select
+                  id="delete-bus-reassign-target"
                   className="app-save-as-modal__input"
                   value={deleteBusReassignTargetId}
                   aria-label="Reassign sends target"
@@ -9443,7 +9573,7 @@ function App() {
                 <p id="recording-countdown-title" className="recording-countdown__label">
                   Recording starts in
                 </p>
-                <div className="recording-countdown__value" aria-live="polite">
+                <div className="recording-countdown__value" aria-live="polite" aria-atomic="true">
                   {effectiveCountdownValue}
                 </div>
                 {recordingTargetLabel && (
@@ -9483,7 +9613,13 @@ function App() {
                   </div>
                 </div>
               ) : (
-                <Suspense fallback={<div className="workspace-loading">Loading Piano Roll…</div>}>
+                <Suspense
+                  fallback={
+                    <div className="workspace-loading" role="status" aria-live="polite">
+                      Loading Piano Roll…
+                    </div>
+                  }
+                >
                   <PianoRoll
                     selectedClip={selectedClip}
                     instrument={
@@ -9582,38 +9718,50 @@ function App() {
             )}
             {shouldShowWorkspaceInspector ? workspaceInspector : null}
           </div>
-          <div className="workspace-tabs">
-            <div className="workspace-tab-group" role="tablist" aria-label="Workspace tabs">
-              <button
-                className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
-                onClick={showTimelineTab}
-                type="button"
-              >
-                Timeline
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
-                onClick={showPianoRollTab}
-                type="button"
-              >
-                Piano Roll
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'drum' ? ' workspace-tab--active' : ''}`}
-                onClick={showDrumEditorTab}
-                type="button"
-              >
-                Drum Editor
-              </button>
-              <button
-                className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
-                onClick={showMixerTab}
-                type="button"
-              >
-                Mixer
-              </button>
-            </div>
-          </div>
+          <nav className="workspace-tabs" aria-label="Workspace views">
+            <ul className="workspace-tab-group">
+              <li>
+                <button
+                  className={`workspace-tab${activeTab === 'arrangement' ? ' workspace-tab--active' : ''}`}
+                  aria-current={activeTab === 'arrangement' ? 'page' : undefined}
+                  onClick={showTimelineTab}
+                  type="button"
+                >
+                  Timeline
+                </button>
+              </li>
+              <li>
+                <button
+                  className={`workspace-tab${activeTab === 'piano' ? ' workspace-tab--active' : ''}`}
+                  aria-current={activeTab === 'piano' ? 'page' : undefined}
+                  onClick={showPianoRollTab}
+                  type="button"
+                >
+                  Piano Roll
+                </button>
+              </li>
+              <li>
+                <button
+                  className={`workspace-tab${activeTab === 'drum' ? ' workspace-tab--active' : ''}`}
+                  aria-current={activeTab === 'drum' ? 'page' : undefined}
+                  onClick={showDrumEditorTab}
+                  type="button"
+                >
+                  Drum Editor
+                </button>
+              </li>
+              <li>
+                <button
+                  className={`workspace-tab${activeTab === 'mixer' ? ' workspace-tab--active' : ''}`}
+                  aria-current={activeTab === 'mixer' ? 'page' : undefined}
+                  onClick={showMixerTab}
+                  type="button"
+                >
+                  Mixer
+                </button>
+              </li>
+            </ul>
+          </nav>
           <TopBar
             key={timeSignatureControlResetKey}
             isPlaying={isPlaying}

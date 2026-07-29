@@ -134,7 +134,7 @@ export const TimelineContainer = memo(function TimelineContainer({
   if (timeline.tracks.length === 0) {
     return (
       <div className="daw-timeline-panel" role="region" aria-label="Timeline">
-        <div className="timeline-empty">
+        <div className="timeline-empty" role="status">
           <span className="timeline-hint">{emptyHint}</span>
         </div>
       </div>

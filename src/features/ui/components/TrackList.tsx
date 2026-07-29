@@ -37,75 +37,6 @@ const TRACK_COLORS = [
   'var(--accent-red)',
 ]
 
-const MIXER_STRIP_CONTROL_SELECTOR = [
-  'button:not(:disabled)',
-  '[role="slider"]',
-  'select:not(:disabled)',
-  'summary',
-  'input:not(:disabled)',
-  '[tabindex]:not([tabindex="-1"])',
-].join(',')
-
-const isTextEntryTarget = (target: HTMLElement): boolean => {
-  const tagName = target.tagName.toLowerCase()
-
-  return (
-    tagName === 'input' ||
-    tagName === 'select' ||
-    tagName === 'textarea' ||
-    target.isContentEditable ||
-    target.getAttribute('contenteditable') === 'true'
-  )
-}
-
-const shouldPreserveArrowKeyBehavior = (target: HTMLElement): boolean =>
-  Boolean(target.closest('[role="slider"]')) || isTextEntryTarget(target)
-
-const getMixerStripControls = (strip: HTMLElement): HTMLElement[] =>
-  Array.from(strip.querySelectorAll<HTMLElement>(MIXER_STRIP_CONTROL_SELECTOR)).filter(
-    (control) => control !== strip && !control.closest('.track-strip')?.isSameNode(control)
-  )
-
-const getClosestMixerStripControl = (target: HTMLElement): HTMLElement | null =>
-  target.closest<HTMLElement>(MIXER_STRIP_CONTROL_SELECTOR)
-
-const focusSiblingMixerStrip = (strip: HTMLElement, direction: 1 | -1): void => {
-  const panel = strip.closest('.daw-tracks-panel')
-  const strips = Array.from(
-    panel?.querySelectorAll<HTMLElement>('.track-strip[tabindex="0"]') ?? []
-  )
-  const currentIndex = strips.indexOf(strip)
-  if (currentIndex === -1 || strips.length === 0) return
-
-  const nextIndex = (currentIndex + direction + strips.length) % strips.length
-  strips[nextIndex]?.focus()
-}
-
-const focusMixerStripControl = (
-  strip: HTMLElement,
-  target: HTMLElement,
-  direction: 1 | -1
-): boolean => {
-  if (shouldPreserveArrowKeyBehavior(target)) return false
-
-  const controls = getMixerStripControls(strip)
-  if (controls.length === 0) return false
-
-  const currentControl = getClosestMixerStripControl(target)
-  const currentIndex = currentControl ? controls.indexOf(currentControl) : -1
-  const nextIndex =
-    currentIndex === -1
-      ? direction === 1
-        ? 0
-        : controls.length - 1
-      : Math.max(0, Math.min(controls.length - 1, currentIndex + direction))
-
-  if (nextIndex === currentIndex) return false
-
-  controls[nextIndex]?.focus()
-  return true
-}
-
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value))
 
@@ -642,7 +573,7 @@ export const TrackList = memo(
     }
 
     return (
-      <div className="daw-tracks-panel">
+      <ul className="daw-tracks-panel" aria-label="Mixer tracks">
         {tracks.length === 0 ? (
           <div className="mixer-search-empty" role="status">
             No tracks match
@@ -659,7 +590,7 @@ export const TrackList = memo(
             : ''
 
           return (
-            <div
+            <li
               className={`track-strip track-strip--${displayMode}${track.isArmed ? ' track-strip--armed' : ''}${track.frozen ? ' track-strip--frozen' : ''}${isFolder ? ` track-strip--folder track-strip--folder-${track.folderCollapsed ? 'collapsed' : 'expanded'}` : ''}${selectedTrackId === track.id ? ' track-strip--selected' : ''}${sendVisualization ? ` track-strip--send-highlight track-strip--send-${sendVisualization.role ?? 'source'}` : ''}`}
               key={track.id}
               data-send-role={sendVisualization ? (sendVisualization.role ?? 'source') : undefined}
@@ -677,38 +608,14 @@ export const TrackList = memo(
               onClick={() => onSelectTrack?.(track.id)}
               onMouseEnter={() => onTrackHover?.(track.id)}
               onMouseLeave={() => onTrackHover?.(null)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Tab') {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  focusSiblingMixerStrip(e.currentTarget, e.shiftKey ? -1 : 1)
-                  return
-                }
-
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault()
-                  onSelectTrack?.(track.id)
-                  return
-                }
-
-                if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-                  const didFocusControl = focusMixerStripControl(
-                    e.currentTarget,
-                    e.target as HTMLElement,
-                    e.key === 'ArrowDown' ? 1 : -1
-                  )
-
-                  if (didFocusControl) {
-                    e.preventDefault()
-                    e.stopPropagation()
-                  }
-                }
-              }}
             >
-              <div className="track-strip__name">
-                <div
+              <button
+                className="track-strip__name"
+                type="button"
+                aria-label={`Select track: ${track.name}`}
+                aria-pressed={selectedTrackId === track.id}
+              >
+                <span
                   className="track-strip__color-bar"
                   style={{
                     backgroundColor: trackColor,
@@ -726,7 +633,6 @@ export const TrackList = memo(
                     className="track-strip__frozen"
                     title="Track is frozen"
                     aria-label="Track is frozen"
-                    onClick={(event) => event.stopPropagation()}
                   >
                     <Snowflake size={12} strokeWidth={2.2} aria-hidden="true" />
                     Frozen
@@ -741,7 +647,7 @@ export const TrackList = memo(
                     {sendAmountLabel}
                   </span>
                 ) : null}
-              </div>
+              </button>
 
               <div className="track-strip__body">
                 <div className="track-strip__section track-strip__section--utilities">
@@ -895,7 +801,7 @@ export const TrackList = memo(
                         } as CSSProperties
 
                         return (
-                          <label className="mixer-send" key={send.id}>
+                          <div className="mixer-send" key={send.id}>
                             <span className="mixer-send__header">
                               <span className="mixer-send__destination" style={destinationStyle}>
                                 <span className="mixer-send__destination-chip" aria-hidden="true" />
@@ -910,12 +816,13 @@ export const TrackList = memo(
                               label={`${track.name} send to ${destinationLabel}`}
                               onChange={(level) => onSendLevelChange?.(track.id, send.id, level)}
                             />
-                            <span
+                            <fieldset
                               className="mixer-send__mode"
-                              role="group"
-                              aria-label={`${track.name} ${destinationLabel} send mode`}
                               onKeyDown={handleSendModeKeyDown}
                             >
+                              <legend className="sr-only">
+                                {track.name} {destinationLabel} send mode
+                              </legend>
                               {(['pre', 'post'] as const).map((mode) => (
                                 <button
                                   className={`mixer-send__mode-option${currentSendMode === mode ? ' mixer-send__mode-option--active' : ''}`}
@@ -932,8 +839,8 @@ export const TrackList = memo(
                                   {mode.toUpperCase()}
                                 </button>
                               ))}
-                            </span>
-                          </label>
+                            </fieldset>
+                          </div>
                         )
                       })
                     ) : (
@@ -944,8 +851,9 @@ export const TrackList = memo(
                         <Route size={13} strokeWidth={2.1} aria-hidden="true" />
                         Output
                       </div>
-                      <label className="mixer-routing-row">
+                      <label className="mixer-routing-row" htmlFor={`track-output-${track.id}`}>
                         <select
+                          id={`track-output-${track.id}`}
                           className="mixer-routing-select"
                           value={track.outputChannelId}
                           title={`Output: ${
@@ -985,8 +893,11 @@ export const TrackList = memo(
                     </summary>
                     <div className="track-strip__eq-controls">
                       <div className="track-strip__eq-band">
-                        <label className="track-strip__label">Low</label>
+                        <label className="track-strip__label" htmlFor={`track-eq-low-${track.id}`}>
+                          Low
+                        </label>
                         <input
+                          id={`track-eq-low-${track.id}`}
                           type="range"
                           min="-12"
                           max="12"
@@ -1003,8 +914,11 @@ export const TrackList = memo(
                         />
                       </div>
                       <div className="track-strip__eq-band">
-                        <label className="track-strip__label">Mid</label>
+                        <label className="track-strip__label" htmlFor={`track-eq-mid-${track.id}`}>
+                          Mid
+                        </label>
                         <input
+                          id={`track-eq-mid-${track.id}`}
                           type="range"
                           min="-12"
                           max="12"
@@ -1021,8 +935,11 @@ export const TrackList = memo(
                         />
                       </div>
                       <div className="track-strip__eq-band">
-                        <label className="track-strip__label">High</label>
+                        <label className="track-strip__label" htmlFor={`track-eq-high-${track.id}`}>
+                          High
+                        </label>
                         <input
+                          id={`track-eq-high-${track.id}`}
                           type="range"
                           min="-12"
                           max="12"
@@ -1042,10 +959,10 @@ export const TrackList = memo(
                   </details>
                 ) : null}
               </div>
-            </div>
+            </li>
           )
         })}
-      </div>
+      </ul>
     )
   }
 )

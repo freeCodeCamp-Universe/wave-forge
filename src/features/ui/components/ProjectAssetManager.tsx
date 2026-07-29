@@ -61,7 +61,7 @@ export const ProjectAssetManager = ({
           </h2>
         </div>
 
-        <div className="asset-manager__summary" aria-live="polite">
+        <div className="asset-manager__summary" role="status" aria-live="polite" aria-atomic="true">
           <span>{assets.length} assets</span>
           <span>{unusedCount} unused</span>
           <span>{missingCount} missing</span>
@@ -85,11 +85,17 @@ export const ProjectAssetManager = ({
             <tbody>
               {isLoading ? (
                 <tr>
-                  <td colSpan={9}>Loading assets...</td>
+                  <td colSpan={9}>
+                    <span role="status" aria-live="polite">
+                      Loading assets...
+                    </span>
+                  </td>
                 </tr>
               ) : assets.length === 0 ? (
                 <tr>
-                  <td colSpan={9}>No project audio assets.</td>
+                  <td colSpan={9}>
+                    <span role="status">No project audio assets.</span>
+                  </td>
                 </tr>
               ) : (
                 assets.map((asset) => (

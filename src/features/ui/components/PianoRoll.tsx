@@ -2279,6 +2279,59 @@ const PianoRoll = ({
     ]
   )
 
+  const selectNoteFromKeyboard = useCallback(
+    (note: MidiNote, event: React.KeyboardEvent<HTMLElement>, audition = false) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return
+
+      event.preventDefault()
+      event.stopPropagation()
+
+      const existingSelection =
+        targetSelectedNoteIds.length > 0
+          ? targetSelectedNoteIds
+          : selectedNoteId
+            ? [selectedNoteId]
+            : []
+      const isToggleSelection = event.metaKey || event.ctrlKey
+      const isAdditiveSelection = event.shiftKey
+      let nextSelection: string[]
+
+      if (isToggleSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection.filter((noteId) => noteId !== note.id)
+          : [...existingSelection, note.id]
+      } else if (isAdditiveSelection) {
+        nextSelection = existingSelection.includes(note.id)
+          ? existingSelection
+          : [...existingSelection, note.id]
+      } else if (existingSelection.length > 1 && existingSelection.includes(note.id)) {
+        nextSelection = existingSelection
+      } else {
+        nextSelection = [note.id]
+      }
+
+      selectNoteIds(nextSelection)
+      if (audition && nextSelection.includes(note.id)) {
+        auditionNote(note.pitch, getMidiVelocityValue(note.velocity))
+      }
+    },
+    [auditionNote, selectNoteIds, selectedNoteId, targetSelectedNoteIds]
+  )
+
+  const handleNoteKeyboardSelect = useCallback(
+    (note: MidiNote) => (event: React.KeyboardEvent<HTMLDivElement>) => {
+      selectNoteFromKeyboard(note, event, true)
+    },
+    [selectNoteFromKeyboard]
+  )
+
+  const handleVelocityKeyboardSelect = useCallback(
+    (note: MidiNote) => (event: React.KeyboardEvent<HTMLDivElement>) => {
+      selectNoteFromKeyboard(note, event)
+    },
+    [selectNoteFromKeyboard]
+  )
+
   const handleMouseMove = useCallback(
     (e: React.MouseEvent) => {
       const paintState = velocityPaintStateRef.current
@@ -2794,7 +2847,9 @@ const PianoRoll = ({
         tagName === 'INPUT' ||
         tagName === 'TEXTAREA' ||
         tagName === 'SELECT' ||
-        target?.isContentEditable
+        target?.isContentEditable ||
+        target?.contentEditable === 'true' ||
+        target?.getAttribute('contenteditable') === 'true'
       if (isTextEntry || targetSelectedNoteIds.length === 0) return
 
       const key = event.key.toLowerCase()
@@ -3036,7 +3091,9 @@ const PianoRoll = ({
   if (!selectedClip) {
     return (
       <div className="piano-roll">
-        <div className="piano-roll__empty">Select a MIDI clip to edit notes</div>
+        <div className="piano-roll__empty" role="status">
+          Select a MIDI clip to edit notes
+        </div>
       </div>
     )
   }
@@ -3044,7 +3101,9 @@ const PianoRoll = ({
   if (selectedClip.type !== 'midi') {
     return (
       <div className="piano-roll">
-        <div className="piano-roll__empty">Selected clip is an audio clip</div>
+        <div className="piano-roll__empty" role="status">
+          Selected clip is an audio clip
+        </div>
       </div>
     )
   }
@@ -3688,7 +3747,11 @@ const PianoRoll = ({
             Clear Preview
           </button>
           {previewMidiNotes ? (
-            <span className="piano-roll__status" title="MIDI transform preview active">
+            <span
+              className="piano-roll__status"
+              title="MIDI transform preview active"
+              role="status"
+            >
               Preview active
             </span>
           ) : null}
@@ -3696,7 +3759,9 @@ const PianoRoll = ({
       ) : null}
 
       {notes.length === 0 && (
-        <div className="piano-roll__empty-hint">No notes yet. Click in the grid to add one.</div>
+        <div className="piano-roll__empty-hint" role="status">
+          No notes yet. Click in the grid to add one.
+        </div>
       )}
 
       <div
@@ -3822,6 +3887,9 @@ const PianoRoll = ({
               const drumNoteClassName = isDrumMode
                 ? ` piano-roll__note--drum-hit piano-roll__note--drum-${getPianoRollDrumNoteClassName(note.pitch)}`
                 : ''
+              const noteLabel = isDrumMode
+                ? getPianoRollDrumName(note.pitch)
+                : getPitchName(note.pitch)
               return (
                 <div
                   key={note.id}
@@ -3836,7 +3904,12 @@ const PianoRoll = ({
                       '--note-probability': probability / 100,
                     } as CSSProperties
                   }
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`${isDrumMode ? 'Drum note' : 'MIDI note'} ${noteLabel}, beat ${note.startBeat + 1}`}
+                  aria-pressed={isSelected}
                   onMouseDown={handleNoteMouseDown(note, 'move')}
+                  onKeyDown={handleNoteKeyboardSelect(note)}
                   onContextMenu={(event) => handleNoteContextMenu(event, note.id)}
                   onDoubleClick={() => handleDeleteNote(note.id)}
                   title={
@@ -3895,6 +3968,9 @@ const PianoRoll = ({
               const isHovered = hoveredVelocityNoteId === note.id
               const isPainted = paintedVelocityNoteIds.includes(note.id)
               const isPreviewed = previewNoteById.has(note.id)
+              const noteLabel = isDrumMode
+                ? getPianoRollDrumName(note.pitch)
+                : getPitchName(note.pitch)
               return (
                 <div
                   key={`velocity-${note.id}`}
@@ -3907,7 +3983,12 @@ const PianoRoll = ({
                     width: VELOCITY_BAR_WIDTH,
                     height,
                   }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Velocity ${velocity} for ${noteLabel}, beat ${note.startBeat + 1}`}
+                  aria-pressed={isSelected}
                   onMouseDown={handleVelocityMouseDown(note)}
+                  onKeyDown={handleVelocityKeyboardSelect(note)}
                   onMouseEnter={(event) => {
                     setHoveredVelocityNoteId(note.id)
                     updateVelocityTooltip(event, velocity, isSelected)

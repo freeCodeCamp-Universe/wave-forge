@@ -11,6 +11,8 @@ export function ProjectComplexityStatus({ report }: ProjectComplexityStatusProps
     <section
       className={`project-complexity project-complexity--${report.tier}`}
       aria-label="Project complexity"
+      role="status"
+      aria-atomic="true"
     >
       <div className="project-complexity__summary">
         <span className="project-complexity__tier">{report.label}</span>

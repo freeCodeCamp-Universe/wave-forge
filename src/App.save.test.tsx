@@ -239,11 +239,13 @@ describe('App file menu save with playable project content', () => {
     render(<App />)
 
     const settingsDialog = openProjectSettings()
-    fireEvent.change(screen.getByLabelText('Project Author'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /Project Author/ }), {
       target: { value: 'Jessica Wilkins' },
     })
-    fireEvent.change(screen.getByLabelText('Genre'), { target: { value: 'Techno' } })
-    fireEvent.change(screen.getByLabelText('Notes'), {
+    fireEvent.change(screen.getByRole('textbox', { name: /Genre/ }), {
+      target: { value: 'Techno' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: /Notes/ }), {
       target: { value: 'Export-ready arrangement.' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -356,7 +358,7 @@ describe('App file menu save with playable project content', () => {
 
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
-    fireEvent.change(screen.getByLabelText('Auto-save interval'), {
+    fireEvent.change(screen.getByRole('combobox', { name: /Auto-save interval/ }), {
       target: { value: '0' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
@@ -376,7 +378,7 @@ describe('App file menu save with playable project content', () => {
 
     openFileMenu()
     fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
-    fireEvent.change(screen.getByLabelText('Auto-save interval'), {
+    fireEvent.change(screen.getByRole('combobox', { name: /Auto-save interval/ }), {
       target: { value: '30' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))

@@ -641,13 +641,13 @@ describe('PianoRoll', () => {
   it('asks the user to select a MIDI clip when no clip is selected', () => {
     render(<PianoRoll selectedClip={null} onUpdateMidiNotes={vi.fn()} />)
 
-    expect(screen.getByText('Select a MIDI clip to edit notes')).toBeInTheDocument()
+    expect(screen.getByText('Select a MIDI clip to edit notes')).toHaveAttribute('role', 'status')
   })
 
   it('treats selected clips without a MIDI type as audio clips', () => {
     render(<PianoRoll selectedClip={audioClip} onUpdateMidiNotes={vi.fn()} />)
 
-    expect(screen.getByText('Selected clip is an audio clip')).toBeInTheDocument()
+    expect(screen.getByText('Selected clip is an audio clip')).toHaveAttribute('role', 'status')
   })
 
   it('renders the selected MIDI clip notes', () => {
@@ -845,6 +845,18 @@ describe('PianoRoll', () => {
     fireEvent.mouseDown(note)
 
     expect(note).toHaveClass('piano-roll__note--selected')
+  })
+
+  it('selects a note with keyboard activation', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const note = screen.getByRole('button', { name: /MIDI note C4, beat 1/i })
+    note.focus()
+    fireEvent.keyDown(note, { key: 'Enter' })
+
+    expect(note).toHaveFocus()
+    expect(note).toHaveClass('piano-roll__note--selected')
+    expect(note).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('shows a visual indicator for notes below 100% probability', () => {
@@ -1125,7 +1137,7 @@ describe('PianoRoll', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
 
     expect(onUpdateMidiNotes).not.toHaveBeenCalled()
-    expect(screen.getByText('Preview active')).toBeInTheDocument()
+    expect(screen.getByText('Preview active')).toHaveAttribute('role', 'status')
     expect(screen.getByTitle('Velocity 75')).toHaveClass(
       'piano-roll__velocity-bar--transform-preview'
     )
@@ -2521,6 +2533,21 @@ describe('PianoRoll', () => {
     expect(onUpdateMidiNotes).not.toHaveBeenCalled()
   })
 
+  it('does not run note deletion shortcuts from contenteditable fields', () => {
+    const onUpdateMidiNotes = vi.fn()
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
+
+    fireEvent.mouseDown(screen.getByTitle('Double-click to delete'))
+
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    document.querySelector('.piano-roll')!.append(editor)
+    fireEvent.keyDown(editor, { key: 'Backspace' })
+    editor.remove()
+
+    expect(onUpdateMidiNotes).not.toHaveBeenCalled()
+  })
+
   it('opens the custom clear notes modal before clearing notes', () => {
     const onUpdateMidiNotes = vi.fn()
     render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={onUpdateMidiNotes} />)
@@ -2625,12 +2652,14 @@ describe('PianoRoll', () => {
       <PianoRoll selectedClip={{ ...editableMidiClip, notes: [] }} onUpdateMidiNotes={vi.fn()} />
     )
 
-    expect(screen.getByText('No notes yet. Click in the grid to add one.')).toHaveClass(
+    const emptyHint = screen.getByText('No notes yet. Click in the grid to add one.')
+    expect(emptyHint).toHaveAttribute('role', 'status')
+    expect(emptyHint).toHaveClass(
       'piano-roll__empty-hint'
     )
     expect(screen.queryByText('Select a note to inspect MIDI values')).not.toBeInTheDocument()
     expect(document.querySelector('.piano-roll__grid')).not.toContainElement(
-      screen.getByText('No notes yet. Click in the grid to add one.')
+      emptyHint
     )
   })
 
@@ -2778,6 +2807,19 @@ describe('PianoRoll', () => {
 
     expect(screen.getByTitle('Double-click to delete')).toHaveClass('piano-roll__note--selected')
     expect(screen.getByTitle('Velocity 102')).toHaveClass('piano-roll__velocity-bar--selected')
+  })
+
+  it('selects the note from its velocity bar with keyboard activation', () => {
+    render(<PianoRoll selectedClip={editableMidiClip} onUpdateMidiNotes={vi.fn()} />)
+
+    const velocityBar = screen.getByRole('button', { name: /Velocity 102 for C4, beat 1/i })
+    velocityBar.focus()
+    fireEvent.keyDown(velocityBar, { key: ' ' })
+
+    expect(velocityBar).toHaveFocus()
+    expect(screen.getByTitle('Double-click to delete')).toHaveClass('piano-roll__note--selected')
+    expect(velocityBar).toHaveClass('piano-roll__velocity-bar--selected')
+    expect(velocityBar).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('updates note velocity by dragging a velocity bar', () => {

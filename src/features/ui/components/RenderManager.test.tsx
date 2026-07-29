@@ -32,7 +32,8 @@ describe('RenderManager', () => {
     render(<RenderManager jobs={[activeJob, completeJob]} onCancelJob={vi.fn()} />)
 
     expect(screen.getByRole('heading', { name: 'Render Manager' })).toBeInTheDocument()
-    expect(screen.getByText('1 active · 1 complete')).toBeInTheDocument()
+    expect(screen.getByText('1 active · 1 complete')).toHaveAttribute('role', 'status')
+    expect(screen.getByText('1 active · 1 complete')).toHaveAttribute('aria-atomic', 'true')
     expect(screen.getByText('WAV Export')).toBeInTheDocument()
     expect(screen.getByText('Freeze')).toBeInTheDocument()
     expect(screen.getByRole('progressbar', { name: 'Export mix progress' })).toHaveAttribute(
@@ -43,6 +44,8 @@ describe('RenderManager', () => {
 
     const completeRow = screen.getByText('Freeze Bass').closest<HTMLElement>('[role="listitem"]')
     expect(completeRow).not.toBeNull()
+    expect(within(completeRow!).getByText('complete')).toHaveAttribute('role', 'status')
+    expect(within(completeRow!).getByText('complete')).toHaveAttribute('aria-atomic', 'true')
     expect(within(completeRow!).queryByRole('button', { name: /Cancel/ })).not.toBeInTheDocument()
   })
 

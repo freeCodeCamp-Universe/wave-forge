@@ -129,12 +129,17 @@ const SendSlots = ({ channel, mixerState, onChangeMixerState }: ChannelStripProp
           send.destinationChannelId
 
         return (
-          <label className="mixer-send" key={send.id}>
+          <label
+            className="mixer-send"
+            htmlFor={`mixer-send-${channel.id}-${send.id}`}
+            key={send.id}
+          >
             <span>
               {destinationLabel}
               <em>{send.mode === 'pre' ? 'Pre' : 'Post'}</em>
             </span>
             <input
+              id={`mixer-send-${channel.id}-${send.id}`}
               type="range"
               min="0"
               max="1"
@@ -214,9 +219,10 @@ export const ChannelStrip = memo(
           onChangeMixerState={onChangeMixerState}
         />
 
-        <label className="mixer-channel__control">
+        <label className="mixer-channel__control" htmlFor={`mixer-output-${channel.id}`}>
           <span className="track-strip__label">Output</span>
           <select
+            id={`mixer-output-${channel.id}`}
             className="mixer-routing-select"
             value={channel.outputChannelId}
             aria-label={`${channel.name} output routing`}
@@ -243,9 +249,10 @@ export const ChannelStrip = memo(
           />
         </div>
 
-        <label className="mixer-channel__control">
+        <label className="mixer-channel__control" htmlFor={`mixer-pan-${channel.id}`}>
           <span className="track-strip__label">Pan</span>
           <input
+            id={`mixer-pan-${channel.id}`}
             className="track-pan-slider"
             type="range"
             min="-1"

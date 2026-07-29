@@ -241,7 +241,7 @@ describe('TrackList', () => {
     )
   })
 
-  it('navigates mixer strips with Tab and Shift+Tab and selects the focused strip with Enter', () => {
+  it('selects mixer strips with native track selection buttons', () => {
     const onSelectTrack = vi.fn()
     render(
       <TrackList
@@ -254,40 +254,11 @@ describe('TrackList', () => {
       />
     )
 
-    const firstStrip = screen.getByText('Track 1').closest('.track-strip') as HTMLElement
-    const secondStrip = screen.getByText('Track 2').closest('.track-strip') as HTMLElement
-    const thirdStrip = screen.getByText('Track 3').closest('.track-strip') as HTMLElement
+    const thirdTrackButton = screen.getByRole('button', { name: 'Select track: Track 3' })
+    thirdTrackButton.focus()
+    fireEvent.click(thirdTrackButton)
 
-    firstStrip.focus()
-    fireEvent.keyDown(firstStrip, { key: 'Tab' })
-    expect(secondStrip).toHaveFocus()
-
-    fireEvent.keyDown(secondStrip, { key: 'Tab', shiftKey: true })
-    expect(firstStrip).toHaveFocus()
-
-    fireEvent.keyDown(firstStrip, { key: 'Tab', shiftKey: true })
-    expect(thirdStrip).toHaveFocus()
-
-    fireEvent.keyDown(thirdStrip, { key: 'Enter' })
     expect(onSelectTrack).toHaveBeenCalledWith('track-3')
-  })
-
-  it('moves through mixer strip controls with ArrowUp and ArrowDown', () => {
-    render(<TrackList tracks={[createTrack({ id: 'track-1', name: 'Track 1' })]} />)
-
-    const strip = screen.getByText('Track 1').closest('.track-strip') as HTMLElement
-    const arm = screen.getByRole('button', { name: 'Arm track for recording: Track 1' })
-    const mute = screen.getByRole('button', { name: 'Mute Track 1' })
-
-    strip.focus()
-    fireEvent.keyDown(strip, { key: 'ArrowDown' })
-    expect(arm).toHaveFocus()
-
-    fireEvent.keyDown(arm, { key: 'ArrowDown' })
-    expect(mute).toHaveFocus()
-
-    fireEvent.keyDown(mute, { key: 'ArrowUp' })
-    expect(arm).toHaveFocus()
   })
 
   it('preserves slider arrow key behavior inside mixer strips', () => {

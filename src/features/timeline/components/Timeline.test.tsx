@@ -270,7 +270,7 @@ describe('Timeline track controls', () => {
 
     const trackHeader = screen.getByRole('button', { name: 'Select track: Track 1' })
     const trackName = within(trackHeader).getByText('Track 1')
-    const trackTop = trackHeader.querySelector('.timeline-track-controls__top')
+    const trackTop = trackHeader.closest('.timeline-track-controls__top')
 
     expect(trackName).toBeInTheDocument()
     expect(trackName.tagName).toBe('SPAN')

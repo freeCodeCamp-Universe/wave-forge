@@ -4,6 +4,7 @@
   --gray-80: #2a2a40;
   --gray-75: #3b3b4f;
   --gray-45: #858591;
+  --gray-30: #b7b7c3;
   --gray-15: #d0d0d5;
   --gray-10: #dfdfe2;
   --gray-05: #f5f6f7;
@@ -44,12 +45,12 @@ html[data-theme='dark'] {
   --wf-surface-elevated: var(--gray-80);
   --wf-surface-hover: var(--gray-75);
   --wf-border: var(--gray-75);
-  --wf-border-subtle: rgba(59, 59, 79, 0.72);
+  --wf-border-subtle: rgba(208, 208, 213, 0.44);
   --wf-border-strong: var(--gray-15);
 
   --wf-text-primary: var(--gray-00);
   --wf-text-secondary: var(--gray-10);
-  --wf-text-muted: var(--gray-45);
+  --wf-text-muted: var(--gray-30);
   --wf-focus-ring: #198eee;
 
   --wf-menu-background: var(--gray-85);
@@ -57,7 +58,7 @@ html[data-theme='dark'] {
   --wf-menu-hover: var(--gray-80);
   --wf-menu-border: var(--gray-75);
   --wf-menu-text: var(--gray-10);
-  --wf-menu-text-muted: var(--gray-45);
+  --wf-menu-text-muted: var(--gray-30);
   --wf-menu-shadow: 0 12px 28px rgba(0, 0, 0, 0.44);
 
   --wf-dialog-backdrop: rgba(10, 10, 35, 0.82);
@@ -273,7 +274,7 @@ html[data-theme='light'] {
   --wf-surface-elevated: var(--gray-10);
   --wf-surface-hover: var(--gray-15);
   --wf-border: var(--gray-75);
-  --wf-border-subtle: rgba(59, 59, 79, 0.32);
+  --wf-border-subtle: rgba(59, 59, 79, 0.62);
   --wf-border-strong: var(--gray-90);
 
   --wf-text-primary: var(--gray-90);
@@ -564,11 +565,12 @@ body {
 
 a {
   color: var(--highlight-color);
-  text-decoration: none;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 a:hover {
-  text-decoration: underline;
+  text-decoration-thickness: 0.12em;
 }
 
 :focus-visible {

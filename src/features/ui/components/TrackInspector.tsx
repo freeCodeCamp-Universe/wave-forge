@@ -905,7 +905,9 @@ const TrackInspector = ({
         </label>
 
         {isInspectorSearching && !hasInspectorSearchResults ? (
-          <div className="track-inspector-search__empty">No inspector matches</div>
+          <div className="track-inspector-search__empty" role="status">
+            No inspector matches
+          </div>
         ) : null}
 
         {overviewMatchesSearch && (
@@ -1115,7 +1117,7 @@ const TrackInspector = ({
                 })}
 
                 {visibleActiveDevices.length === 0 && (
-                  <div className="device-chain__empty">
+                  <div className="device-chain__empty" role="status">
                     <span className="device-chain__drop-hint">Add audio effects to this track</span>
                   </div>
                 )}
@@ -1682,7 +1684,9 @@ const TrackInspector = ({
                       )
                     })
                   ) : (
-                    <span className="routing-panel__empty">No sends assigned</span>
+                    <span className="routing-panel__empty" role="status">
+                      No sends assigned
+                    </span>
                   )}
                 </div>
 

@@ -385,7 +385,7 @@ export function AppHeader({
                 />
                 <DropdownItem
                   label="Export Project JSON"
-                  icon={<FileJson size={14} strokeWidth={2} />}
+                  icon={<FileJson size={14} strokeWidth={2} aria-hidden="true" />}
                   onClick={() => handleItem(onExportProjectFile)}
                 />
                 <DropdownSeparator />

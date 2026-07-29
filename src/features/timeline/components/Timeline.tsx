@@ -8,7 +8,14 @@ import {
   type PointerEvent as ReactPointerEvent,
   type RefObject,
 } from 'react'
-import { ChevronDown, MapPin, Search, SendHorizontal, ZoomIn, ZoomOut } from 'lucide-react'
+import {
+  ChevronDown,
+  MapPin,
+  Search,
+  SendHorizontal,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import {
   TimelineCanvas,
   TRACK_HEADER_WIDTH,
@@ -477,12 +484,15 @@ export const Timeline = ({
     [onSelectTrack]
   )
 
-  const getTrackDropIndex = useCallback((event: DragEvent, trackIndex: number): number => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    return event.clientY < rect.top + rect.height / 2 ? trackIndex : trackIndex + 1
-  }, [])
+  const getTrackDropIndex = useCallback(
+    (event: DragEvent<HTMLElement>, trackIndex: number): number => {
+      const rect = event.currentTarget.getBoundingClientRect()
+      return event.clientY < rect.top + rect.height / 2 ? trackIndex : trackIndex + 1
+    },
+    []
+  )
 
-  const handleTrackDragStart = useCallback((event: DragEvent, trackId: string) => {
+  const handleTrackDragStart = useCallback((event: DragEvent<HTMLElement>, trackId: string) => {
     if (shouldBlockTrackDrag(event.target, event.currentTarget)) {
       event.preventDefault()
       event.stopPropagation()
@@ -495,7 +505,7 @@ export const Timeline = ({
   }, [])
 
   const handleTrackDragOver = useCallback(
-    (event: DragEvent, trackIndex: number) => {
+    (event: DragEvent<HTMLElement>, trackIndex: number) => {
       const sourceTrackId =
         trackDragState?.sourceTrackId || event.dataTransfer.getData('application/x-waveforge-track')
       if (!sourceTrackId) return
@@ -508,7 +518,7 @@ export const Timeline = ({
   )
 
   const handleTrackDrop = useCallback(
-    (event: DragEvent, trackIndex: number) => {
+    (event: DragEvent<HTMLElement>, trackIndex: number) => {
       const sourceTrackId =
         trackDragState?.sourceTrackId || event.dataTransfer.getData('application/x-waveforge-track')
       if (!sourceTrackId || !onTimelineChange) return
@@ -618,7 +628,9 @@ export const Timeline = ({
 
   const handleClipLoopResize = useCallback(
     (clipId: string, newDuration: TimePosition) => {
-      const clip = timeline.tracks.flatMap((track) => track.clips).find((item) => item.id === clipId)
+      const clip = timeline.tracks
+        .flatMap((track) => track.clips)
+        .find((item) => item.id === clipId)
       if (!clip) return
 
       onClipChange?.(clipId, {
@@ -764,7 +776,7 @@ export const Timeline = ({
     : 0
 
   const handleTrackSampleDrop = useCallback(
-    (trackId: string, event: DragEvent<HTMLDivElement>) => {
+    (trackId: string, event: DragEvent<HTMLElement>) => {
       const track = timeline.tracks.find((item) => item.id === trackId)
       if (track?.type !== 'midi') return
 
@@ -781,7 +793,7 @@ export const Timeline = ({
   )
 
   const handleTrackAudioDrop = useCallback(
-    (trackId: string, event: DragEvent<HTMLDivElement>) => {
+    (trackId: string, event: DragEvent<HTMLElement>) => {
       if (!onAudioFilesDrop) return false
 
       const files = Array.from(event.dataTransfer.files).filter((item) =>
@@ -876,7 +888,7 @@ export const Timeline = ({
             <option key={name} value={name} />
           ))}
         </datalist>
-        <div className="timeline-track-controls" aria-label="Timeline track controls">
+        <ol className="timeline-track-controls" aria-label="Timeline track controls">
           {visibleTracks.map(({ track, index, depth }) => {
             const quickSendControls = quickSendControlsByTrackId[track.id]
             const quickSendDestinations = quickSendControls?.destinations ?? []
@@ -928,12 +940,12 @@ export const Timeline = ({
               trackDragState?.sourceTrackId !== track.id && trackDragState?.dropIndex === index + 1
 
             return (
-              <div
+              <li
                 key={track.id}
                 className="timeline-track-controls__track"
                 style={{ top: trackTop } as CSSProperties}
               >
-                <div
+                <article
                   className={`timeline-track-controls__row${automationVisible && !isFolderTrack(track) ? ' timeline-track-controls__row--automation-visible' : ''}${track.isArmed ? ' timeline-track-controls__row--armed' : ''}${isFolderTrack(track) ? ' timeline-track-controls__row--folder' : ''}${selectedTrackId === track.id ? ' timeline-track-controls__row--selected' : ''}${dropBefore ? ' timeline-track-controls__row--drop-before' : ''}${dropAfter ? ' timeline-track-controls__row--drop-after' : ''}`}
                   style={
                     {
@@ -951,10 +963,7 @@ export const Timeline = ({
                     handleTrackSelect(track.id)
                     onTrackContextMenu?.(event, track.id)
                   }}
-                  role="button"
-                  tabIndex={0}
-                  aria-label={`Select track: ${track.name}`}
-                  aria-pressed={selectedTrackId === track.id}
+                  aria-labelledby={`timeline-track-${track.id}-name`}
                   onDragOver={(event) => {
                     if (trackDragState?.sourceTrackId) {
                       handleTrackDragOver(event, index)
@@ -980,34 +989,29 @@ export const Timeline = ({
                     }
                     handleTrackSampleDrop(track.id, event)
                   }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault()
-                      handleTrackSelect(track.id)
-                    }
-                  }}
                 >
-                  <div
-                    className="timeline-track-controls__top"
-                    onClick={(event) => {
-                      event.stopPropagation()
-                      handleTrackSelect(track.id)
-                    }}
-                  >
-                    <span className="timeline-track-controls__color" aria-hidden="true" />
-                    <span className="timeline-track-controls__name" title={track.name}>
-                      <span
-                        className="timeline-track-controls__indent"
-                        style={{ width: `${depth * 12}px` }}
-                        aria-hidden="true"
-                      />
-                      {track.name}
-                      {isFolderTrack(track) ? (
-                        <span className="timeline-track-controls__folder-count">
-                          {getFolderChildTrackIds(timeline.tracks, track.id).length}
-                        </span>
-                      ) : null}
-                    </span>
+                  <div className="timeline-track-controls__top">
+                    <button
+                      type="button"
+                      className="timeline-track-controls__name"
+                      aria-label={`Select track: ${track.name}`}
+                      aria-pressed={selectedTrackId === track.id}
+                    >
+                      <span className="timeline-track-controls__color" aria-hidden="true" />
+                      <span id={`timeline-track-${track.id}-name`} title={track.name}>
+                        <span
+                          className="timeline-track-controls__indent"
+                          style={{ width: `${depth * 12}px` }}
+                          aria-hidden="true"
+                        />
+                        {track.name}
+                        {isFolderTrack(track) ? (
+                          <span className="timeline-track-controls__folder-count">
+                            {getFolderChildTrackIds(timeline.tracks, track.id).length}
+                          </span>
+                        ) : null}
+                      </span>
+                    </button>
                     {!isFolderTrack(track) && quickSendDestinations.length > 0 ? (
                       <button
                         type="button"
@@ -1393,7 +1397,7 @@ export const Timeline = ({
                       </div>
                     </div>
                   ) : null}
-                </div>
+                </article>
                 {automationVisible
                   ? laneTargets.map((target, laneIndex) => {
                       const height = getAutomationLaneHeight(timeline, target, laneIndex)
@@ -1423,10 +1427,10 @@ export const Timeline = ({
                       )
                     })
                   : null}
-              </div>
+              </li>
             )
           })}
-        </div>
+        </ol>
         <TimelineCanvas
           timeline={timeline}
           viewport={viewport}

@@ -41,7 +41,7 @@ describe('mobile workspace inspector layout CSS', () => {
     expect(compactWorkspaceBlock).toContain('width: 100%;')
     expect(compactWorkspaceBlock).toContain('flex: 0 0 auto;')
     expect(compactWorkspaceBlock).toContain('border-left: 0;')
-    expect(compactWorkspaceBlock).toContain('border-top: 1px solid var(--border-color);')
+    expect(compactWorkspaceBlock).toContain('border-top: 1px solid var(--wf-border);')
     expect(compactWorkspaceBlock).toContain('overflow-y: auto;')
   })
 

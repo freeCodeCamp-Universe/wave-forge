@@ -406,6 +406,15 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
   .theme-toggle__option,
   .theme-toggle__thumb {
     transition: none;
@@ -438,6 +447,15 @@
   padding: 1rem;
 }
 
+dialog.app-confirm-modal {
+  margin: auto;
+  color: var(--wf-modal-text);
+}
+
+dialog.app-confirm-modal::backdrop {
+  background: var(--wf-modal-backdrop);
+}
+
 .app-confirm-modal__title {
   margin: 0 0 0.5rem;
   color: var(--wf-modal-text);
@@ -454,6 +472,7 @@
 
 .app-confirm-modal__actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1rem;
@@ -465,6 +484,7 @@
 }
 
 .app-confirm-modal__btn {
+  max-width: 100%;
   border: 1px solid var(--wf-modal-border);
   border-radius: 4px;
   background: var(--wf-secondary-background);
@@ -473,6 +493,7 @@
   font-family: var(--font-mono);
   font-size: 0.78rem;
   padding: 0.45rem 0.7rem;
+  white-space: normal;
 }
 
 .app-confirm-modal__btn-detail {
@@ -491,6 +512,11 @@
 .app-confirm-modal__btn:hover,
 .app-confirm-modal__btn:focus-visible {
   border-color: var(--wf-selected-border);
+}
+
+.app-confirm-modal__btn:focus-visible {
+  outline: 2px solid var(--wf-focus-ring);
+  outline-offset: 2px;
 }
 
 .app-confirm-modal__btn--danger {
@@ -728,6 +754,12 @@
   margin: -0.25rem 0 0;
   color: var(--wf-destructive-text);
   font-size: 0.78rem;
+}
+
+.app-save-as-modal__hint {
+  margin: -0.2rem 0 0;
+  color: var(--wf-text-muted);
+  font-size: 0.72rem;
 }
 
 .app-save-as-duplicate-modal {
@@ -1334,14 +1366,20 @@
 }
 
 .asset-manager__status--used {
+  border-color: var(--wf-success-border);
+  background: var(--wf-success-background);
   color: var(--wf-success-text);
 }
 
 .asset-manager__status--unused {
+  border-color: var(--wf-warning-border);
+  background: var(--wf-warning-background);
   color: var(--wf-warning-text);
 }
 
 .asset-manager__status--missing {
+  border-color: var(--wf-destructive-border);
+  background: var(--wf-destructive-background);
   color: var(--wf-destructive-text);
 }
 
@@ -1389,6 +1427,10 @@
   background: var(--wf-warning);
   border-color: var(--wf-warning);
   color: var(--wf-app-background);
+}
+
+.app-startup-modal__form {
+  display: contents;
 }
 
 .app-startup-modal__create-btn:hover,
@@ -2118,6 +2160,9 @@
   align-items: stretch;
   gap: 0.5rem;
   min-height: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   overflow: visible;
   flex: 0 0 auto;
 }
@@ -2147,9 +2192,7 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  box-shadow:
-    var(--wf-mixer-panel-shadow),
-    var(--wf-mixer-elevated-shadow);
+  box-shadow: var(--wf-mixer-panel-shadow), var(--wf-mixer-elevated-shadow);
 }
 
 .master-strip--aux {
@@ -2160,15 +2203,10 @@
       transparent 22%
     ),
     linear-gradient(180deg, var(--wf-mixer-surface), var(--wf-mixer-control));
-  border-color: color-mix(
-    in srgb,
-    var(--bus-color, var(--wf-accent-blue)) 42%,
-    var(--wf-border)
-  );
+  border-color: color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 42%, var(--wf-border));
   box-shadow:
     inset 5px 0 0 var(--bus-color, var(--wf-accent-blue)),
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 16%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 16%, transparent),
     var(--wf-mixer-elevated-shadow);
 }
 
@@ -2195,10 +2233,8 @@
 .master-strip--send-highlight {
   border-color: color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 68%, transparent);
   box-shadow:
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 24%, transparent),
-    inset 4px 0 0
-      color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 72%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 24%, transparent),
+    inset 4px 0 0 color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 72%, transparent),
     var(--wf-mixer-elevated-shadow);
 }
 
@@ -2231,8 +2267,7 @@
   );
   box-shadow:
     inset 5px 0 0 var(--bus-color, var(--wf-accent-blue)),
-    inset 0 -3px 0
-      color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 86%, transparent);
+    inset 0 -3px 0 color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 86%, transparent);
 }
 
 .master-strip__name {
@@ -2266,8 +2301,7 @@
 .track-strip__send-amount,
 .master-strip__send-amount {
   flex: 0 0 auto;
-  border: 1px solid
-    color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 58%, transparent);
+  border: 1px solid color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 58%, transparent);
   border-radius: 3px;
   background: color-mix(
     in srgb,
@@ -2325,8 +2359,7 @@
     ),
     var(--wf-mixer-control);
   box-shadow:
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 22%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 22%, transparent),
     inset 0 -10px 24px var(--wf-selected-background);
 }
 
@@ -2348,7 +2381,7 @@
 
 .master-meter__clip-reset {
   width: 72px;
-  min-height: 20px;
+  min-height: 24px;
   border: 1px solid var(--wf-border-subtle);
   border-radius: 4px;
   background: var(--wf-app-background);
@@ -2401,6 +2434,7 @@
 /* Track Strip - Command-line Chic DAW Style */
 .track-strip {
   position: relative;
+  list-style: none;
   background: var(--wf-mixer-channel);
   border: 1px solid var(--wf-border);
   border-radius: 6px;
@@ -2478,16 +2512,16 @@
 }
 
 .track-strip--armed:hover {
-  background: linear-gradient(180deg, var(--wf-destructive-background), var(--wf-mixer-channel-hover));
+  background: linear-gradient(
+    180deg,
+    var(--wf-destructive-background),
+    var(--wf-mixer-channel-hover)
+  );
   border-color: var(--wf-destructive-text);
 }
 
 .track-strip--selected {
-  border-color: color-mix(
-    in srgb,
-    var(--track-color, var(--wf-accent-blue)) 68%,
-    transparent
-  );
+  border-color: color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 68%, transparent);
   background:
     linear-gradient(
       180deg,
@@ -2496,8 +2530,7 @@
     ),
     var(--wf-mixer-channel);
   box-shadow:
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 24%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 24%, transparent),
     0 0 12px color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 26%, transparent);
 }
 
@@ -2511,21 +2544,17 @@
     ),
     var(--wf-mixer-channel);
   box-shadow:
-    inset 4px 0 0
-      color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 72%, transparent),
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 22%, transparent);
+    inset 4px 0 0 color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 72%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 22%, transparent);
 }
 
 .track-strip--send-source {
-  outline: 1px solid
-    color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 28%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 28%, transparent);
   outline-offset: -3px;
 }
 
 .master-strip--send-destination {
-  outline: 1px solid
-    color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 32%, transparent);
+  outline: 1px solid color-mix(in srgb, var(--send-color, var(--wf-accent-blue)) 32%, transparent);
   outline-offset: -3px;
 }
 
@@ -2554,11 +2583,7 @@
 }
 
 .track-strip--folder {
-  border-color: color-mix(
-    in srgb,
-    var(--track-color, var(--wf-accent-blue)) 50%,
-    transparent
-  );
+  border-color: color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 50%, transparent);
   background:
     linear-gradient(
       90deg,
@@ -2567,8 +2592,7 @@
     ),
     linear-gradient(180deg, var(--wf-mixer-control), var(--wf-mixer-channel));
   box-shadow:
-    inset 0 0 0 1px
-      color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 16%, transparent),
+    inset 0 0 0 1px color-mix(in srgb, var(--track-color, var(--wf-accent-blue)) 16%, transparent),
     var(--wf-mixer-panel-shadow);
 }
 
@@ -2618,7 +2642,8 @@
   min-height: 7.5rem;
   border: 1px solid var(--wf-selected-background);
   background:
-    linear-gradient(180deg, var(--wf-selected-background), transparent 60%), var(--wf-app-background);
+    linear-gradient(180deg, var(--wf-selected-background), transparent 60%),
+    var(--wf-app-background);
   color: var(--wf-text-primary);
   cursor: pointer;
   text-align: left;
@@ -2628,7 +2653,8 @@
 .track-strip__folder-summary:focus-visible {
   border-color: var(--wf-selected-background);
   background:
-    linear-gradient(180deg, var(--wf-selected-background), transparent 60%), var(--wf-app-background);
+    linear-gradient(180deg, var(--wf-selected-background), transparent 60%),
+    var(--wf-app-background);
   outline: none;
 }
 
@@ -2702,7 +2728,7 @@
     inset 4px 0 0 var(--wf-accent-blue);
 }
 
-.track-strip[role='button'] {
+.track-strip {
   cursor: pointer;
 }
 
@@ -2737,6 +2763,7 @@
 }
 
 .track-strip__name {
+  width: 100%;
   font-family: var(--font-mono);
   font-size: 0.75rem;
   font-weight: 600;
@@ -2753,6 +2780,14 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  appearance: none;
+  cursor: pointer;
+  text-align: left;
+}
+
+.track-strip__name:focus-visible {
+  outline: 2px solid var(--wf-focus-ring);
+  outline-offset: -2px;
 }
 
 .track-strip__name-text {
@@ -3780,8 +3815,8 @@ button.mixer-slot:focus-visible,
 }
 
 .mixer-slot-remove {
-  min-width: 22px;
-  min-height: 22px;
+  min-width: 24px;
+  min-height: 24px;
   padding: 0;
   border: 1px solid var(--wf-destructive-background);
   border-radius: 4px;
@@ -3804,6 +3839,31 @@ button.mixer-slot:focus-visible,
   border-color: var(--wf-destructive);
   background: var(--wf-destructive-background);
   outline: none;
+}
+
+.app-project-browser__close-btn,
+.app-project-picker__more-btn,
+.app-project-picker__action-menu-item,
+.asset-manager__row-btn,
+.mixer-slot-remove,
+.mixer-insert-pill,
+.mixer-send__mode-option,
+.timeline-track-controls__send,
+.timeline-quick-send__presets button,
+.timeline-quick-send__mode-btn,
+.timeline-automation-picker__option,
+.timeline-automation-picker__submenu-trigger,
+.status-bar__dismiss,
+.track-inspector-search__clear,
+.device__power,
+.device__toggle,
+.routing-send__remove,
+.piano-roll__tool-btn,
+.piano-roll__icon-btn,
+.piano-roll__clear-btn,
+.piano-roll__modal-btn {
+  min-width: 24px;
+  min-height: 24px;
 }
 
 .mixer-slot-add {
@@ -3993,11 +4053,7 @@ button.mixer-slot:focus-visible,
   box-shadow:
     0 0 0 1px var(--wf-app-background),
     0 0 8px
-      color-mix(
-        in srgb,
-        var(--send-destination-color, var(--wf-accent-blue)) 34%,
-        transparent
-      );
+      color-mix(in srgb, var(--send-destination-color, var(--wf-accent-blue)) 34%, transparent);
 }
 
 .mixer-send__value {
@@ -4168,8 +4224,13 @@ button.mixer-slot:focus-visible,
   background: var(--wf-mixer-control);
 }
 
+fieldset.mixer-send__mode {
+  min-inline-size: 0;
+  margin: 0;
+}
+
 .mixer-send__mode-option {
-  min-height: 18px;
+  min-height: 24px;
   border: 0;
   border-radius: 2px;
   background: transparent;
@@ -4273,8 +4334,7 @@ button.mixer-slot:focus-visible,
 }
 
 .master-strip--aux .master-strip__routing {
-  border: 1px solid
-    color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 36%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 36%, transparent);
   background:
     linear-gradient(
       90deg,
@@ -4285,11 +4345,7 @@ button.mixer-slot:focus-visible,
 }
 
 .master-strip--aux .master-strip__routing .mixer-routing-block__label {
-  color: color-mix(
-    in srgb,
-    var(--bus-color, var(--wf-accent-blue)) 82%,
-    var(--wf-text-primary)
-  );
+  color: color-mix(in srgb, var(--bus-color, var(--wf-accent-blue)) 82%, var(--wf-text-primary));
 }
 
 .master-strip--aux .master-strip__routing .mixer-routing-select {
@@ -4623,6 +4679,9 @@ button.mixer-slot:focus-visible,
   position: absolute;
   inset: 0 auto 0 0;
   width: 180px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
   pointer-events: none;
   z-index: 2;
 }
@@ -4661,7 +4720,7 @@ button.mixer-slot:focus-visible,
   background: var(--wf-selected-background);
 }
 
-.timeline-track-controls__row:focus-visible {
+.timeline-track-controls__name:focus-visible {
   outline: 2px solid var(--wf-focus-ring);
   outline-offset: -2px;
 }
@@ -4704,7 +4763,7 @@ button.mixer-slot:focus-visible,
 }
 
 .timeline-track-controls__row--automation-visible .timeline-track-controls__top {
-  min-height: 16px;
+  min-height: 24px;
 }
 
 .timeline-track-controls__color {
@@ -4716,11 +4775,11 @@ button.mixer-slot:focus-visible,
 }
 
 .timeline-track-controls__row--automation-visible .timeline-track-controls__color {
-  min-height: 16px;
+  min-height: 24px;
 }
 
 .timeline-track-controls__row--automation-visible .timeline-track-controls__name {
-  min-height: 16px;
+  min-height: 24px;
   padding-block: 1px;
   font-size: 0.62rem;
 }
@@ -4751,6 +4810,7 @@ button.mixer-slot:focus-visible,
   text-overflow: ellipsis;
   white-space: nowrap;
   cursor: pointer;
+  appearance: none;
 }
 
 .timeline-track-controls__indent {
@@ -5116,7 +5176,11 @@ button.mixer-slot:focus-visible,
   border-bottom: 1px solid var(--wf-border-subtle);
   color: var(--automation-color, var(--wf-text-muted));
   background:
-    linear-gradient(90deg, var(--automation-color-fill, var(--wf-selected-background)), transparent),
+    linear-gradient(
+      90deg,
+      var(--automation-color-fill, var(--wf-selected-background)),
+      transparent
+    ),
     var(--wf-app-background);
   font-family: var(--font-mono);
   font-size: 0.62rem;
@@ -5164,7 +5228,11 @@ button.mixer-slot:focus-visible,
 .timeline-track-controls__automation-lane:focus-visible {
   color: var(--automation-color, var(--wf-text-primary));
   background:
-    linear-gradient(90deg, var(--automation-color-fill, var(--wf-selected-background)), transparent),
+    linear-gradient(
+      90deg,
+      var(--automation-color-fill, var(--wf-selected-background)),
+      transparent
+    ),
     var(--wf-piano-roll-header);
   outline: none;
 }
@@ -6039,20 +6107,31 @@ button.mixer-slot:focus-visible,
 }
 
 .render-manager__status {
+  display: inline-flex;
+  width: fit-content;
+  border: 1px solid var(--wf-border);
+  border-radius: 3px;
+  padding: 0.12rem 0.3rem;
   color: var(--wf-text-secondary);
   font-size: 0.68rem;
   text-transform: uppercase;
 }
 
 .render-manager__status--complete {
+  border-color: var(--wf-success-border);
+  background: var(--wf-success-background);
   color: var(--wf-success-text);
 }
 
 .render-manager__status--cancelled {
+  border-color: var(--wf-warning-border);
+  background: var(--wf-warning-background);
   color: var(--wf-warning-text);
 }
 
 .render-manager__status--error {
+  border-color: var(--wf-destructive-border);
+  background: var(--wf-destructive-background);
   color: var(--wf-destructive-text);
 }
 
@@ -7079,7 +7158,8 @@ button.mixer-slot:focus-visible,
   gap: 0.45rem;
   border-radius: 5px;
   background:
-    linear-gradient(90deg, var(--wf-selected-background), transparent 42px), var(--wf-inspector-control);
+    linear-gradient(90deg, var(--wf-selected-background), transparent 42px),
+    var(--wf-inspector-control);
   padding: 0.35rem;
 }
 
@@ -7846,6 +7926,9 @@ button.mixer-slot:focus-visible,
   display: flex;
   align-items: center;
   min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .workspace-tab {
@@ -8102,12 +8185,17 @@ button.mixer-slot:focus-visible,
 }
 
 .piano-roll__tool-btn:not(:disabled):hover,
-.piano-roll__tool-btn:not(:disabled):focus-visible,
 .piano-roll__icon-btn:not(:disabled):hover,
+.piano-roll__clear-btn:not(:disabled):hover {
+  border-color: var(--wf-accent-blue);
+  color: var(--wf-accent-blue);
+}
+
+.piano-roll__tool-btn:not(:disabled):focus-visible,
 .piano-roll__icon-btn:not(:disabled):focus-visible,
-.piano-roll__clear-btn:not(:disabled):hover,
 .piano-roll__clear-btn:not(:disabled):focus-visible {
-  outline: none;
+  outline: 2px solid var(--wf-focus-ring);
+  outline-offset: 2px;
   border-color: var(--wf-accent-blue);
   color: var(--wf-accent-blue);
 }
@@ -8316,13 +8404,15 @@ button.mixer-slot:focus-visible,
 
 .piano-roll__pitch-row--drum-primary {
   background:
-    linear-gradient(90deg, var(--wf-warning-background), transparent 42%), var(--wf-piano-roll-header);
+    linear-gradient(90deg, var(--wf-warning-background), transparent 42%),
+    var(--wf-piano-roll-header);
   border-bottom-color: var(--wf-warning-background);
 }
 
 .piano-roll__pitch-row--drum-primary:nth-child(even) {
   background:
-    linear-gradient(90deg, var(--wf-warning-background), transparent 42%), var(--wf-piano-roll-header);
+    linear-gradient(90deg, var(--wf-warning-background), transparent 42%),
+    var(--wf-piano-roll-header);
 }
 
 .piano-roll__pitch-row--drum-secondary {
@@ -8547,6 +8637,12 @@ button.mixer-slot:focus-visible,
 
 .piano-roll__note:hover {
   background: var(--wf-selected-background);
+}
+
+.piano-roll__note:focus-visible {
+  outline: 2px solid var(--wf-focus-ring);
+  outline-offset: 2px;
+  z-index: 6;
 }
 
 .piano-roll__note--velocity-hovered {
@@ -8803,6 +8899,12 @@ button.mixer-slot:focus-visible,
   border-color: var(--wf-text-primary);
   box-shadow: 0 0 0 1px var(--wf-selected-background);
   z-index: 3;
+}
+
+.piano-roll__velocity-bar:focus-visible {
+  outline: 2px solid var(--wf-focus-ring);
+  outline-offset: 2px;
+  z-index: 6;
 }
 
 .piano-roll__velocity-bar--painted {
@@ -9454,6 +9556,31 @@ button.mixer-slot:focus-visible,
 }
 
 @media (max-width: 500px) {
+  .app-confirm-modal {
+    max-height: calc(var(--app-viewport-height) - 1rem);
+    overflow: auto;
+  }
+
+  .app-confirm-modal__actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .app-confirm-modal__btn {
+    width: 100%;
+  }
+
+  .app-header__dropdown,
+  .app-header__dropdown-submenu,
+  .context-menu {
+    max-width: calc(100vw - 1rem);
+  }
+
+  .app-header__dropdown-item,
+  .context-menu__button {
+    white-space: normal;
+  }
+
   .daw-toolbar {
     padding-inline: 0.4rem;
   }
@@ -9669,4 +9796,70 @@ button.mixer-slot:focus-visible,
   .mixer-tab-scroll {
     padding: 0.35rem;
   }
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+[tabindex]:not([tabindex='-1']):focus-visible,
+[role='button']:focus-visible,
+[role='menuitem']:focus-visible {
+  outline: 2px solid var(--wf-focus-ring) !important;
+  outline-offset: 2px;
+}
+
+.app-header__menu-trigger,
+.app-header__dropdown-item,
+.context-menu__button,
+.app-project-browser__close-btn,
+.app-project-picker__more-btn,
+.app-project-picker__action,
+.app-project-picker__action-menu-item,
+.asset-manager__row-btn,
+.mixer-search__clear,
+.track-btn,
+.mixer-slot,
+.mixer-slot-remove,
+.mixer-insert-pill,
+.mixer-insert-param select,
+.mixer-routing-select,
+.mixer-send__mode-option,
+.timeline-track-controls__send,
+.timeline-track-controls__row .track-btn,
+.timeline-track-controls__automation-lane-toggle,
+.timeline-quick-send__field select,
+.timeline-quick-send__level-slider,
+.timeline-quick-send__presets button,
+.timeline-quick-send__mode-btn,
+.timeline-automation-picker__option,
+.timeline-automation-picker__submenu-trigger,
+.status-bar__dismiss,
+.render-manager__clear-btn,
+.render-manager__cancel-btn,
+.transport-btn,
+.transport-tap-button,
+.transport-count-in-select,
+.transport-midi__select,
+.transport-capture-button,
+.transport-midi-capture__select,
+.track-inspector-search__clear,
+.instrument-control__button,
+.sampler-controls input[type='number'],
+.device__power,
+.device__toggle,
+.device-chain__add-select,
+.routing-panel__add-button,
+.routing-panel input[type='range'],
+.advanced-panel input[type='range'],
+.advanced-panel select,
+.routing-send__level-slider,
+.routing-send__remove,
+.piano-roll__tool-btn,
+.piano-roll__icon-btn,
+.piano-roll__clear-btn,
+.piano-roll__modal-btn {
+  min-width: 24px;
+  min-height: 24px;
 }

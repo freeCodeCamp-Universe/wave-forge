@@ -27,6 +27,7 @@ export const StatusMessageStack = ({ messages }: StatusMessageStackProps) => {
           key={message.id}
           className={`status-bar status-bar--${message.tone} status-bar--${message.category}`}
           role={message.tone === 'error' ? 'alert' : 'status'}
+          aria-atomic="true"
           data-status-category={message.category}
         >
           <span>{message.content}</span>

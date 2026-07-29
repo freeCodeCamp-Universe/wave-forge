@@ -577,15 +577,15 @@ describe('App file menu keyboard shortcuts', () => {
     const dialog = openProjectSettings()
 
     expect(within(dialog).getByLabelText('Project name')).toHaveValue('Untitled Project')
-    expect(within(dialog).getByLabelText('Project Author')).toHaveValue('')
-    expect(within(dialog).getByLabelText('Genre')).toHaveValue('')
-    expect(within(dialog).getByLabelText('Notes')).toHaveValue('')
+    expect(within(dialog).getByRole('textbox', { name: /Project Author/ })).toHaveValue('')
+    expect(within(dialog).getByRole('textbox', { name: /Genre/ })).toHaveValue('')
+    expect(within(dialog).getByRole('textbox', { name: /Notes/ })).toHaveValue('')
     expect(within(dialog).getByText('Created Date')).toBeInTheDocument()
     expect(within(dialog).getByText('Last Modified')).toBeInTheDocument()
     expect(within(dialog).getByLabelText('BPM')).toHaveValue('120')
     expect(within(dialog).getByLabelText('Time signature numerator')).toHaveValue('4')
     expect(within(dialog).getByLabelText('Time signature denominator')).toHaveValue('4')
-    expect(within(dialog).getByLabelText('Count-in default')).toHaveValue('off')
+    expect(within(dialog).getByRole('combobox', { name: /Count-in default/ })).toHaveValue('off')
     expect(within(dialog).getByRole('checkbox', { name: /Metronome default/ })).not.toBeChecked()
   })
 
@@ -593,13 +593,13 @@ describe('App file menu keyboard shortcuts', () => {
     render(<App />)
 
     const dialog = openProjectSettings()
-    fireEvent.change(within(dialog).getByLabelText('Project Author'), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Project Author/ }), {
       target: { value: 'Jessica Wilkins' },
     })
-    fireEvent.change(within(dialog).getByLabelText('Genre'), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Genre/ }), {
       target: { value: 'Ambient' },
     })
-    fireEvent.change(within(dialog).getByLabelText('Notes'), {
+    fireEvent.change(within(dialog).getByRole('textbox', { name: /Notes/ }), {
       target: { value: 'Opening sketch for the EP.' },
     })
     fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm' }))

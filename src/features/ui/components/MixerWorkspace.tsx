@@ -256,13 +256,15 @@ const MixerWorkspace = memo(
           >
             Expanded
           </button>
-          <label className="mixer-search">
+          <label className="mixer-search" htmlFor="mixer-track-search">
             <Search size={14} strokeWidth={2.2} aria-hidden="true" />
             <input
+              id="mixer-track-search"
               type="search"
               value={searchQuery}
               placeholder="Search tracks"
               aria-label="Search mixer tracks"
+              autoComplete="off"
               onChange={(event) => setSearchQuery(event.target.value)}
             />
             {searchQuery ? (

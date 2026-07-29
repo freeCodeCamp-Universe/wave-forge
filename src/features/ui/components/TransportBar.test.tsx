@@ -340,6 +340,26 @@ describe('TransportBar timing controls', () => {
     expect(onBpmChange).not.toHaveBeenCalled()
   })
 
+  it('ignores the T tap tempo shortcut inside contenteditable elements', () => {
+    const onBpmChange = vi.fn()
+    let now = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    renderTransportBar({ onBpmChange })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tap tempo' }))
+    now = 500
+    fireEvent.click(screen.getByRole('button', { name: 'Tap tempo' }))
+    now = 1000
+
+    const editor = document.createElement('div')
+    editor.setAttribute('contenteditable', 'true')
+    document.body.append(editor)
+    fireEvent.keyDown(editor, { key: 't' })
+    editor.remove()
+
+    expect(onBpmChange).not.toHaveBeenCalled()
+  })
+
   it('commits valid time signature edits', () => {
     const onTimeSignatureChange = vi.fn()
     renderTransportBar({ onTimeSignatureChange })

@@ -30,7 +30,7 @@ export const RenderManager = ({ jobs, onCancelJob, onClearCompleted }: RenderMan
       <div className="render-manager__header">
         <div>
           <h2 id="render-manager-title">Render Manager</h2>
-          <span>
+          <span role="status" aria-live="polite" aria-atomic="true">
             {activeCount} active · {completeCount} complete
           </span>
         </div>
@@ -49,7 +49,11 @@ export const RenderManager = ({ jobs, onCancelJob, onClearCompleted }: RenderMan
             <div className="render-manager__job" role="listitem" key={job.id}>
               <span className="render-manager__kind">{getRenderJobKindLabel(job.kind)}</span>
               <span className="render-manager__label">{job.label}</span>
-              <span className={`render-manager__status render-manager__status--${job.status}`}>
+              <span
+                className={`render-manager__status render-manager__status--${job.status}`}
+                role={job.status === 'error' ? 'alert' : 'status'}
+                aria-atomic="true"
+              >
                 {formatStatus(job)}
               </span>
               <div className="render-manager__progress-wrap">

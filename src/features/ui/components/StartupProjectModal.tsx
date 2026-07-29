@@ -24,11 +24,30 @@ export function StartupProjectModal({
 }: StartupProjectModalProps) {
   const [projectName, setProjectName] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const modalRef = useRef<HTMLFormElement>(null)
+  const modalRef = useRef<HTMLDialogElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const projectNameDescriptionId = 'startup-project-name-description'
+  const projectNameErrorId = 'startup-project-name-error'
 
   useEffect(() => {
+    const modal = modalRef.current
+    if (!modal) return
+
+    if (typeof modal.showModal === 'function') {
+      modal.showModal()
+    } else {
+      modal.setAttribute('open', '')
+    }
+
     inputRef.current?.focus()
+
+    return () => {
+      if (modal.open && typeof modal.close === 'function') {
+        modal.close()
+      } else {
+        modal.removeAttribute('open')
+      }
+    }
   }, [])
 
   const handleSubmit = () => {
@@ -43,41 +62,46 @@ export function StartupProjectModal({
   }
 
   return (
-    <div className="app-confirm-modal__backdrop" role="presentation">
+    <dialog
+      ref={modalRef}
+      className="app-confirm-modal app-startup-modal"
+      aria-modal="true"
+      aria-labelledby="startup-project-modal-title"
+      onCancel={(event) => {
+        event.preventDefault()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' || !modalRef.current) return
+
+        const focusableElements = getFocusableElements(modalRef.current)
+        if (focusableElements.length === 0) return
+
+        const firstElement = focusableElements[0]
+        const lastElement = focusableElements[focusableElements.length - 1]
+
+        if (event.shiftKey && document.activeElement === firstElement) {
+          event.preventDefault()
+          lastElement.focus()
+        } else if (!event.shiftKey && document.activeElement === lastElement) {
+          event.preventDefault()
+          firstElement.focus()
+        }
+      }}
+    >
       <form
-        ref={modalRef}
-        className="app-confirm-modal app-startup-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="startup-project-modal-title"
+        className="app-startup-modal__form"
         onSubmit={(event) => {
           event.preventDefault()
           handleSubmit()
-        }}
-        onKeyDown={(event) => {
-          if (event.key !== 'Tab' || !modalRef.current) return
-
-          const focusableElements = getFocusableElements(modalRef.current)
-          if (focusableElements.length === 0) return
-
-          const firstElement = focusableElements[0]
-          const lastElement = focusableElements[focusableElements.length - 1]
-
-          if (event.shiftKey && document.activeElement === firstElement) {
-            event.preventDefault()
-            lastElement.focus()
-          } else if (!event.shiftKey && document.activeElement === lastElement) {
-            event.preventDefault()
-            firstElement.focus()
-          }
         }}
       >
         <h2 id="startup-project-modal-title" className="app-confirm-modal__title">
           {title}
         </h2>
-        <label className="app-save-as-modal__field">
+        <label className="app-save-as-modal__field" htmlFor="startup-project-name">
           <span className="app-save-as-modal__label">Project name</span>
           <input
+            id="startup-project-name"
             ref={inputRef}
             className="app-save-as-modal__input"
             value={projectName}
@@ -88,11 +112,16 @@ export function StartupProjectModal({
             autoComplete="off"
             required
             aria-invalid={error ? 'true' : undefined}
-            aria-describedby={error ? 'startup-project-name-error' : undefined}
+            aria-describedby={
+              error ? `${projectNameDescriptionId} ${projectNameErrorId}` : projectNameDescriptionId
+            }
           />
         </label>
+        <p id={projectNameDescriptionId} className="app-save-as-modal__hint">
+          Project name is required.
+        </p>
         {error && (
-          <p id="startup-project-name-error" className="app-save-as-modal__error" role="alert">
+          <p id={projectNameErrorId} className="app-save-as-modal__error" role="alert">
             {error}
           </p>
         )}
@@ -126,6 +155,6 @@ export function StartupProjectModal({
           </div>
         )}
       </form>
-    </div>
+    </dialog>
   )
 }

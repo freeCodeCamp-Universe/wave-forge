@@ -45,7 +45,10 @@ describe('ProjectAssetManager', () => {
       />
     )
 
-    expect(screen.getByText('3 assets')).toBeInTheDocument()
+    expect(screen.getByText('3 assets').closest('[role="status"]')).toHaveAttribute(
+      'aria-atomic',
+      'true'
+    )
     expect(screen.getByText('1 unused')).toBeInTheDocument()
     expect(screen.getByText('1 missing')).toBeInTheDocument()
     expect(screen.getByRole('columnheader', { name: 'Usage' })).toBeInTheDocument()
@@ -87,5 +90,24 @@ describe('ProjectAssetManager', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Unused Assets' }))
     expect(onRemoveUnusedAssets).toHaveBeenCalledTimes(1)
+  })
+
+  it('announces loading and empty table states', () => {
+    const { rerender } = render(
+      <ProjectAssetManager
+        assets={[]}
+        isLoading
+        onClose={vi.fn()}
+        onRemoveUnusedAssets={vi.fn()}
+      />
+    )
+
+    expect(screen.getByText('Loading assets...')).toHaveAttribute('role', 'status')
+
+    rerender(
+      <ProjectAssetManager assets={[]} onClose={vi.fn()} onRemoveUnusedAssets={vi.fn()} />
+    )
+
+    expect(screen.getByText('No project audio assets.')).toHaveAttribute('role', 'status')
   })
 })
