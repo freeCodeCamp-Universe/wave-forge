@@ -804,7 +804,11 @@ describe('App Project Browser', () => {
     expect(within(projectList).getAllByText('My Song')).toHaveLength(2)
     expect(within(projectList).queryByText(/Modified /)).not.toBeInTheDocument()
     expect(within(projectList).queryByText(/1 track · 0:01/)).not.toBeInTheDocument()
-    expect(within(projectList).getAllByText('Duplicate')).toHaveLength(2)
+    expect(
+      within(projectList).getAllByText('Duplicate', {
+        selector: '.app-project-browser__duplicate-badge',
+      })
+    ).toHaveLength(2)
     expect(within(projectList).queryByText(/Duplicate name · updated/)).not.toBeInTheDocument()
 
     const detailsPanel = screen.getByRole('region', { name: 'Selected project details' })
@@ -823,16 +827,11 @@ describe('App Project Browser', () => {
     render(<App />)
     await openProjectBrowser()
 
-    const openAlphaProjectMenu = () => {
-      fireEvent.click(screen.getByRole('button', { name: 'More actions for Alpha Session' }))
-      return screen.getByRole('menu', { name: 'Alpha Session actions' })
-    }
-
     expect(screen.getByRole('button', { name: 'Open' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Rename' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Project list' }).querySelector('[aria-haspopup="menu"]')).not.toBeInTheDocument()
+    expect(document.querySelector('.app-project-picker__row-actions')).toBeInTheDocument()
 
-    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Rename' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
     fireEvent.change(screen.getByLabelText('Rename project: Alpha Session'), {
       target: { value: 'Renamed Session' },
     })
@@ -845,7 +844,7 @@ describe('App Project Browser', () => {
       )
     })
 
-    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Duplicate' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }))
     await waitFor(() => {
       const calls = vi.mocked(StorageService.prototype.saveProject).mock.calls
       expect(calls[calls.length - 1]?.[0]).toEqual(
@@ -853,7 +852,7 @@ describe('App Project Browser', () => {
       )
     })
 
-    fireEvent.click(within(openAlphaProjectMenu()).getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
 
     await waitFor(() => {

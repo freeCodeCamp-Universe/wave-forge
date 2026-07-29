@@ -330,6 +330,8 @@ describe('App file menu open project', () => {
     expect(within(projectList).queryByText(/2 tracks/)).not.toBeInTheDocument()
     expect(screen.queryByText(/3 clips/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Portable Project/i)).not.toBeInTheDocument()
+    expect(projectList.querySelector('[aria-haspopup="menu"]')).not.toBeInTheDocument()
+    expect(document.querySelector('.app-project-picker__row-actions')).toBeInTheDocument()
   })
 
   it('shows an empty state when there are no saved projects', async () => {
@@ -356,12 +358,7 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Session One' }))
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'Session One actions' })).getByRole('menuitem', {
-        name: 'Delete',
-      })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     expect(screen.getByRole('dialog', { name: 'Delete this saved project?' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
 
@@ -383,12 +380,7 @@ describe('App file menu open project', () => {
     render(<App />)
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Session One' }))
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'Session One actions' })).getByRole('menuitem', {
-        name: 'Delete',
-      })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     fireEvent.click(
       within(screen.getByRole('dialog', { name: 'Delete this saved project?' })).getByRole(
         'button',
@@ -503,12 +495,7 @@ describe('App file menu open project', () => {
     await screen.findByText('Saved Session')
 
     clickOpenSavedProject()
-    fireEvent.click(await screen.findByRole('button', { name: 'More actions for Saved Session' }))
-    fireEvent.click(
-      within(screen.getByRole('menu', { name: 'Saved Session actions' })).getByRole('menuitem', {
-        name: 'Delete',
-      })
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Delete' }))
     fireEvent.click(screen.getByRole('button', { name: 'Delete Project' }))
 
     await waitFor(() => expect(storageMocks.deleteSavedProject).toHaveBeenCalledWith('project-1'))

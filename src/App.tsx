@@ -6,7 +6,6 @@ import {
   FileJson,
   FolderPlus,
   Mic,
-  MoreHorizontal,
   Music,
   SlidersHorizontal,
   X,
@@ -1273,7 +1272,6 @@ function App() {
   const [projectBrowserSearch, setProjectBrowserSearch] = useState('')
   const [projectBrowserSort] = useState<ProjectBrowserSort>('date-desc')
   const [selectedProjectDetailsId, setSelectedProjectDetailsId] = useState<string | null>(null)
-  const [openProjectActionMenuId, setOpenProjectActionMenuId] = useState<string | null>(null)
   const [pendingSavedProjectId, setPendingSavedProjectId] = useState<string | null>(null)
   const [pendingRecentProjectId, setPendingRecentProjectId] = useState<string | null>(null)
   const [recentProjects, setRecentProjects] = useState<RecentProjectEntry[]>(readRecentProjects)
@@ -1988,33 +1986,6 @@ function App() {
       }
     })
   }, [projectBrowserSearch, projectBrowserSort, savedProjectItems])
-  useEffect(() => {
-    if (!openProjectActionMenuId) return
-
-    const closeProjectActionMenu = (event: PointerEvent) => {
-      if (
-        event.target instanceof Element &&
-        event.target.closest('.app-project-picker__action-menu')
-      ) {
-        return
-      }
-
-      setOpenProjectActionMenuId(null)
-    }
-
-    const closeProjectActionMenuOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpenProjectActionMenuId(null)
-      }
-    }
-
-    document.addEventListener('pointerdown', closeProjectActionMenu)
-    document.addEventListener('keydown', closeProjectActionMenuOnEscape)
-    return () => {
-      document.removeEventListener('pointerdown', closeProjectActionMenu)
-      document.removeEventListener('keydown', closeProjectActionMenuOnEscape)
-    }
-  }, [openProjectActionMenuId])
   const duplicateProjectNameCounts = useMemo(
     () => getDuplicateProjectNameCounts(savedProjectItems),
     [savedProjectItems]
@@ -2947,7 +2918,6 @@ function App() {
     setRenamingSavedProjectName('')
     setRenamingSavedProjectError(null)
     setSelectedProjectDetailsId(null)
-    setOpenProjectActionMenuId(null)
   }, [])
 
   useEffect(() => {
@@ -3002,12 +2972,10 @@ function App() {
   )
 
   const handleSavedProjectDeleteRequest = useCallback((savedProjectId: string) => {
-    setOpenProjectActionMenuId(null)
     setPendingDeleteSavedProjectId(savedProjectId)
   }, [])
 
   const handleSavedProjectRenameRequest = useCallback((item: ProjectListItem) => {
-    setOpenProjectActionMenuId(null)
     setRenamingSavedProjectId(item.id)
     setRenamingSavedProjectName(item.name)
     setRenamingSavedProjectError(null)
@@ -8759,60 +8727,33 @@ function App() {
                                       {formatProjectRelativeDate(item.updatedAt)}
                                     </span>
                                   </button>
-                                  <div className="app-project-picker__action-menu">
+                                  <div
+                                    className="app-project-picker__row-actions"
+                                    aria-label={`${item.name} actions`}
+                                  >
                                     <button
                                       type="button"
-                                      className="app-project-picker__more-btn"
-                                      aria-label={`More actions for ${item.name}`}
-                                      aria-haspopup="menu"
-                                      aria-expanded={openProjectActionMenuId === item.id}
-                                      onClick={() =>
-                                        setOpenProjectActionMenuId((current) =>
-                                          current === item.id ? null : item.id
-                                        )
-                                      }
+                                      className="app-project-picker__row-action"
+                                      onClick={() => handleSavedProjectRenameRequest(item)}
                                     >
-                                      <MoreHorizontal
-                                        size={16}
-                                        strokeWidth={2.2}
-                                        aria-hidden="true"
-                                      />
+                                      Rename
                                     </button>
-                                    {openProjectActionMenuId === item.id ? (
-                                      <div
-                                        className="app-project-picker__action-menu-panel"
-                                        role="menu"
-                                        aria-label={`${item.name} actions`}
-                                      >
-                                        <button
-                                          type="button"
-                                          role="menuitem"
-                                          className="app-project-picker__action-menu-item"
-                                          onClick={() => handleSavedProjectRenameRequest(item)}
-                                        >
-                                          Rename
-                                        </button>
-                                        <button
-                                          type="button"
-                                          role="menuitem"
-                                          className="app-project-picker__action-menu-item"
-                                          onClick={() => {
-                                            setOpenProjectActionMenuId(null)
-                                            void handleSavedProjectDuplicate(item.id)
-                                          }}
-                                        >
-                                          Duplicate
-                                        </button>
-                                        <button
-                                          type="button"
-                                          role="menuitem"
-                                          className="app-project-picker__action-menu-item app-project-picker__action-menu-item--danger"
-                                          onClick={() => handleSavedProjectDeleteRequest(item.id)}
-                                        >
-                                          Delete
-                                        </button>
-                                      </div>
-                                    ) : null}
+                                    <button
+                                      type="button"
+                                      className="app-project-picker__row-action"
+                                      onClick={() => {
+                                        void handleSavedProjectDuplicate(item.id)
+                                      }}
+                                    >
+                                      Duplicate
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="app-project-picker__row-action app-project-picker__row-action--danger"
+                                      onClick={() => handleSavedProjectDeleteRequest(item.id)}
+                                    >
+                                      Delete
+                                    </button>
                                   </div>
                                 </>
                               )}
