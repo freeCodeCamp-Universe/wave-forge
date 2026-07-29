@@ -46,4 +46,41 @@ describe('StartupProjectModal', () => {
       'Project name is required. Name is required.'
     )
   })
+
+  it('disables duplicate submissions while project creation is in flight', () => {
+    const onCreateProject = vi.fn()
+    render(<StartupProjectModal onCreateProject={onCreateProject} isCreatingProject />)
+
+    const createButton = screen.getByRole('button', { name: 'Creating...' })
+    expect(createButton).toBeDisabled()
+
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Queued Session' },
+    })
+    fireEvent.click(createButton)
+
+    expect(onCreateProject).not.toHaveBeenCalled()
+  })
+
+  it('shows persistence errors without clearing the entered project name', () => {
+    const onClearCreateError = vi.fn()
+    render(
+      <StartupProjectModal
+        onCreateProject={vi.fn()}
+        createError="WaveForge couldn't create this project. Please try again."
+        onClearCreateError={onClearCreateError}
+      />
+    )
+
+    const projectNameInput = screen.getByLabelText('Project name')
+
+    fireEvent.change(projectNameInput, { target: { value: 'Retry Session' } })
+
+    expect(projectNameInput).toHaveValue('Retry Session')
+    expect(projectNameInput).toHaveAttribute('aria-invalid', 'true')
+    expect(
+      screen.getByText("WaveForge couldn't create this project. Please try again.")
+    ).toBeInTheDocument()
+    expect(onClearCreateError).toHaveBeenCalled()
+  })
 })

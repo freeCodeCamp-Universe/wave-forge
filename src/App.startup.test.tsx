@@ -76,6 +76,24 @@ describe('App startup project modal', () => {
     sessionStorage.removeItem(STARTUP_PROJECT_MODAL_SESSION_KEY)
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
     storageMocks.saveProject.mockReset()
+    storageMocks.saveProject.mockImplementation(
+      async (
+        id: string,
+        name: string,
+        timeline: Project['timeline'],
+        mixerState: Project['mixerState'],
+        metadata: Project['metadata']
+      ) => ({
+        id,
+        name,
+        timeline,
+        mixerState,
+        metadata,
+        operationLog: createEmptyProjectOperationLog(),
+        createdAt: 1,
+        updatedAt: 2,
+      })
+    )
     storageMocks.loadProjectFromFile.mockReset()
     storageMocks.listProjects.mockReset()
     storageMocks.loadSavedProject.mockReset()
@@ -133,7 +151,9 @@ describe('App startup project modal', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    )
     expect(screen.getByText('Neon Session')).toBeInTheDocument()
     expect(screen.queryByText('Neon Session *')).not.toBeInTheDocument()
   })
@@ -161,7 +181,9 @@ describe('App startup project modal', () => {
       target: { value: 'Session One' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
-    expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    )
     expect(sessionStorage.getItem(STARTUP_PROJECT_MODAL_SESSION_KEY)).toBe('true')
 
     window.dispatchEvent(new Event('beforeunload'))
@@ -236,6 +258,9 @@ describe('App startup project modal', () => {
       target: { value: 'First Session' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create New Project' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Welcome to WaveForge' })).not.toBeInTheDocument()
+    )
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Rename project' }))
     fireEvent.change(screen.getByLabelText('Project name'), {
       target: { value: 'Renamed Session' },

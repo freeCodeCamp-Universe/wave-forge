@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 
 export interface StartupProjectModalProps {
-  onCreateProject: (name: string) => void
+  onCreateProject: (name: string) => void | Promise<void>
   onOpenSavedProjects?: () => void
   onOpenProjectFile?: () => void
   title?: string
   createButtonLabel?: string
+  isCreatingProject?: boolean
+  createError?: string | null
+  onClearCreateError?: () => void
 }
 
 const getFocusableElements = (container: HTMLElement): HTMLElement[] =>
@@ -21,6 +24,9 @@ export function StartupProjectModal({
   onOpenProjectFile,
   title = 'Create project',
   createButtonLabel = 'Create Project',
+  isCreatingProject = false,
+  createError = null,
+  onClearCreateError,
 }: StartupProjectModalProps) {
   const [projectName, setProjectName] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +56,9 @@ export function StartupProjectModal({
     }
   }, [])
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
+    if (isCreatingProject) return
+
     const nextProjectName = projectName.trim()
     if (!nextProjectName) {
       setError('Name is required.')
@@ -58,8 +66,10 @@ export function StartupProjectModal({
       return
     }
 
-    onCreateProject(nextProjectName)
+    await onCreateProject(nextProjectName)
   }
+
+  const displayedError = createError ?? error
 
   return (
     <dialog
@@ -108,26 +118,33 @@ export function StartupProjectModal({
             onChange={(event) => {
               setProjectName(event.target.value)
               setError(null)
+              onClearCreateError?.()
             }}
             autoComplete="off"
             required
-            aria-invalid={error ? 'true' : undefined}
+            aria-invalid={displayedError ? 'true' : undefined}
             aria-describedby={
-              error ? `${projectNameDescriptionId} ${projectNameErrorId}` : projectNameDescriptionId
+              displayedError
+                ? `${projectNameDescriptionId} ${projectNameErrorId}`
+                : projectNameDescriptionId
             }
           />
         </label>
         <p id={projectNameDescriptionId} className="app-save-as-modal__hint">
           Project name is required.
         </p>
-        {error && (
+        {displayedError && (
           <p id={projectNameErrorId} className="app-save-as-modal__error" role="alert">
-            {error}
+            {displayedError}
           </p>
         )}
         <div className="app-startup-modal__actions">
-          <button type="submit" className="app-confirm-modal__btn app-startup-modal__create-btn">
-            {createButtonLabel}
+          <button
+            type="submit"
+            className="app-confirm-modal__btn app-startup-modal__create-btn"
+            disabled={isCreatingProject}
+          >
+            {isCreatingProject ? 'Creating...' : createButtonLabel}
           </button>
         </div>
         {(onOpenSavedProjects || onOpenProjectFile) && (

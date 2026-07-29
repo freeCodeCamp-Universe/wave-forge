@@ -917,7 +917,7 @@ type ProjectBrowserSort = 'date-desc' | 'date-asc' | 'name-asc' | 'name-desc'
 
 type AutoSaveIntervalSeconds = 0 | 30 | 60 | 300
 
-type LastSaveSource = 'manual' | 'auto' | null
+type LastSaveSource = 'manual' | 'auto' | 'creation' | null
 
 interface PendingSaveAsDuplicate {
   requestedName: string
@@ -1245,6 +1245,8 @@ function App() {
   const [isDirty, setIsDirty] = useState(false)
   const [isNewProjectConfirmOpen, setIsNewProjectConfirmOpen] = useState(false)
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
+  const [isCreatingNewProject, setIsCreatingNewProject] = useState(false)
+  const [newProjectCreateError, setNewProjectCreateError] = useState<string | null>(null)
   const [isOpenProjectChooserOpen, setIsOpenProjectChooserOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [pendingTimeSignatureChange, setPendingTimeSignatureChange] =
@@ -1301,6 +1303,7 @@ function App() {
   const renderJobStatusRef = useRef<Record<string, RenderQueueJob['status']>>({})
   const [lastSaveSource, setLastSaveSource] = useState<LastSaveSource>(null)
   const lastSavedStatusKeyRef = useRef<string | null>(null)
+  const isCreatingNewProjectRef = useRef(false)
   const showTransientStatus = useCallback((text: string, tone = getTransientStatusTone(text)) => {
     setTransientStatus({
       id: `transient-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -3204,15 +3207,26 @@ function App() {
   }, [runRecoverySnapshotSave])
 
   const resetProjectState = useCallback(
-    (nextProjectName = 'Untitled Project') => {
-      const nextTimeline = createInitialTimeline()
+    (
+      nextProjectName = 'Untitled Project',
+      savedProject?: {
+        id: string
+        timeline: TimelineState
+        mixerState: ReturnType<typeof createMixerStateFromTracks>
+        metadata: ProjectMetadata
+        updatedAt: number
+      }
+    ) => {
+      const nextTimeline = savedProject?.timeline ?? createInitialTimeline()
+      const nextMixerState =
+        savedProject?.mixerState ?? createMixerStateFromTracks(nextTimeline.tracks)
       stop()
       cancelRecording()
       removeRecordingPreviewClips()
       resetExport()
       revokeAllManagedObjectUrls()
       setTimeline(nextTimeline)
-      setMixerState(createMixerStateFromTracks(nextTimeline.tracks))
+      setMixerState(nextMixerState)
       setSelectedTrackId(null)
       selectClip(null)
       setRecordingTargetTrackIds([])
@@ -3228,27 +3242,29 @@ function App() {
       setSaveAsName('Untitled Project')
       setSaveAsError(null)
       setShouldDownloadSaveAsJson(false)
-      recoveryProjectIdRef.current = crypto.randomUUID()
-      setProjectId(null)
+      recoveryProjectIdRef.current = savedProject?.id ?? crypto.randomUUID()
+      setProjectId(savedProject?.id ?? null)
       setHasActiveProject(true)
       setProjectName(nextProjectName.trim() || 'Untitled Project')
       const now = new Date().toISOString()
       setProjectMetadata(
-        createProjectMetadata({
-          author: '',
-          notes: '',
-          genre: '',
-          createdDate: now,
-          lastModified: now,
-          bpm: nextTimeline.bpm,
-          timeSignature: nextTimeline.timeSignature,
-        })
+        savedProject?.metadata ??
+          createProjectMetadata({
+            author: '',
+            notes: '',
+            genre: '',
+            createdDate: now,
+            lastModified: now,
+            bpm: nextTimeline.bpm,
+            timeSignature: nextTimeline.timeSignature,
+          })
       )
-      setLastSavedAt(null)
-      setLastSaveSource(null)
+      setLastSavedAt(savedProject?.updatedAt ?? null)
+      setLastSaveSource(savedProject ? 'creation' : null)
       setIsDirty(false)
       setIsNewProjectConfirmOpen(false)
       setIsNewProjectNameModalOpen(false)
+      setNewProjectCreateError(null)
       historyRef.current = { past: [], future: [] }
       refreshHistoryState()
       recordingPreviewClipIdsRef.current = []
@@ -3269,6 +3285,7 @@ function App() {
   )
 
   const handleNewProject = useCallback(() => {
+    setNewProjectCreateError(null)
     if (isDirty) {
       setIsNewProjectConfirmOpen(true)
       return
@@ -3282,12 +3299,80 @@ function App() {
     setIsStartupProjectModalComplete(true)
   }, [])
 
-  const handleStartupCreateProject = useCallback(
-    (nextProjectName: string) => {
-      completeStartupProjectModal()
-      resetProjectState(nextProjectName)
+  const createAndPersistNewProject = useCallback(
+    async (nextProjectName: string): Promise<boolean> => {
+      if (isCreatingNewProjectRef.current) return false
+
+      const trimmedName = nextProjectName.trim() || 'Untitled Project'
+      const nextProjectId = crypto.randomUUID()
+      const nextTimeline = createInitialTimeline()
+      const nextMixerState = createMixerStateFromTracks(nextTimeline.tracks)
+      const now = new Date().toISOString()
+      const nextMetadata = createProjectMetadata({
+        author: '',
+        notes: '',
+        genre: '',
+        createdDate: now,
+        lastModified: now,
+        bpm: nextTimeline.bpm,
+        timeSignature: nextTimeline.timeSignature,
+      })
+
+      isCreatingNewProjectRef.current = true
+      setIsCreatingNewProject(true)
+      setNewProjectCreateError(null)
+
+      try {
+        const saved = await saveProject(
+          nextProjectId,
+          trimmedName,
+          nextTimeline,
+          nextMixerState,
+          nextMetadata
+        )
+
+        if (!saved) {
+          throw new Error('Initial project save returned no saved project.')
+        }
+
+        resetProjectState(trimmedName, {
+          id: nextProjectId,
+          timeline: saved.timeline,
+          mixerState: saved.mixerState,
+          metadata: saved.metadata,
+          updatedAt: saved.updatedAt,
+        })
+        addBrowserProjectToRecent(saved)
+        const projects = await listProjects()
+        setSavedProjectItems(projects ?? [])
+        void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
+        return true
+      } catch (error) {
+        console.error("WaveForge couldn't create this project.", error)
+        setNewProjectCreateError("WaveForge couldn't create this project. Please try again.")
+        return false
+      } finally {
+        isCreatingNewProjectRef.current = false
+        setIsCreatingNewProject(false)
+      }
     },
-    [completeStartupProjectModal, resetProjectState]
+    [
+      addBrowserProjectToRecent,
+      deleteRecoverySnapshot,
+      listProjects,
+      resetProjectState,
+      saveProject,
+    ]
+  )
+
+  const handleStartupCreateProject = useCallback(
+    async (nextProjectName: string) => {
+      const didCreate = await createAndPersistNewProject(nextProjectName)
+      if (didCreate) {
+        completeStartupProjectModal()
+      }
+    },
+    [completeStartupProjectModal, createAndPersistNewProject]
   )
 
   const handleStartupOpenSavedProjects = useCallback(() => {
@@ -3342,10 +3427,10 @@ function App() {
   }, [deleteRecoverySnapshot, pendingRecoveryPrompt])
 
   const handleNewProjectCreate = useCallback(
-    (nextProjectName: string) => {
-      resetProjectState(nextProjectName)
+    async (nextProjectName: string) => {
+      await createAndPersistNewProject(nextProjectName)
     },
-    [resetProjectState]
+    [createAndPersistNewProject]
   )
 
   const shouldShowStartupProjectModal =
@@ -3635,10 +3720,12 @@ function App() {
 
   const cancelNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
+    setNewProjectCreateError(null)
   }, [])
 
   const confirmNewProject = useCallback(() => {
     setIsNewProjectConfirmOpen(false)
+    setNewProjectCreateError(null)
     setIsNewProjectNameModalOpen(true)
   }, [])
 
@@ -7367,9 +7454,11 @@ function App() {
 
     lastSavedStatusKeyRef.current = statusKey
     showTransientStatus(
-      lastSaveSource === 'auto'
-        ? 'Auto Saved'
-        : `Saved at ${new Date(lastSavedAt).toLocaleTimeString()}`,
+      lastSaveSource === 'creation'
+        ? 'Project created'
+        : lastSaveSource === 'auto'
+          ? 'Auto Saved'
+          : `Saved at ${new Date(lastSavedAt).toLocaleTimeString()}`,
       'success'
     )
   }, [isDirty, lastSavedAt, lastSaveSource, showTransientStatus, storageStatus])
@@ -7446,12 +7535,28 @@ function App() {
       })
     }
 
-    if (storageStatus === 'saving') {
+    if (isCreatingNewProject) {
+      messages.push({
+        id: 'project-creating',
+        category: 'contextual',
+        tone: 'info',
+        content: 'Creating project...',
+      })
+    } else if (storageStatus === 'saving') {
       messages.push({
         id: 'storage-saving',
         category: 'contextual',
         tone: 'info',
-        content: 'Saving project...',
+        content: 'Saving...',
+      })
+    }
+
+    if (isDirty && storageStatus !== 'saving' && !isCreatingNewProject) {
+      messages.push({
+        id: 'project-unsaved',
+        category: 'contextual',
+        tone: 'info',
+        content: 'Unsaved changes',
       })
     }
 
@@ -7595,6 +7700,8 @@ function App() {
     exportPhase,
     exportProgress,
     exportStatus,
+    isCreatingNewProject,
+    isDirty,
     failedRenderJob,
     playbackMessage,
     recordingError,
@@ -7856,10 +7963,18 @@ function App() {
             onOpenProjectFile={handleStartupOpenProjectFile}
             title="Welcome to WaveForge"
             createButtonLabel="Create New Project"
+            isCreatingProject={isCreatingNewProject}
+            createError={newProjectCreateError}
+            onClearCreateError={() => setNewProjectCreateError(null)}
           />
         )}
         {isNewProjectNameModalOpen && (
-          <StartupProjectModal onCreateProject={handleNewProjectCreate} />
+          <StartupProjectModal
+            onCreateProject={handleNewProjectCreate}
+            isCreatingProject={isCreatingNewProject}
+            createError={newProjectCreateError}
+            onClearCreateError={() => setNewProjectCreateError(null)}
+          />
         )}
         {isNewProjectConfirmOpen && (
           <div className="app-confirm-modal__backdrop" role="presentation">

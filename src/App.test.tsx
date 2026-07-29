@@ -53,8 +53,22 @@ describe('audio types', () => {
 })
 
 describe('App file menu new project', () => {
+  let savedProjects: Map<string, ReturnType<typeof createProject>>
+
   beforeEach(() => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+    savedProjects = new Map()
+    vi.spyOn(StorageService.prototype, 'initialize').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'loadProject').mockImplementation(async (projectId) => {
+      return savedProjects.get(projectId) ?? null
+    })
+    vi.spyOn(StorageService.prototype, 'listProjects').mockImplementation(async () =>
+      Array.from(savedProjects.values()).map((project) => createProjectListItem(project))
+    )
+    vi.spyOn(StorageService.prototype, 'saveAudioBuffer').mockResolvedValue(undefined)
+    vi.spyOn(StorageService.prototype, 'saveProject').mockImplementation(async (project) => {
+      savedProjects.set(project.id, project)
+    })
   })
 
   const openFileMenu = () => {
@@ -81,7 +95,7 @@ describe('App file menu new project', () => {
     expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
   })
 
-  it('creates a named new project from the File menu', () => {
+  it('creates a named new project from the File menu', async () => {
     render(<App />)
 
     clickNewProject()
@@ -90,8 +104,13 @@ describe('App file menu new project', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    )
     expect(screen.getByText('Menu Session')).toBeInTheDocument()
+    expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
+      expect.objectContaining({ id: expect.any(String), name: 'Menu Session' })
+    )
   })
 
   it('asks for confirmation when the current project is dirty', () => {
@@ -122,7 +141,7 @@ describe('App file menu new project', () => {
     ).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('confirms new project creation, asks for a name, and resets dirty state', () => {
+  it('confirms new project creation, asks for a name, and resets dirty state', async () => {
     render(<App />)
     makeProjectDirty()
     clickNewProject()
@@ -134,12 +153,121 @@ describe('App file menu new project', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
     expect(screen.queryByRole('dialog', { name: 'Create new project?' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    )
     expect(screen.getByText('Fresh Session')).toBeInTheDocument()
     expect(screen.queryByText('Fresh Session *')).not.toBeInTheDocument()
     expect(
       screen.getAllByRole('button', { name: 'Arm track for recording: Audio Track 1' })[0]
     ).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('shows the new project in Projects immediately without waiting for autosave', async () => {
+    render(<App />)
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Immediate Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+
+    await waitFor(() => expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1))
+    expect(savedProjects.size).toBe(1)
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+
+    const projectsDialog = await screen.findByRole('dialog', { name: 'Projects' })
+    expect(within(projectsDialog).getAllByText('Immediate Session').length).toBeGreaterThan(0)
+    await waitFor(() => expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1))
+  })
+
+  it('persists rapidly created projects with unique stable ids', async () => {
+    render(<App />)
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'test' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    )
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), { target: { value: 'test 2' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    await waitFor(() => expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(2))
+
+    const persistedProjects = Array.from(savedProjects.values())
+    expect(persistedProjects.map((project) => project.name)).toEqual(
+      expect.arrayContaining(['test', 'test 2'])
+    )
+    expect(new Set(persistedProjects.map((project) => project.id)).size).toBe(2)
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Projects' }))
+    const projectsDialog = await screen.findByRole('dialog', { name: 'Projects' })
+    expect(within(projectsDialog).getAllByText('test').length).toBeGreaterThan(0)
+    expect(within(projectsDialog).getAllByText('test 2').length).toBeGreaterThan(0)
+  })
+
+  it('disables creation while the initial project save is running', async () => {
+    let resolveSave: (() => void) | null = null
+    vi.mocked(StorageService.prototype.saveProject).mockImplementation(
+      (project) =>
+        new Promise<void>((resolve) => {
+          resolveSave = () => {
+            savedProjects.set(project.id, project)
+            resolve()
+          }
+        })
+    )
+
+    render(<App />)
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Slow Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Creating...' }))
+
+    expect(screen.getByRole('button', { name: 'Creating...' })).toBeDisabled()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    await waitFor(() => expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1))
+
+    const finishInitialSave = resolveSave as (() => void) | null
+    expect(finishInitialSave).toBeTypeOf('function')
+    finishInitialSave?.()
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    )
+  })
+
+  it('keeps the project creation form open when persistence fails', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    vi.mocked(StorageService.prototype.saveProject).mockRejectedValueOnce(new Error('blocked'))
+
+    render(<App />)
+
+    clickNewProject()
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: 'Failure Session' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+
+    expect(
+      await screen.findByText("WaveForge couldn't create this project. Please try again.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Create project' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Project name')).toHaveValue('Failure Session')
+    expect(screen.getByRole('button', { name: 'Create Project' })).not.toBeDisabled()
+    expect(savedProjects.size).toBe(0)
+    expect(screen.queryByText('Failure Session')).not.toBeInTheDocument()
+    expect(consoleError).toHaveBeenCalled()
+
+    consoleError.mockRestore()
   })
 })
 
@@ -1130,6 +1258,9 @@ describe('App undo and redo history', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
 
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+    )
     expect(document.querySelector('.daw-workspace__inspector')).not.toBeInTheDocument()
     expect(screen.queryByText('No clip or track selected')).not.toBeInTheDocument()
 
