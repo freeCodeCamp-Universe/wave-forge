@@ -5811,7 +5811,7 @@ fieldset.mixer-send__mode {
 }
 
 .status-bar--transient {
-  animation: status-bar-transient 4000ms ease-in-out both;
+  animation: status-bar-transient var(--status-duration-ms, 4000ms) ease-in-out both;
 }
 
 .status-bar--contextual {

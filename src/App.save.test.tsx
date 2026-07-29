@@ -22,6 +22,7 @@ describe('App file menu save with playable project content', () => {
     vi.spyOn(StorageService.prototype, 'loadProject').mockResolvedValue(null)
     vi.spyOn(StorageService.prototype, 'saveProject').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'loadProjectAudioBuffers').mockResolvedValue([])
+    vi.spyOn(StorageService.prototype, 'listProjects').mockResolvedValue([])
     vi.spyOn(StorageService.prototype, 'saveRecoverySnapshot').mockResolvedValue(undefined)
     vi.spyOn(StorageService.prototype, 'listRecoverySnapshots').mockResolvedValue([])
     vi.spyOn(StorageService.prototype, 'deleteRecoverySnapshot').mockResolvedValue(undefined)
@@ -96,7 +97,7 @@ describe('App file menu save with playable project content', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
   }
 
   const makeProjectDirty = () => {
@@ -105,13 +106,37 @@ describe('App file menu save with playable project content', () => {
     )
   }
 
+  const flushStatusEffects = async () => {
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+  }
+
+  const createNewProject = async (name: string) => {
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'New Project ⌘N' }))
+
+    if (screen.queryByRole('dialog', { name: 'Create new project?' })) {
+      fireEvent.click(screen.getByRole('button', { name: 'New Project' }))
+    }
+
+    fireEvent.change(screen.getByLabelText('Project name'), {
+      target: { value: name },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Project' }))
+
+    await flushStatusEffects()
+    expect(screen.queryByRole('dialog', { name: 'Create project' })).not.toBeInTheDocument()
+  }
+
   it('creates a new project entry when saving without a project id', async () => {
     render(<App />)
     makeProjectDirty()
 
     clickSave()
 
-    expect(await screen.findByText(/^Saved at /)).toBeInTheDocument()
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
     expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         id: expect.any(String),
@@ -125,13 +150,13 @@ describe('App file menu save with playable project content', () => {
     makeProjectDirty()
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     const firstProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[0][0]
 
     makeProjectDirty()
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     const secondProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[1][0]
 
     expect(secondProject.id).toBe(firstProject.id)
@@ -144,7 +169,7 @@ describe('App file menu save with playable project content', () => {
 
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     expect(anchorClick).not.toHaveBeenCalled()
   })
 
@@ -155,7 +180,7 @@ describe('App file menu save with playable project content', () => {
 
     clickSave()
 
-    expect(await screen.findByText(/^Saved at /)).toBeInTheDocument()
+    expect(await screen.findByText('Saved')).toBeInTheDocument()
     expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
     expect(screen.getByText('Untitled Project')).toBeInTheDocument()
   })
@@ -165,7 +190,7 @@ describe('App file menu save with playable project content', () => {
     makeProjectDirty()
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     const originalProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[0][0]
 
     await saveAs('Session Copy')
@@ -177,7 +202,7 @@ describe('App file menu save with playable project content', () => {
     makeProjectDirty()
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     const savedAfterCopy = vi.mocked(StorageService.prototype.saveProject).mock.calls[2][0]
     expect(savedAfterCopy.id).toBe(copiedProject.id)
   })
@@ -187,7 +212,7 @@ describe('App file menu save with playable project content', () => {
     makeProjectDirty()
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     const originalProject = vi.mocked(StorageService.prototype.saveProject).mock.calls[0][0]
 
     await saveAs('Separate Copy')
@@ -301,7 +326,7 @@ describe('App file menu save with playable project content', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export JSON' }))
 
     expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
-    expect(screen.queryByText(/^Saved at /)).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
   })
 
@@ -330,14 +355,224 @@ describe('App file menu save with playable project content', () => {
     })
 
     expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('Auto Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved')).toBeInTheDocument()
     expect(screen.queryByText('Untitled Project *')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(2000)
+    })
+
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+
+  it('does not show unsaved changes immediately when the project becomes dirty', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    makeProjectDirty()
+    await flushStatusEffects()
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(screen.getByText('Untitled Project *')).toBeInTheDocument()
+  })
+
+  it('shows unsaved changes only after the project remains dirty past the delay', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    makeProjectDirty()
+    await flushStatusEffects()
+
+    act(() => {
+      vi.advanceTimersByTime(8999)
+    })
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(3000)
+    })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('does not show delayed unsaved changes after saving before the delay finishes', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    makeProjectDirty()
+    await flushStatusEffects()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    clickSave()
+    await flushStatusEffects()
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(9000)
+    })
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+  })
+
+  it('shows unsaved changes immediately when auto-save is disabled', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    openFileMenu()
+    fireEvent.click(screen.getByRole('button', { name: 'Project Settings…' }))
+    fireEvent.change(screen.getByRole('combobox', { name: /Auto-save interval/ }), {
+      target: { value: '0' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    makeProjectDirty()
+    await flushStatusEffects()
+
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+  })
+
+  it('groups multiple edits into one dirty session without stacking duplicates', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    makeProjectDirty()
+    await flushStatusEffects()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    makeProjectDirty()
+    await flushStatusEffects()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
 
     act(() => {
       vi.advanceTimersByTime(4000)
     })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+    expect(screen.getAllByText('Unsaved changes')).toHaveLength(1)
 
-    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(9000)
+    })
+    expect(screen.getAllByText('Unsaved changes')).toHaveLength(1)
+  })
+
+  it('replaces unsaved changes with saving while auto-save is running', async () => {
+    vi.useFakeTimers()
+    let resolveSave: (() => void) | null = null
+    vi.mocked(StorageService.prototype.saveProject).mockImplementation(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveSave = resolve
+        })
+    )
+
+    render(<App />)
+    makeProjectDirty()
+    await flushStatusEffects()
+    act(() => {
+      vi.advanceTimersByTime(9000)
+    })
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument()
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(screen.getByText('Saving...')).toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+
+    const finishSave = resolveSave as (() => void) | null
+    expect(finishSave).toBeTypeOf('function')
+    await act(async () => {
+      finishSave?.()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+  })
+
+  it('shows saved briefly after a successful auto-save', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+    makeProjectDirty()
+
+    await act(async () => {
+      vi.advanceTimersByTime(60_000)
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1999)
+    })
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(1)
+    })
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
+  })
+
+  it('keeps save failed visible until a later successful save resolves it', async () => {
+    vi.useFakeTimers()
+    vi.mocked(StorageService.prototype.saveProject)
+      .mockRejectedValueOnce(new Error('IndexedDB is unavailable'))
+      .mockResolvedValue(undefined)
+
+    render(<App />)
+    makeProjectDirty()
+
+    clickSave()
+    await flushStatusEffects()
+
+    expect(screen.getByText('Save failed')).toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(10_000)
+    })
+    expect(screen.getByText('Save failed')).toBeInTheDocument()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    clickSave()
+    await flushStatusEffects()
+
+    expect(screen.getByText('Saved')).toBeInTheDocument()
+    expect(screen.queryByText('Save failed')).not.toBeInTheDocument()
+  })
+
+  it('cleans up pending unsaved timers when changing projects', async () => {
+    vi.useFakeTimers()
+    render(<App />)
+
+    makeProjectDirty()
+    await flushStatusEffects()
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(5000)
+    })
+
+    await createNewProject('Timer Reset Session')
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+
+    act(() => {
+      vi.advanceTimersByTime(9000)
+    })
+
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument()
+    expect(screen.getByText('Timer Reset Session')).toBeInTheDocument()
   })
 
   it('does not auto-save clean projects', async () => {
@@ -349,7 +584,7 @@ describe('App file menu save with playable project content', () => {
     })
 
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
-    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
   it('allows auto-save to be turned off from Project Settings', async () => {
@@ -369,7 +604,7 @@ describe('App file menu save with playable project content', () => {
     })
 
     expect(StorageService.prototype.saveProject).not.toHaveBeenCalled()
-    expect(screen.queryByText('Auto Saved')).not.toBeInTheDocument()
+    expect(screen.queryByText('Saved')).not.toBeInTheDocument()
   })
 
   it('uses the selected 30 second auto-save interval', async () => {
@@ -397,7 +632,7 @@ describe('App file menu save with playable project content', () => {
     })
 
     expect(StorageService.prototype.saveProject).toHaveBeenCalledTimes(1)
-    expect(screen.getByText('Auto Saved')).toBeInTheDocument()
+    expect(screen.getByText('Saved')).toBeInTheDocument()
   })
 
   it('does not auto-save while MIDI recording is running', async () => {

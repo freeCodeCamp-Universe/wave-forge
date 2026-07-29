@@ -231,12 +231,16 @@ const MARKER_COLOR_CHOICES = [
 ] as const
 
 const TRANSIENT_STATUS_DURATION_MS = 4000
+const UNSAVED_STATUS_DELAY_MS = 9000
+const SAVED_STATUS_DURATION_MS = 2000
 const SHORTCUT_OVERLAY_HOLD_DELAY_MS = 280
 
 interface StatusNotice {
   id: string
   text: string
 }
+
+type TransientStatusKind = 'general' | 'unsaved' | 'saved'
 
 const createStatusNotice = (text: string): StatusNotice => ({
   id: `status-${Date.now()}-${Math.random().toString(16).slice(2)}`,
@@ -1247,6 +1251,7 @@ function App() {
   const [isNewProjectNameModalOpen, setIsNewProjectNameModalOpen] = useState(false)
   const [isCreatingNewProject, setIsCreatingNewProject] = useState(false)
   const [newProjectCreateError, setNewProjectCreateError] = useState<string | null>(null)
+  const [hasSaveFailedStatus, setHasSaveFailedStatus] = useState(false)
   const [isOpenProjectChooserOpen, setIsOpenProjectChooserOpen] = useState(false)
   const [isOpenProjectConfirmOpen, setIsOpenProjectConfirmOpen] = useState(false)
   const [pendingTimeSignatureChange, setPendingTimeSignatureChange] =
@@ -1298,19 +1303,53 @@ function App() {
     id: string
     text: string
     tone: StatusMessageTone
+    durationMs: number | null
+    kind: TransientStatusKind
   } | null>(null)
+  const [dirtySessionId, setDirtySessionId] = useState(0)
   const [renderJobs, setRenderJobs] = useState<RenderQueueJob[]>([])
   const renderJobStatusRef = useRef<Record<string, RenderQueueJob['status']>>({})
   const [lastSaveSource, setLastSaveSource] = useState<LastSaveSource>(null)
   const lastSavedStatusKeyRef = useRef<string | null>(null)
   const isCreatingNewProjectRef = useRef(false)
-  const showTransientStatus = useCallback((text: string, tone = getTransientStatusTone(text)) => {
-    setTransientStatus({
-      id: `transient-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-      text,
-      tone,
-    })
+  const isDirtyRef = useRef(isDirty)
+  const dirtyNoticeTimerRef = useRef<number | null>(null)
+  const dirtyNoticeSessionRef = useRef(0)
+  const dirtyNoticeProjectKeyRef = useRef<string | null>(null)
+  const showTransientStatus = useCallback(
+    (
+      text: string,
+      tone = getTransientStatusTone(text),
+      options?: { durationMs?: number | null; id?: string; kind?: TransientStatusKind }
+    ) => {
+      setTransientStatus({
+        id: options?.id ?? `transient-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+        text,
+        tone,
+        durationMs:
+          options && 'durationMs' in options
+            ? (options.durationMs ?? null)
+            : TRANSIENT_STATUS_DURATION_MS,
+        kind: options?.kind ?? 'general',
+      })
+    },
+    []
+  )
+  const clearDirtyNoticeTimer = useCallback(() => {
+    if (dirtyNoticeTimerRef.current === null) return
+
+    window.clearTimeout(dirtyNoticeTimerRef.current)
+    dirtyNoticeTimerRef.current = null
   }, [])
+  const markProjectCleanState = useCallback(() => {
+    isDirtyRef.current = false
+    clearDirtyNoticeTimer()
+    dirtyNoticeProjectKeyRef.current = null
+    setIsDirty(false)
+    setTransientStatus((current) =>
+      current?.kind === 'unsaved' || current?.kind === 'saved' ? null : current
+    )
+  }, [clearDirtyNoticeTimer])
   const setPlaybackMessage = useCallback((text: string | null) => {
     setPlaybackMessageState(text ? createStatusNotice(text) : null)
   }, [])
@@ -1762,6 +1801,15 @@ function App() {
     undoGroupInProgressRef.current = false
   }, [createUndoSnapshot, refreshHistoryState])
 
+  const markProjectDirtyState = useCallback(() => {
+    if (!isDirtyRef.current) {
+      isDirtyRef.current = true
+      setDirtySessionId((sessionId) => sessionId + 1)
+    }
+
+    setIsDirty(true)
+  }, [])
+
   const applyUndoSnapshot = useCallback((snapshot: UndoableProjectSnapshot) => {
     const nextSnapshot = cloneUndoableSnapshot(snapshot)
 
@@ -1772,8 +1820,8 @@ function App() {
     setMixerState(nextSnapshot.mixerState)
     setProjectName(nextSnapshot.projectName)
     setMasterVolume(nextSnapshot.masterVolume)
-    setIsDirty(true)
-  }, [])
+    markProjectDirtyState()
+  }, [markProjectDirtyState])
 
   const handleUndo = useCallback(() => {
     const history = historyRef.current
@@ -1803,8 +1851,8 @@ function App() {
   const canRedo = historyRef.current.future.length > 0
 
   const markProjectDirty = useCallback(() => {
-    setIsDirty(true)
-  }, [])
+    markProjectDirtyState()
+  }, [markProjectDirtyState])
 
   const handleProjectNameChange = useCallback(
     (nextName: string) => {
@@ -1813,9 +1861,9 @@ function App() {
 
       recordUndoSnapshot()
       setProjectName(safeName)
-      setIsDirty(true)
+      markProjectDirtyState()
     },
-    [projectName, recordUndoSnapshot]
+    [markProjectDirtyState, projectName, recordUndoSnapshot]
   )
 
   useEffect(() => {
@@ -2533,7 +2581,8 @@ function App() {
       setProjectMetadata(normalizedLoaded.metadata)
       setLastSavedAt(normalizedLoaded.updatedAt ?? null)
       setLastSaveSource(normalizedLoaded.updatedAt ? 'manual' : null)
-      setIsDirty(false)
+      markProjectCleanState()
+      setHasSaveFailedStatus(false)
       if (hadRemovedSampledStrings) {
         showTransientStatus(SAMPLED_STRINGS_UNAVAILABLE_MESSAGE, 'info')
       }
@@ -2550,6 +2599,7 @@ function App() {
       )
     },
     [
+      markProjectCleanState,
       refreshHistoryState,
       registerTimelineObjectUrls,
       revokeAllManagedObjectUrls,
@@ -2571,8 +2621,12 @@ function App() {
       projectMetadata
     )
 
-    if (!saved) return
+    if (!saved) {
+      setHasSaveFailedStatus(true)
+      return
+    }
 
+    setHasSaveFailedStatus(false)
     void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
     setProjectId(nextProjectId)
     setHasActiveProject(true)
@@ -2580,7 +2634,7 @@ function App() {
     setProjectMetadata(saved.metadata)
     setLastSavedAt(saved.updatedAt)
     setLastSaveSource('manual')
-    setIsDirty(false)
+    markProjectCleanState()
     addBrowserProjectToRecent(saved)
   }, [
     addBrowserProjectToRecent,
@@ -2589,6 +2643,7 @@ function App() {
     projectId,
     projectMetadata,
     projectName,
+    markProjectCleanState,
     saveProject,
     timeline,
   ])
@@ -2618,8 +2673,12 @@ function App() {
         projectMetadata
       )
 
-      if (!saved) return
+      if (!saved) {
+        setHasSaveFailedStatus(true)
+        return
+      }
 
+      setHasSaveFailedStatus(false)
       const shouldShowJsonAudioWarning =
         shouldDownloadSaveAsJson && timelineHasRecordedAudioAssets(timeline)
 
@@ -2636,7 +2695,7 @@ function App() {
       setProjectMetadata(saved.metadata)
       setLastSavedAt(saved.updatedAt)
       setLastSaveSource('manual')
-      setIsDirty(false)
+      markProjectCleanState()
       addBrowserProjectToRecent(saved)
       const projects = await listProjects()
       setSavedProjectItems(projects ?? [])
@@ -2654,6 +2713,7 @@ function App() {
       deleteRecoverySnapshot,
       downloadProjectJson,
       listProjects,
+      markProjectCleanState,
       mixerState,
       projectId,
       projectMetadata,
@@ -3016,7 +3076,7 @@ function App() {
       setProjectMetadata(saved.metadata)
       setLastSavedAt(saved.updatedAt)
       setLastSaveSource('manual')
-      setIsDirty(false)
+      markProjectCleanState()
     }
 
     cancelRenameSavedProject()
@@ -3026,6 +3086,7 @@ function App() {
     addBrowserProjectToRecent,
     cancelRenameSavedProject,
     loadSavedProject,
+    markProjectCleanState,
     projectId,
     refreshSavedProjectItems,
     renamingSavedProjectId,
@@ -3046,8 +3107,12 @@ function App() {
         loaded.mixerState,
         loaded.metadata
       )
-      if (!saved) return
+      if (!saved) {
+        setHasSaveFailedStatus(true)
+        return
+      }
 
+      setHasSaveFailedStatus(false)
       await refreshSavedProjectItems()
       setPlaybackMessage(`Duplicated ${duplicateName}.`)
     },
@@ -3070,7 +3135,7 @@ function App() {
       recoveryProjectIdRef.current = crypto.randomUUID()
       setLastSavedAt(null)
       setLastSaveSource(null)
-      setIsDirty(true)
+      markProjectDirtyState()
     }
 
     setPendingDeleteSavedProjectId(null)
@@ -3082,7 +3147,13 @@ function App() {
       return nextProjects
     })
     await refreshSavedProjectItems()
-  }, [deleteSavedProject, pendingDeleteSavedProjectId, projectId, refreshSavedProjectItems])
+  }, [
+    deleteSavedProject,
+    markProjectDirtyState,
+    pendingDeleteSavedProjectId,
+    projectId,
+    refreshSavedProjectItems,
+  ])
 
   const {
     status: exportStatus,
@@ -3123,15 +3194,19 @@ function App() {
         projectMetadata
       )
 
-      if (!saved) return
+      if (!saved) {
+        setHasSaveFailedStatus(true)
+        return
+      }
 
+      setHasSaveFailedStatus(false)
       setProjectId(nextProjectId)
       setHasActiveProject(true)
       setProjectName(nextProjectName)
       setProjectMetadata(saved.metadata)
       setLastSavedAt(saved.updatedAt)
       setLastSaveSource('auto')
-      setIsDirty(false)
+      markProjectCleanState()
       void deleteRecoverySnapshot(`recovery:${nextProjectId}`)
     } finally {
       isAutoSaveInProgressRef.current = false
@@ -3146,6 +3221,7 @@ function App() {
     projectMetadata,
     projectName,
     deleteRecoverySnapshot,
+    markProjectCleanState,
     saveProject,
     storageStatus,
     timeline,
@@ -3261,7 +3337,8 @@ function App() {
       )
       setLastSavedAt(savedProject?.updatedAt ?? null)
       setLastSaveSource(savedProject ? 'creation' : null)
-      setIsDirty(false)
+      markProjectCleanState()
+      setHasSaveFailedStatus(false)
       setIsNewProjectConfirmOpen(false)
       setIsNewProjectNameModalOpen(false)
       setNewProjectCreateError(null)
@@ -3275,6 +3352,7 @@ function App() {
     [
       cancelRecording,
       clearMidiCountdown,
+      markProjectCleanState,
       refreshHistoryState,
       selectClip,
       removeRecordingPreviewClips,
@@ -3397,11 +3475,11 @@ function App() {
       pendingRecoveryPrompt.snapshot.project,
       pendingRecoveryPrompt.snapshot.projectId
     )
-    setIsDirty(true)
+    markProjectDirtyState()
     setLastSaveSource(null)
     setPendingRecoveryPrompt(null)
     setIsRecoveryCheckComplete(true)
-  }, [applyLoadedProject, completeStartupProjectModal, pendingRecoveryPrompt])
+  }, [applyLoadedProject, completeStartupProjectModal, markProjectDirtyState, pendingRecoveryPrompt])
 
   const handleOpenSavedRecoveryVersion = useCallback(() => {
     if (!pendingRecoveryPrompt?.savedProject) return
@@ -7420,13 +7498,82 @@ function App() {
   )
   useEffect(() => {
     if (!transientStatus) return
+    if (transientStatus.durationMs === null) return
 
     const timeoutId = window.setTimeout(() => {
       setTransientStatus((current) => (current?.id === transientStatus.id ? null : current))
-    }, TRANSIENT_STATUS_DURATION_MS)
+    }, transientStatus.durationMs)
 
     return () => window.clearTimeout(timeoutId)
   }, [transientStatus])
+
+  useEffect(() => {
+    if (!isDirty || isCreatingNewProject || hasSaveFailedStatus || storageStatus === 'saving') {
+      clearDirtyNoticeTimer()
+      dirtyNoticeProjectKeyRef.current = null
+      if (!isDirty || hasSaveFailedStatus || storageStatus === 'saving') {
+        setTransientStatus((current) => (current?.kind === 'unsaved' ? null : current))
+      }
+      return
+    }
+
+    const currentProjectKey = projectId ?? recoveryProjectIdRef.current
+    const isNewDirtyNoticeSession =
+      dirtyNoticeSessionRef.current !== dirtySessionId ||
+      dirtyNoticeProjectKeyRef.current !== currentProjectKey
+
+    if (!isNewDirtyNoticeSession && dirtyNoticeTimerRef.current !== null) return
+
+    if (isNewDirtyNoticeSession) {
+      clearDirtyNoticeTimer()
+      dirtyNoticeSessionRef.current = dirtySessionId
+      dirtyNoticeProjectKeyRef.current = currentProjectKey
+    }
+
+    const showUnsavedChanges = () => {
+      if (
+        !isDirtyRef.current ||
+        dirtyNoticeSessionRef.current !== dirtySessionId ||
+        dirtyNoticeProjectKeyRef.current !== currentProjectKey
+      ) {
+        return
+      }
+
+      dirtyNoticeTimerRef.current = null
+      showTransientStatus('Unsaved changes', 'info', {
+        id: 'transient-save-unsaved',
+        kind: 'unsaved',
+        durationMs: null,
+      })
+    }
+
+    if (autoSaveIntervalSeconds === 0) {
+      showUnsavedChanges()
+      return
+    }
+
+    dirtyNoticeTimerRef.current = window.setTimeout(showUnsavedChanges, UNSAVED_STATUS_DELAY_MS)
+  }, [
+    autoSaveIntervalSeconds,
+    clearDirtyNoticeTimer,
+    dirtySessionId,
+    hasSaveFailedStatus,
+    isCreatingNewProject,
+    isDirty,
+    projectId,
+    showTransientStatus,
+    storageStatus,
+  ])
+
+  useEffect(() => clearDirtyNoticeTimer, [clearDirtyNoticeTimer])
+
+  useEffect(() => {
+    if (storageStatus !== 'saving') return
+
+    setTransientStatus((current) =>
+      current?.kind === 'unsaved' || current?.kind === 'saved' ? null : current
+    )
+  }, [storageStatus])
 
   useEffect(() => {
     if (!playbackMessage || isPersistentStatusText(playbackMessage.text)) return
@@ -7456,10 +7603,13 @@ function App() {
     showTransientStatus(
       lastSaveSource === 'creation'
         ? 'Project created'
-        : lastSaveSource === 'auto'
-          ? 'Auto Saved'
-          : `Saved at ${new Date(lastSavedAt).toLocaleTimeString()}`,
-      'success'
+        : 'Saved',
+      'success',
+      {
+        kind: 'saved',
+        durationMs:
+          lastSaveSource === 'creation' ? TRANSIENT_STATUS_DURATION_MS : SAVED_STATUS_DURATION_MS,
+      }
     )
   }, [isDirty, lastSavedAt, lastSaveSource, showTransientStatus, storageStatus])
 
@@ -7542,21 +7692,12 @@ function App() {
         tone: 'info',
         content: 'Creating project...',
       })
-    } else if (storageStatus === 'saving') {
+    } else if (storageStatus === 'saving' && !hasSaveFailedStatus) {
       messages.push({
         id: 'storage-saving',
         category: 'contextual',
         tone: 'info',
         content: 'Saving...',
-      })
-    }
-
-    if (isDirty && storageStatus !== 'saving' && !isCreatingNewProject) {
-      messages.push({
-        id: 'project-unsaved',
-        category: 'contextual',
-        tone: 'info',
-        content: 'Unsaved changes',
       })
     }
 
@@ -7646,7 +7787,18 @@ function App() {
       })
     }
 
-    if (storageError) {
+    if (hasSaveFailedStatus) {
+      messages.push({
+        id: 'storage-save-error',
+        category: 'persistent',
+        tone: 'error',
+        content: 'Save failed',
+        onDismiss: () => {
+          setHasSaveFailedStatus(false)
+          clearStorageError()
+        },
+      })
+    } else if (storageError) {
       messages.push({
         id: 'storage-error',
         category: 'persistent',
@@ -7682,6 +7834,7 @@ function App() {
         category: 'transient',
         tone: transientStatus.tone,
         content: transientStatus.text,
+        durationMs: transientStatus.durationMs,
       })
     }
 
@@ -7700,8 +7853,8 @@ function App() {
     exportPhase,
     exportProgress,
     exportStatus,
+    hasSaveFailedStatus,
     isCreatingNewProject,
-    isDirty,
     failedRenderJob,
     playbackMessage,
     recordingError,

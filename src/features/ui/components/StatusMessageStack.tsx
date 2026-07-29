@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 export type StatusMessageCategory = 'transient' | 'persistent' | 'contextual'
 export type StatusMessageTone = 'info' | 'success' | 'error'
@@ -9,6 +9,7 @@ export interface StatusMessage {
   category: StatusMessageCategory
   tone: StatusMessageTone
   content: ReactNode
+  durationMs?: number | null
   dismissLabel?: string
   onDismiss?: () => void
 }
@@ -21,7 +22,7 @@ export const StatusMessageStack = ({ messages }: StatusMessageStackProps) => {
   if (messages.length === 0) return null
 
   return (
-    <div className="status-stack" aria-label="Project status">
+    <div className="status-stack" aria-label="Project status" aria-live="polite">
       {messages.map((message) => (
         <div
           key={message.id}
@@ -29,6 +30,11 @@ export const StatusMessageStack = ({ messages }: StatusMessageStackProps) => {
           role={message.tone === 'error' ? 'alert' : 'status'}
           aria-atomic="true"
           data-status-category={message.category}
+          style={
+            message.durationMs
+              ? ({ '--status-duration-ms': `${message.durationMs}ms` } as CSSProperties)
+              : undefined
+          }
         >
           <span>{message.content}</span>
           {message.onDismiss && (

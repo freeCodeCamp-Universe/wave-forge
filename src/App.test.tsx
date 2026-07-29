@@ -322,7 +322,7 @@ describe('App file menu save', () => {
 
     clickSave()
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Empty Sketch',
@@ -358,7 +358,7 @@ describe('App file menu save', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save Copy' }))
 
-    await screen.findByText(/^Saved at /)
+    await screen.findByText('Saved')
     expect(StorageService.prototype.saveProject).toHaveBeenCalledWith(
       expect.objectContaining({
         name: 'Empty Copy',
